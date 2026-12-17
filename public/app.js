@@ -2003,10 +2003,30 @@
       const label = meta ? `${meta.icon} ${meta.name}` : state.student.stream;
       $('studentSidebarBadge').textContent = `🎓 ${state.student.name} • ${label}`;
       $('studentTopBtn').textContent = `${meta ? meta.icon : '🎓'} ${state.student.name}`;
+      $('studentStreamBannerText').textContent = `🎓 ${state.student.name} (${state.student.mobile_masked}) • Active Stream: ${label}`;
+      $('studentStreamBanner').classList.remove('hidden');
+
+      if (!state.isAdmin) {
+        state.teacherSectionFilter = state.student.stream;
+        document.querySelectorAll('#teacherSectionChips .chip').forEach((c) => {
+          c.classList.toggle('active', c.dataset.tsec === state.teacherSectionFilter);
+        });
+      }
     } else {
       $('studentSidebarBadge').textContent = '';
       $('studentTopBtn').textContent = '📱 Branch Login';
+      $('studentStreamBanner').classList.add('hidden');
     }
+
+    // Highlight or separate stream nav items when student is logged in
+    document.querySelectorAll('.sidebar .nav-item[data-view^="videos:"]').forEach((btn) => {
+      const sec = btn.dataset.view.slice('videos:'.length);
+      if (loggedIn && !state.isAdmin) {
+        btn.classList.toggle('hidden', sec !== state.student.stream);
+      } else {
+        btn.classList.remove('hidden');
+      }
+    });
 
     if (state.view === 'stream-login') {
       renderStreamLoginGrid('streamLoginGrid');
@@ -2689,6 +2709,18 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     $('studentTopBtn').addEventListener('click', () => selectView('stream-login'));
     $('studentSwitchBtn').addEventListener('click', () => selectView('stream-login'));
     $('chatSwitchBranchBtn').addEventListener('click', () => selectView('stream-login'));
+    $('bannerMyClassesBtn').addEventListener('click', () => {
+      if (state.student) selectView(`videos:${state.student.stream}`);
+    });
+    $('bannerMyTeachersBtn').addEventListener('click', () => {
+      if (state.student) {
+        state.teacherSectionFilter = state.student.stream;
+        document.querySelectorAll('#teacherSectionChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.tsec === state.teacherSectionFilter));
+      }
+      selectView('teachers');
+    });
+    $('bannerMyChatBtn').addEventListener('click', () => selectView('chat'));
+    $('bannerSwitchBtn').addEventListener('click', () => selectView('stream-login'));
     $('studentLogoutBtn').addEventListener('click', handleStudentLogout);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
 
