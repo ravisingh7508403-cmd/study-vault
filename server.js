@@ -16,7 +16,9 @@ const UPLOADS_DIR = process.env.UPLOADS_DIR
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const COOKIE_NAME = 'sv_admin';
+const STUDENT_COOKIE_NAME = 'sv_student';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const STUDENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const authAttempts = new Map();
 
 const MIME_TYPES = {
@@ -110,10 +112,49 @@ function isAdminRequest(req) {
   return verifySessionToken(cookies[COOKIE_NAME]);
 }
 
-function cookieHeader(req, value, maxAgeSeconds) {
+function createStudentToken(student) {
+  const exp = Date.now() + STUDENT_SESSION_TTL_MS;
+  const payload = `student.${student.id}.${student.stream}.${exp}`;
+  const sig = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(payload)
+    .digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function verifyStudentToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 5) return null;
+  const [role, idStr, stream, expStr, sig] = parts;
+  if (role !== 'student') return null;
+  const exp = Number(expStr);
+  const id = Number(idStr);
+  if (!Number.isFinite(exp) || !Number.isInteger(id) || Date.now() > exp) return null;
+
+  const expected = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(`${role}.${idStr}.${stream}.${expStr}`)
+    .digest('hex');
+
+  const sigBuf = Buffer.from(sig, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+
+  const student = db.getStudentById(id);
+  if (!student || student.stream !== stream) return null;
+  return student;
+}
+
+function getStudentRequest(req) {
+  const cookies = parseCookies(req);
+  return verifyStudentToken(cookies[STUDENT_COOKIE_NAME]);
+}
+
+function cookieHeader(req, value, maxAgeSeconds, name = COOKIE_NAME) {
   const isHttps = req.headers['x-forwarded-proto'] === 'https';
   const parts = [
-    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -778,33 +819,119 @@ async function handleApi(req, res, urlObj) {
     }
   }
 
-  // Student Chat
+  // Student Stream Auth (Mobile Number + Branch)
+  if (pathname === '/api/student/me' && method === 'GET') {
+    sendJson(res, 200, { student: getStudentRequest(req) });
+    return true;
+  }
+
+  if (pathname === '/api/student/login' && method === 'POST') {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      sendError(res, 429, `Too many attempts. Try again in ${rate.retryAfterSec}s.`);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const { student, isNew } = db.loginOrRegisterStudent({
+        mobile: body.mobile,
+        stream: body.stream,
+        name: body.name,
+        pin: body.pin
+      });
+      authAttempts.delete(ip);
+      const token = createStudentToken(student);
+      sendJson(
+        res,
+        200,
+        { student, isNew },
+        { 'Set-Cookie': cookieHeader(req, token, Math.floor(STUDENT_SESSION_TTL_MS / 1000), STUDENT_COOKIE_NAME) }
+      );
+    } catch (err) {
+      recordFailedAuth(ip);
+      sendError(res, err.status || 400, err.message);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/student/logout' && method === 'POST') {
+    sendJson(
+      res,
+      200,
+      { student: null },
+      { 'Set-Cookie': cookieHeader(req, '', 0, STUDENT_COOKIE_NAME) }
+    );
+    return true;
+  }
+
+  // Student Chat (Stream-Isolated)
   if (pathname === '/api/chat' && method === 'GET') {
-    const room = urlObj.searchParams.get('room') || 'general';
-    sendJson(res, 200, { messages: db.listChatMessages(room, 80) });
+    const student = getStudentRequest(req);
+    const requestedRoom = (urlObj.searchParams.get('room') || '').toLowerCase().trim();
+
+    if (isAdmin) {
+      const room = requestedRoom || (student ? student.stream : 'medical');
+      sendJson(res, 200, {
+        room,
+        messages: db.listChatMessages(room, 80),
+        members: db.listStreamMembers(room, 30),
+        isAdmin: true
+      });
+      return true;
+    }
+
+    if (!student) {
+      sendError(res, 401, 'Please login with your mobile number & branch to access same-stream student chat.');
+      return true;
+    }
+
+    if (requestedRoom && requestedRoom !== student.stream) {
+      sendError(res, 403, `Access denied: You are logged into "${student.stream}". Switch/login to "${requestedRoom}" to chat with that branch.`);
+      return true;
+    }
+
+    db.touchStudentActivity(student.id);
+    sendJson(res, 200, {
+      room: student.stream,
+      student,
+      messages: db.listChatMessages(student.stream, 80),
+      members: db.listStreamMembers(student.stream, 30)
+    });
     return true;
   }
 
   if (pathname === '/api/chat' && method === 'POST') {
+    const student = getStudentRequest(req);
     const body = await readJsonBody(req);
-    const sender = String(body.sender_name || '').trim().slice(0, 40);
     const message = String(body.message || '').trim().slice(0, 800);
-    const room = String(body.room || 'general').trim().slice(0, 32) || 'general';
-    if (!sender) {
-      sendError(res, 400, 'Please enter your name first.');
-      return true;
-    }
     if (!message) {
       sendError(res, 400, 'Message cannot be empty.');
       return true;
     }
+
+    if (isAdmin && !student) {
+      const room = String(body.room || 'medical').toLowerCase().trim().slice(0, 32) || 'medical';
+      const sender = String(body.sender_name || 'Admin').trim().slice(0, 40) || 'Admin';
+      const msg = db.createChatMessage({ room, sender_name: sender, role: 'admin', message });
+      sendJson(res, 201, { message: msg, room });
+      return true;
+    }
+
+    if (!student) {
+      sendError(res, 401, 'Please login with your mobile number & branch to send messages.');
+      return true;
+    }
+
+    db.touchStudentActivity(student.id);
     const msg = db.createChatMessage({
-      room,
-      sender_name: sender,
+      room: student.stream,
+      student_id: student.id,
+      sender_name: student.name,
       role: isAdmin ? 'admin' : 'student',
       message
     });
-    sendJson(res, 201, { message: msg });
+    sendJson(res, 201, { message: msg, room: student.stream });
     return true;
   }
 

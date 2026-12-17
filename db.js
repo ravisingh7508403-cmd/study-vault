@@ -42,6 +42,8 @@ const VALID_VIDEO_CATEGORIES = [
   'general'
 ];
 
+const VALID_STREAMS = VALID_VIDEO_CATEGORIES.filter((c) => c !== 'general');
+
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, 'data');
@@ -134,9 +136,21 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS students (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mobile TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    name TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(mobile, stream)
+  );
+
   CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room TEXT NOT NULL DEFAULT 'general',
+    student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
     sender_name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student', 'admin')),
     message TEXT NOT NULL,
@@ -201,6 +215,11 @@ if (!teacherColumns.some((c) => c.name === 'telegram_url')) {
 }
 if (!teacherColumns.some((c) => c.name === 'twitter_url')) {
   db.exec("ALTER TABLE teachers ADD COLUMN twitter_url TEXT NOT NULL DEFAULT ''");
+}
+
+const chatColumns = db.prepare('PRAGMA table_info(chat_messages)').all();
+if (!chatColumns.some((c) => c.name === 'student_id')) {
+  db.exec('ALTER TABLE chat_messages ADD COLUMN student_id INTEGER REFERENCES students(id) ON DELETE SET NULL');
 }
 
 // Expand video_courses category CHECK constraint if migrating an older DB
@@ -1426,11 +1445,98 @@ function listPublicForSitemap() {
   ).all();
 }
 
+// Student Stream Auth (Mobile Number + Stream/Branch)
+function normalizeMobile(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  return digits;
+}
+
+function maskMobile(mobile) {
+  const s = String(mobile || '');
+  if (s.length <= 4) return s;
+  return `${'•'.repeat(Math.max(4, s.length - 4))}${s.slice(-4)}`;
+}
+
+function sanitizeStudent(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    stream: row.stream,
+    mobile_masked: maskMobile(row.mobile),
+    last_seen_at: row.last_seen_at
+  };
+}
+
+function getStudentById(id) {
+  const row = db.prepare('SELECT id, mobile, stream, name, last_seen_at, created_at FROM students WHERE id = ?').get(Number(id));
+  return sanitizeStudent(row);
+}
+
+function loginOrRegisterStudent({ mobile, stream, name, pin }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Please choose a valid branch / stream.');
+  }
+  const cleanPin = String(pin || '').trim();
+  if (cleanPin.length < 4 || cleanPin.length > 32) {
+    throw new Error('Please enter a 4+ digit PIN / password.');
+  }
+
+  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  if (existing) {
+    if (!verifyPassword(cleanPin, existing.pin_hash)) {
+      const err = new Error('Incorrect PIN for this mobile number & branch.');
+      err.status = 401;
+      throw err;
+    }
+    const nextName = String(name || '').trim() || existing.name;
+    db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?").run(nextName, existing.id);
+    return { student: getStudentById(existing.id), isNew: false };
+  }
+
+  const cleanName = String(name || '').trim();
+  if (!cleanName) {
+    throw new Error('Please enter your name to create your branch account.');
+  }
+  const pinHash = hashPassword(cleanPin);
+  const res = db.prepare(`
+    INSERT INTO students (mobile, stream, name, pin_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(normMobile, safeStream, cleanName.slice(0, 50), pinHash);
+  return { student: getStudentById(res.lastInsertRowid), isNew: true };
+}
+
+function touchStudentActivity(id) {
+  db.prepare("UPDATE students SET last_seen_at = datetime('now') WHERE id = ?").run(Number(id));
+}
+
+function listStreamMembers(stream, limit = 30) {
+  const safeStream = String(stream || '').toLowerCase().trim();
+  const rows = db.prepare(`
+    SELECT id, name, mobile, stream, last_seen_at
+    FROM students
+    WHERE LOWER(stream) = ?
+    ORDER BY last_seen_at DESC, id DESC
+    LIMIT ?
+  `).all(safeStream, limit);
+  return rows.map(sanitizeStudent);
+}
+
 // Student Chat
 function listChatMessages(room = 'general', limit = 80) {
   const safeRoom = String(room || 'general').toLowerCase();
   const rows = db.prepare(`
-    SELECT id, room, sender_name, role, message, created_at
+    SELECT id, room, student_id, sender_name, role, message, created_at
     FROM chat_messages
     WHERE LOWER(room) = ?
     ORDER BY id DESC
@@ -1439,14 +1545,14 @@ function listChatMessages(room = 'general', limit = 80) {
   return rows.reverse();
 }
 
-function createChatMessage({ room = 'general', sender_name, role = 'student', message }) {
+function createChatMessage({ room = 'general', student_id = null, sender_name, role = 'student', message }) {
   const safeRole = role === 'admin' ? 'admin' : 'student';
   const safeRoom = String(room || 'general').toLowerCase().slice(0, 32) || 'general';
   const res = db.prepare(`
-    INSERT INTO chat_messages (room, sender_name, role, message)
-    VALUES (?, ?, ?, ?)
-  `).run(safeRoom, sender_name, safeRole, message);
-  return db.prepare('SELECT id, room, sender_name, role, message, created_at FROM chat_messages WHERE id = ?').get(res.lastInsertRowid);
+    INSERT INTO chat_messages (room, student_id, sender_name, role, message)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(safeRoom, student_id ? Number(student_id) : null, sender_name, safeRole, message);
+  return db.prepare('SELECT id, room, student_id, sender_name, role, message, created_at FROM chat_messages WHERE id = ?').get(res.lastInsertRowid);
 }
 
 function deleteChatMessage(id) {
@@ -1610,6 +1716,11 @@ module.exports = {
   importBackup,
   getStats,
   listPublicForSitemap,
+  VALID_STREAMS,
+  loginOrRegisterStudent,
+  getStudentById,
+  touchStudentActivity,
+  listStreamMembers,
   listChatMessages,
   createChatMessage,
   deleteChatMessage,

@@ -1593,6 +1593,57 @@ html, body {
   font-size: 0.85rem;
 }
 
+.student-auth-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.stream-login-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.stream-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  transition: border-color 0.15s, transform 0.12s;
+}
+
+.stream-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+
+.stream-card.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.stream-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.stream-card-icon {
+  font-size: 1.5rem;
+}
+
 @media (max-width: 640px) {
   .chat-name-input {
     width: 100%;

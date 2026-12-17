@@ -97,6 +97,9 @@
         <button class="nav-item" data-view="ai-teacher">
           <span>🤖</span><span>AI Teacher (Guru)</span>
         </button>
+        <button class="nav-item" data-view="stream-login">
+          <span>📱</span><span>Branch Login (Mobile)</span>
+        </button>
         <button class="nav-item" data-view="chat">
           <span>💬</span><span>Student Chat</span>
         </button>
@@ -138,6 +141,19 @@
           </div>
         </div>
 
+        <div id="studentAuthCard" class="student-auth-card">
+          <button id="openStudentLoginViewBtn" class="btn btn-primary btn-block btn-sm">
+            📱 Student Branch Login
+          </button>
+          <div id="studentLoggedInInfo" class="hidden" style="display:flex;flex-direction:column;gap:6px">
+            <div style="font-size:0.82rem;font-weight:700" id="studentSidebarBadge"></div>
+            <div style="display:flex;gap:6px">
+              <button id="studentSwitchBtn" class="btn btn-ghost btn-sm" style="flex:1">🔄 Switch</button>
+              <button id="studentLogoutBtn" class="btn btn-ghost btn-sm" style="flex:1">🚪 Logout</button>
+            </div>
+          </div>
+        </div>
+
         <a href="/StudyVault.apk" download="StudyVault.apk" class="btn btn-ghost btn-block btn-sm">
           📱 Download Android App (APK)
         </a>
@@ -176,6 +192,7 @@
         </div>
 
         <div class="topbar-actions">
+          <button id="studentTopBtn" class="btn btn-ghost btn-sm" title="Student Stream Login">📱 Branch Login</button>
           <button id="viewToggleBtn" class="icon-btn" title="Switch Grid / List view">▦</button>
           <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light mode">🌙</button>
         </div>
@@ -318,30 +335,62 @@
       <!-- Live Classes Section -->
       <section id="liveContainer" class="live-grid hidden"></section>
 
-      <!-- Student Chat Section -->
+      <!-- Branch / Stream Mobile Login Section -->
+      <section id="streamLoginContainer" class="community-section hidden">
+        <div class="panel-card">
+          <h3 style="margin:0 0 6px">📱 Separate Branch Login (Mobile Number)</h3>
+          <p class="muted-text" style="margin:0">
+            Har stream / branch ke liye alag login hai. Apna branch select karke Mobile Number se login karein — Student Chat mein aapko sirf aapke hi branch ke students milenge.
+          </p>
+        </div>
+        <div id="streamLoginGrid" class="stream-login-grid"></div>
+      </section>
+
+      <!-- Student Chat Section (Stream-Isolated) -->
       <section id="chatContainer" class="community-section hidden">
-        <div class="chat-rooms-bar chip-group" id="chatRoomChips">
-          <button class="chip active" data-room="general">💬 General</button>
-          <button class="chip" data-room="medical">🩺 Medical</button>
-          <button class="chip" data-room="bpharm">💊 B.Pharm</button>
-          <button class="chip" data-room="merchant-navy">⚓ Merchant Navy</button>
-          <button class="chip" data-room="neet">🧬 NEET</button>
-          <button class="chip" data-room="jee">⚙️ JEE</button>
-          <button class="chip" data-room="boards">🏫 Boards</button>
-          <button class="chip" data-room="arts">🎨 Arts</button>
-          <button class="chip" data-room="class1to8">🎒 Class 1–8</button>
-          <button class="chip" data-room="ssc">🏛️ SSC</button>
-          <button class="chip" data-room="uppp">👮 UP Police</button>
-          <button class="chip" data-room="railway">🚆 Railway</button>
+        <div id="chatLockedCard" class="panel-card hidden">
+          <h3 style="margin:0 0 6px">🔒 Same-Stream Student Chat</h3>
+          <p class="muted-text" style="margin:0 0 12px">
+            Apne stream ke students se baat karne ke liye neeche apna Branch select karein aur Mobile Number se login karein:
+          </p>
+          <div id="chatQuickLoginGrid" class="stream-login-grid"></div>
         </div>
 
-        <div class="chat-box">
-          <div id="chatMessagesList" class="chat-messages"></div>
-          <form id="chatForm" class="chat-composer">
-            <input id="chatSenderInput" type="text" maxlength="40" required placeholder="Your Name" class="chat-name-input">
-            <input id="chatMessageInput" type="text" maxlength="800" required placeholder="Type a message or doubt for fellow students..." class="chat-msg-input">
-            <button type="submit" class="btn btn-primary">Send ↗</button>
-          </form>
+        <div id="chatActiveWrap" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+          <div class="ai-header-card">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h3 style="margin:0" id="chatStreamTitle">💬 Stream Chat</h3>
+                <span class="status-pill status-revised" id="chatMemberCountBadge">0 students</span>
+              </div>
+              <p class="muted-text" style="margin:2px 0 0" id="chatStreamSub">Only students logged into this branch can see and chat here.</p>
+            </div>
+            <button type="button" id="chatSwitchBranchBtn" class="btn btn-ghost btn-sm">🔄 Switch Branch</button>
+          </div>
+
+          <div class="chat-rooms-bar chip-group admin-only hidden" id="chatRoomChips">
+            <button class="chip" data-room="medical">🩺 Medical</button>
+            <button class="chip" data-room="bpharm">💊 B.Pharm</button>
+            <button class="chip" data-room="merchant-navy">⚓ Merchant Navy</button>
+            <button class="chip" data-room="neet">🧬 NEET</button>
+            <button class="chip" data-room="jee">⚙️ JEE</button>
+            <button class="chip" data-room="boards">🏫 Boards</button>
+            <button class="chip" data-room="arts">🎨 Arts</button>
+            <button class="chip" data-room="class1to8">🎒 Class 1–8</button>
+            <button class="chip" data-room="ssc">🏛️ SSC</button>
+            <button class="chip" data-room="uppp">👮 UP Police</button>
+            <button class="chip" data-room="railway">🚆 Railway</button>
+          </div>
+
+          <div id="chatMembersBar" class="chip-group"></div>
+
+          <div class="chat-box">
+            <div id="chatMessagesList" class="chat-messages"></div>
+            <form id="chatForm" class="chat-composer">
+              <input id="chatMessageInput" type="text" maxlength="800" required placeholder="Apne stream ke doston ko message bhejein..." class="chat-msg-input">
+              <button type="submit" class="btn btn-primary">Send ↗</button>
+            </form>
+          </div>
         </div>
       </section>
 
@@ -520,6 +569,40 @@
         <button id="emptyAddBtn" class="btn btn-primary admin-only hidden">＋ Add Study Material</button>
       </section>
     </main>
+  </div>
+
+  <!-- Student Branch Mobile Login Modal -->
+  <div id="studentLoginModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="studentModalTitle">📱 Student Branch Login</h3>
+        <button class="icon-btn close-modal" data-close="studentLoginModal">✕</button>
+      </div>
+      <form id="studentLoginForm" class="form-body">
+        <input type="hidden" id="stuStreamInput">
+        <div id="stuStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
+        <label class="field">
+          <span>Mobile Number (10 digits) *</span>
+          <input id="stuMobileInput" type="tel" inputmode="numeric" maxlength="15" required placeholder="e.g., 9876543210">
+        </label>
+        <label class="field">
+          <span>Your Full Name *</span>
+          <input id="stuNameInput" type="text" maxlength="50" required placeholder="e.g., Rahul Sharma">
+        </label>
+        <label class="field">
+          <span>4-Digit PIN / Password *</span>
+          <input id="stuPinInput" type="password" minlength="4" maxlength="32" required placeholder="Create or enter your 4+ digit PIN">
+        </label>
+        <p class="muted-text" style="margin:0">
+          Naye student ke liye account automatic ban jayega; dubara login par wahi Mobile No + PIN dalna hoga.
+        </p>
+        <div id="studentLoginError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="studentLoginModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Login to Branch →</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Admin Login + Forgot Password Modal -->

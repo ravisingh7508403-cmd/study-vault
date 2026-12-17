@@ -11,6 +11,7 @@
 
   const state = {
     isAdmin: false,
+    student: null,
     settings: {
       site_title: 'StudyVault',
       site_tagline: 'Free Student Library',
@@ -31,7 +32,7 @@
     videoTeacherFilter: 'all',
     teacherSectionFilter: 'all',
     teacherLangFilter: 'all',
-    chatRoom: 'general',
+    chatRoom: 'medical',
     chatPollTimer: null,
     aiHistory: [],
     myTicketCodes: JSON.parse(localStorage.getItem('sv_my_tickets') || '[]'),
@@ -61,6 +62,20 @@
     railway: { label: '🚆 Railway NTPC', title: '🚆 Railway (NTPC / Group D / ALP) Free Prep' },
     general: { label: '📖 General', title: '📖 General Study Materials' }
   };
+
+  const STREAM_LIST = [
+    { id: 'medical', icon: '🩺', name: 'Medical (MBBS)', desc: 'Anatomy, Physiology, Pathology & Clinicals' },
+    { id: 'bpharm', icon: '💊', name: 'B.Pharm (All 4 Years)', desc: 'Sem 1–8 PCI Subjects & GPAT' },
+    { id: 'merchant-navy', icon: '⚓', name: 'Merchant Navy', desc: 'IMU CET, DNS Sponsorship & GP Rating' },
+    { id: 'neet', icon: '🧬', name: 'NEET UG', desc: 'Physics, Chemistry & NCERT Biology' },
+    { id: 'jee', icon: '⚙️', name: 'JEE (Mains & Adv)', desc: 'IIT-JEE Physics, Chemistry & Maths' },
+    { id: 'boards', icon: '🏫', name: 'Boards (Class 9–12)', desc: 'CBSE & State Board All Subjects' },
+    { id: 'arts', icon: '🎨', name: 'Arts & Humanities', desc: 'History, Pol Sci, Geography, BA & CUET' },
+    { id: 'class1to8', icon: '🎒', name: 'Class 1 to 8', desc: 'Primary & Middle School NCERT' },
+    { id: 'ssc', icon: '🏛️', name: 'SSC Exams', desc: 'CGL, CHSL, MTS, GD & CPO' },
+    { id: 'uppp', icon: '👮', name: 'UP Police (UPPP)', desc: 'Constable, UPSI, Hindi & UP GK' },
+    { id: 'railway', icon: '🚆', name: 'Railway NTPC', desc: 'NTPC, Group D, ALP & Technician' }
+  ];
 
   const $ = (id) => document.getElementById(id);
 
@@ -393,7 +408,8 @@
     state.materials = materials;
     state.stats = stats || state.stats;
     renderStats();
-    if (state.view !== 'teachers' && state.view !== 'live') {
+    const isLib = !['teachers', 'live', 'stream-login', 'chat', 'ai-teacher', 'feedback', 'support'].includes(state.view) && !state.view.startsWith('videos');
+    if (isLib) {
       renderMaterials();
     }
   }
@@ -510,10 +526,11 @@
     const titles = {
       all: 'All Materials',
       syllabus: '📑 Chapter-wise Syllabus (All Sections & Hashtags)',
+      'stream-login': '📱 Branch-Wise Student Login (Mobile No)',
       videos: '🎬 All Videos & Marathons',
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Indian Teachers Directory',
-      chat: '💬 Student Chat Rooms',
+      chat: '💬 Same-Stream Student Chat',
       'ai-teacher': '🤖 StudyVault AI Guru',
       feedback: '⭐ Student Feedback & Reviews',
       support: '🆘 Student Support & Helpdesk',
@@ -530,12 +547,13 @@
     const isVideos = viewKey === 'videos' || viewKey.startsWith('videos:');
     const isTeachers = viewKey === 'teachers';
     const isLive = viewKey === 'live';
+    const isStreamLogin = viewKey === 'stream-login';
     const isChat = viewKey === 'chat';
     const isAi = viewKey === 'ai-teacher';
     const isFeedback = viewKey === 'feedback';
     const isSupport = viewKey === 'support';
     const isSyllabus = viewKey === 'syllabus';
-    const isLibrary = !isTeachers && !isLive && !isVideos && !isChat && !isAi && !isFeedback && !isSupport;
+    const isLibrary = !isTeachers && !isLive && !isVideos && !isStreamLogin && !isChat && !isAi && !isFeedback && !isSupport;
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
     $('syllabusTagBar').classList.toggle('hidden', !isSyllabus);
@@ -547,6 +565,7 @@
     $('videosContainer').classList.toggle('hidden', !isVideos);
     $('teachersContainer').classList.toggle('hidden', !isTeachers);
     $('liveContainer').classList.toggle('hidden', !isLive);
+    $('streamLoginContainer').classList.toggle('hidden', !isStreamLogin);
     $('chatContainer').classList.toggle('hidden', !isChat);
     $('aiContainer').classList.toggle('hidden', !isAi);
     $('feedbackContainer').classList.toggle('hidden', !isFeedback);
@@ -580,11 +599,16 @@
     } else if (isLive) {
       loadLiveSessions();
       renderLiveView();
+    } else if (isStreamLogin) {
+      $('resultCount').textContent = `${STREAM_LIST.length} branches`;
+      renderStreamLoginGrid('streamLoginGrid');
     } else if (isChat) {
-      $('resultCount').textContent = `Room: ${state.chatRoom}`;
+      if (state.student && !state.isAdmin) {
+        state.chatRoom = state.student.stream;
+      }
       loadChatMessages();
       state.chatPollTimer = setInterval(() => {
-        if (state.view === 'chat') loadChatMessages(true);
+        if (state.view === 'chat' && (state.student || state.isAdmin)) loadChatMessages(true);
       }, 4000);
     } else if (isAi) {
       $('resultCount').textContent = '24×7 AI Doubt Solver';
@@ -1954,22 +1978,176 @@
     $('sidebarBackdrop').classList.add('hidden');
   }
 
-  // Student Chat, AI Teacher, Feedback & Support
-  async function loadChatMessages(silent = false) {
+  // Student Branch Login & Stream-Isolated Chat
+  async function loadStudentAuth() {
     try {
-      const { messages } = await api(`/api/chat?room=${encodeURIComponent(state.chatRoom)}`);
-      const list = $('chatMessagesList');
-      const savedName = localStorage.getItem('sv_student_name') || '';
-      if (savedName && !$('chatSenderInput').value) $('chatSenderInput').value = savedName;
+      const { student } = await api('/api/student/me');
+      state.student = student || null;
+      if (state.student) {
+        state.chatRoom = state.student.stream;
+      }
+      updateStudentUI();
+    } catch {
+      state.student = null;
+      updateStudentUI();
+    }
+  }
 
+  function updateStudentUI() {
+    const loggedIn = Boolean(state.student);
+    $('openStudentLoginViewBtn').classList.toggle('hidden', loggedIn);
+    $('studentLoggedInInfo').classList.toggle('hidden', !loggedIn);
+
+    if (loggedIn) {
+      const meta = STREAM_LIST.find((s) => s.id === state.student.stream);
+      const label = meta ? `${meta.icon} ${meta.name}` : state.student.stream;
+      $('studentSidebarBadge').textContent = `🎓 ${state.student.name} • ${label}`;
+      $('studentTopBtn').textContent = `${meta ? meta.icon : '🎓'} ${state.student.name}`;
+    } else {
+      $('studentSidebarBadge').textContent = '';
+      $('studentTopBtn').textContent = '📱 Branch Login';
+    }
+
+    if (state.view === 'stream-login') {
+      renderStreamLoginGrid('streamLoginGrid');
+    }
+  }
+
+  function renderStreamLoginGrid(containerId) {
+    const grid = $(containerId);
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (const s of STREAM_LIST) {
+      const isActive = state.student && state.student.stream === s.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `stream-card ${isActive ? 'is-active' : ''}`;
+      card.innerHTML = `
+        <div class="stream-card-head">
+          <span class="stream-card-icon">${s.icon}</span>
+          <span>${escapeHtml(s.name)}</span>
+        </div>
+        <div class="muted-text">${escapeHtml(s.desc)}</div>
+        <div style="margin-top:auto;font-size:0.8rem;font-weight:600;color:var(--primary)">
+          ${isActive ? '✅ Logged In • Open Chat →' : '📱 Login with Mobile No →'}
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        if (isActive) {
+          selectView('chat');
+        } else {
+          openStudentBranchLogin(s.id);
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function openStudentBranchLogin(streamId) {
+    const meta = STREAM_LIST.find((s) => s.id === streamId) || STREAM_LIST[0];
+    $('studentLoginError').classList.add('hidden');
+    $('stuStreamInput').value = meta.id;
+    $('studentModalTitle').textContent = `${meta.icon} ${meta.name} — Mobile Login`;
+    $('stuStreamBanner').textContent = `Branch: ${meta.icon} ${meta.name} (Sirf isi branch ke students ke saath chat access)`;
+    $('stuMobileInput').value = localStorage.getItem('sv_student_mobile') || '';
+    $('stuNameInput').value = (state.student && state.student.name) || localStorage.getItem('sv_student_name') || '';
+    $('stuPinInput').value = '';
+    $('studentLoginModal').classList.remove('hidden');
+    if (!$('stuMobileInput').value) $('stuMobileInput').focus();
+    else $('stuPinInput').focus();
+  }
+
+  async function handleStudentLoginSubmit(e) {
+    e.preventDefault();
+    const errEl = $('studentLoginError');
+    errEl.classList.add('hidden');
+    const mobile = $('stuMobileInput').value.trim();
+    const name = $('stuNameInput').value.trim();
+    const pin = $('stuPinInput').value;
+    const stream = $('stuStreamInput').value;
+
+    try {
+      const { student, isNew } = await api('/api/student/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, stream, name, pin })
+      });
+      localStorage.setItem('sv_student_mobile', mobile);
+      localStorage.setItem('sv_student_name', student.name);
+      state.student = student;
+      state.chatRoom = student.stream;
+      $('studentLoginModal').classList.add('hidden');
+      updateStudentUI();
+
+      const meta = STREAM_LIST.find((s) => s.id === student.stream);
+      showToast(`${isNew ? 'Account created & logged in' : 'Welcome back'} in ${meta ? meta.name : student.stream}!`);
+
+      if (state.view === 'chat' || state.view === 'stream-login') {
+        selectView('chat');
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function handleStudentLogout() {
+    await api('/api/student/logout', { method: 'POST' });
+    state.student = null;
+    updateStudentUI();
+    showToast('Student logged out');
+    if (state.view === 'chat') loadChatMessages();
+  }
+
+  async function loadChatMessages(silent = false) {
+    if (!state.student && !state.isAdmin) {
+      $('chatLockedCard').classList.remove('hidden');
+      $('chatActiveWrap').classList.add('hidden');
+      $('resultCount').textContent = 'Login required';
+      renderStreamLoginGrid('chatQuickLoginGrid');
+      return;
+    }
+
+    $('chatLockedCard').classList.add('hidden');
+    $('chatActiveWrap').classList.remove('hidden');
+
+    const activeRoom = state.isAdmin && !state.student
+      ? state.chatRoom
+      : (state.isAdmin ? state.chatRoom : state.student.stream);
+
+    try {
+      const data = await api(`/api/chat?room=${encodeURIComponent(activeRoom)}`);
+      const room = data.room || activeRoom;
+      state.chatRoom = room;
+      const meta = STREAM_LIST.find((s) => s.id === room);
+      const streamLabel = meta ? `${meta.icon} ${meta.name}` : room;
+
+      $('chatStreamTitle').textContent = `💬 ${streamLabel} — Student Chat`;
+      $('chatStreamSub').textContent = `Sirf ${meta ? meta.name : room} stream ke verified students yahan jud sakte hain.`;
+      $('resultCount').textContent = streamLabel;
+
+      document.querySelectorAll('#chatRoomChips .chip').forEach((c) => {
+        c.classList.toggle('active', c.dataset.room === room);
+      });
+
+      const members = data.members || [];
+      $('chatMemberCountBadge').textContent = `${members.length} classmate${members.length === 1 ? '' : 's'}`;
+      const membersBar = $('chatMembersBar');
+      membersBar.innerHTML = members.length
+        ? members.slice(0, 12).map((mb) => `<span class="tag-chip" title="Mobile: ${escapeHtml(mb.mobile_masked)}">🎓 ${escapeHtml(mb.name)} (${escapeHtml(mb.mobile_masked)})</span>`).join('')
+        : '<span class="muted-text">First student in this branch!</span>';
+
+      const list = $('chatMessagesList');
+      const messages = data.messages || [];
       list.innerHTML = '';
       if (messages.length === 0) {
-        list.innerHTML = '<div class="muted-text" style="margin:auto;text-align:center">No messages in this room yet. Say hello or ask a doubt!</div>';
+        list.innerHTML = `<div class="muted-text" style="margin:auto;text-align:center">No messages in ${escapeHtml(streamLabel)} yet. Say hello to your batchmates!</div>`;
         return;
       }
       for (const m of messages) {
+        const isSelf = state.student && m.student_id && Number(m.student_id) === Number(state.student.id);
         const bubble = document.createElement('div');
-        bubble.className = `chat-bubble ${m.role === 'admin' ? 'is-admin' : ''}`;
+        bubble.className = `chat-bubble ${m.role === 'admin' ? 'is-admin' : (isSelf ? 'is-user' : '')}`;
         bubble.innerHTML = `
           <div class="chat-meta">
             <span class="chat-sender">${m.role === 'admin' ? '🛡️ ' : '🎓 '}${escapeHtml(m.sender_name)}</span>
@@ -1995,15 +2173,13 @@
 
   async function handleChatSubmit(e) {
     e.preventDefault();
-    const sender = $('chatSenderInput').value.trim();
     const message = $('chatMessageInput').value.trim();
-    if (!sender || !message) return;
-    localStorage.setItem('sv_student_name', sender);
+    if (!message) return;
     try {
       await api('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: state.chatRoom, sender_name: sender, message })
+        body: JSON.stringify({ room: state.chatRoom, message })
       });
       $('chatMessageInput').value = '';
       await loadChatMessages();
@@ -2508,12 +2684,19 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     $('videoForm').addEventListener('submit', handleVideoSubmit);
     $('deleteVideoBtn').addEventListener('click', handleDeleteVideo);
 
+    // Student Stream Login & Chat events
+    $('openStudentLoginViewBtn').addEventListener('click', () => selectView('stream-login'));
+    $('studentTopBtn').addEventListener('click', () => selectView('stream-login'));
+    $('studentSwitchBtn').addEventListener('click', () => selectView('stream-login'));
+    $('chatSwitchBranchBtn').addEventListener('click', () => selectView('stream-login'));
+    $('studentLogoutBtn').addEventListener('click', handleStudentLogout);
+    $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
+
     // Chat, AI Teacher, Feedback & Support events
     document.querySelectorAll('#chatRoomChips .chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.chatRoom = chip.dataset.room;
         document.querySelectorAll('#chatRoomChips .chip').forEach((c) => c.classList.toggle('active', c === chip));
-        $('resultCount').textContent = `Room: ${state.chatRoom}`;
         loadChatMessages();
       });
     });
@@ -2636,7 +2819,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         e.preventDefault();
         $('searchInput').focus();
       } else if (e.key === 'Escape') {
-        ['materialModal', 'subjectModal', 'teacherModal', 'liveModal', 'videoModal', 'loginModal', 'adminPanelModal'].forEach((id) => {
+        ['materialModal', 'subjectModal', 'teacherModal', 'liveModal', 'videoModal', 'loginModal', 'studentLoginModal', 'adminPanelModal'].forEach((id) => {
           $(id).classList.add('hidden');
         });
         if (!$('readerOverlay').classList.contains('hidden')) closeReader();
@@ -2646,7 +2829,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
 
   async function init() {
     bindEvents();
-    await Promise.all([loadSettings(), loadAuth()]);
+    await Promise.all([loadSettings(), loadAuth(), loadStudentAuth()]);
     await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
 
     const deepId = new URLSearchParams(window.location.search).get('material');
