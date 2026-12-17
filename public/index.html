@@ -26,7 +26,7 @@
         <div class="brand">
           <span class="brand-logo">🎓</span>
           <div>
-            <h1>StudyVault</h1>
+            <h1 id="brandTitle">StudyVault</h1>
             <p class="brand-sub" id="modeBadge">Free Student Library</p>
           </div>
         </div>
@@ -35,6 +35,10 @@
 
       <button id="openAddModalBtn" class="btn btn-primary btn-block admin-only hidden">
         <span>＋</span> Add Study Material
+      </button>
+
+      <button id="openAdminPanelBtn" class="btn btn-ghost btn-block admin-only hidden">
+        <span>⚙️</span> Admin Panel
       </button>
 
       <nav class="nav-section">
@@ -84,7 +88,7 @@
             🔐 Admin Login
           </button>
           <div id="loggedInActions" class="hidden" style="display:flex;gap:6px">
-            <button id="openChangePassBtn" class="btn btn-ghost btn-sm" style="flex:1">🔑 Password</button>
+            <button id="openQuickAdminBtn" class="btn btn-ghost btn-sm" style="flex:1">⚙️ Manage</button>
             <button id="logoutBtn" class="btn btn-ghost btn-sm" style="flex:1">🚪 Logout</button>
           </div>
         </div>
@@ -113,6 +117,11 @@
           <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light mode">🌙</button>
         </div>
       </header>
+
+      <div id="announcementBanner" class="announcement-banner hidden">
+        <span class="ann-icon">📢</span>
+        <span id="announcementText"></span>
+      </div>
 
       <section class="toolbar">
         <div class="view-heading">
@@ -148,52 +157,195 @@
     </main>
   </div>
 
-  <!-- Admin Login Modal -->
+  <!-- Admin Login + Forgot Password Modal -->
   <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <h3>🔐 Admin Login</h3>
+        <h3 id="loginModalTitle">🔐 Admin Login</h3>
         <button class="icon-btn close-modal" data-close="loginModal">✕</button>
       </div>
+
       <form id="loginForm" class="form-body">
         <p class="muted-text" style="margin:0">
-          Students can read all public materials freely. Sign in as Admin to add, upload, edit, or delete materials.
+          Students can read all public materials freely. Sign in as Admin to manage materials and settings.
         </p>
         <label class="field">
           <span>Admin Password</span>
           <input id="loginPassword" type="password" required placeholder="Enter admin password">
         </label>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="button" id="showForgotBtn" class="text-btn">Forgot Password?</button>
+        </div>
         <div id="loginError" class="form-error hidden"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost close-modal" data-close="loginModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Sign In</button>
         </div>
       </form>
+
+      <form id="recoverForm" class="form-body hidden">
+        <p class="muted-text" style="margin:0">
+          Enter your <strong>Recovery Key</strong> (saved from Admin Panel) to set a new admin password.
+        </p>
+        <label class="field">
+          <span>Recovery Key *</span>
+          <input id="recoverKeyInput" type="text" required placeholder="SV-REC-XXXX-XXXX-XXXX">
+        </label>
+        <label class="field">
+          <span>New Admin Password (min 6 chars) *</span>
+          <input id="recoverNewPassInput" type="password" minlength="6" required placeholder="Enter new password">
+        </label>
+        <div class="info-note">
+          Lost your Recovery Key too? Update <code>ADMIN_PASSWORD</code> in Render → Environment (or check <code>data/ADMIN_PASSWORD.txt</code> locally).
+        </div>
+        <div id="recoverError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="backToLoginBtn" class="btn btn-ghost">← Back to Login</button>
+          <button type="submit" class="btn btn-primary">Reset Password</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <!-- Change Admin Password Modal -->
-  <div id="passwordModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-card modal-sm">
+  <!-- Full Admin Panel Modal -->
+  <div id="adminPanelModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-xl">
       <div class="modal-header">
-        <h3>🔑 Change Admin Password</h3>
-        <button class="icon-btn close-modal" data-close="passwordModal">✕</button>
+        <h3>⚙️ StudyVault Admin Panel</h3>
+        <button class="icon-btn close-modal" data-close="adminPanelModal">✕</button>
       </div>
-      <form id="passwordForm" class="form-body">
-        <label class="field">
-          <span>Current Password</span>
-          <input id="currentPassInput" type="password" required>
-        </label>
-        <label class="field">
-          <span>New Password (min 6 chars)</span>
-          <input id="newPassInput" type="password" minlength="6" required>
-        </label>
-        <div id="passError" class="form-error hidden"></div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-ghost close-modal" data-close="passwordModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Update Password</button>
+
+      <div class="tabs admin-tabs" id="adminPanelTabs">
+        <button type="button" class="tab active" data-atab="overview">📊 Overview</button>
+        <button type="button" class="tab" data-atab="content">🗂️ Manage Content</button>
+        <button type="button" class="tab" data-atab="settings">🎨 Site &amp; Backup</button>
+        <button type="button" class="tab" data-atab="security">🔐 Security</button>
+      </div>
+
+      <div class="admin-tab-body">
+        <!-- Tab 1: Overview -->
+        <div id="atab-overview" class="atab-pane">
+          <div id="adminStatsGrid" class="stats-grid"></div>
+          <div class="admin-quick-actions">
+            <button type="button" id="apQuickAddMat" class="btn btn-primary">＋ Add New Material</button>
+            <button type="button" id="apQuickAddSub" class="btn btn-ghost">📚 Add New Subject</button>
+            <a href="/api/export" class="btn btn-ghost" download>⬇ Download Full Backup</a>
+          </div>
         </div>
-      </form>
+
+        <!-- Tab 2: Manage Content & Bulk Actions -->
+        <div id="atab-content" class="atab-pane hidden">
+          <div class="admin-toolbar">
+            <input id="apSearchInput" type="search" class="ap-search" placeholder="Filter materials by title or subject...">
+            <div class="bulk-controls">
+              <select id="apBulkAction" class="select-compact">
+                <option value="">Bulk Action...</option>
+                <option value="make_public">🌍 Make Public</option>
+                <option value="make_private">🔒 Make Private</option>
+                <option value="mark_revised">✅ Mark Revised</option>
+                <option value="pin">📌 Pin Selected</option>
+                <option value="unpin">Unpin Selected</option>
+                <option value="delete">🗑 Delete Selected</option>
+              </select>
+              <button type="button" id="apApplyBulkBtn" class="btn btn-primary btn-sm">Apply</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="apSelectAll" title="Select all"></th>
+                  <th>Title</th>
+                  <th>Subject</th>
+                  <th>Visibility</th>
+                  <th>Views</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="apMaterialsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 3: Site Settings & Backup/Restore -->
+        <div id="atab-settings" class="atab-pane hidden">
+          <form id="siteSettingsForm" class="admin-section-card">
+            <h4>🎨 Website Branding &amp; Student Options</h4>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Website Name</span>
+                <input id="setSiteTitle" type="text" maxlength="60" required>
+              </label>
+              <label class="field">
+                <span>Subtitle / Tagline</span>
+                <input id="setSiteTagline" type="text" maxlength="90">
+              </label>
+            </div>
+            <label class="field">
+              <span>Announcement Banner (shown to all students; leave empty to hide)</span>
+              <input id="setAnnouncement" type="text" maxlength="300" placeholder="e.g., Unit 3 Physics & Calculus PDFs uploaded for exam revision!">
+            </label>
+            <label class="checkbox-row">
+              <input id="setAllowDownloads" type="checkbox" checked>
+              <span>⬇ Allow public students to download uploaded files</span>
+            </label>
+            <div style="display:flex;justify-content:flex-end">
+              <button type="submit" class="btn btn-primary">Save Site Settings</button>
+            </div>
+          </form>
+
+          <div class="admin-section-card">
+            <h4>💾 Backup &amp; Restore</h4>
+            <p class="muted-text" style="margin:0">
+              Download a JSON backup of all subjects, notes, links, and settings, or restore from a saved backup file.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+              <a href="/api/export" class="btn btn-ghost" download>⬇ Export Backup (JSON)</a>
+              <label class="btn btn-primary" style="cursor:pointer">
+                ⬆ Import / Restore Backup
+                <input id="importBackupInput" type="file" accept=".json,application/json" hidden>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Security & Password -->
+        <div id="atab-security" class="atab-pane hidden">
+          <div class="admin-section-card">
+            <h4>🛟 Forgot Password Recovery Key</h4>
+            <p class="muted-text" style="margin:0">
+              Save this key somewhere safe. If you ever forget your Admin Password, click <strong>Forgot Password?</strong> on the login screen and enter this key.
+            </p>
+            <div class="recovery-box">
+              <code id="apRecoveryKey">SV-REC-...</code>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="copyRecoveryBtn" class="btn btn-ghost btn-sm">📋 Copy</button>
+                <button type="button" id="regenRecoveryBtn" class="btn btn-ghost btn-sm">↻ Regenerate</button>
+              </div>
+            </div>
+          </div>
+
+          <form id="passwordForm" class="admin-section-card">
+            <h4>🔑 Change Admin Password</h4>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Current Password</span>
+                <input id="currentPassInput" type="password" required>
+              </label>
+              <label class="field">
+                <span>New Password (min 6 chars)</span>
+                <input id="newPassInput" type="password" minlength="6" required>
+              </label>
+            </div>
+            <div id="passError" class="form-error hidden"></div>
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">
+              <button type="button" id="logoutAllBtn" class="btn btn-danger btn-sm">🚪 Log Out All Devices</button>
+              <button type="submit" class="btn btn-primary">Update Password</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -226,7 +378,6 @@
           </label>
         </div>
 
-        <!-- File Upload Section -->
         <div id="fileSection" class="hidden">
           <label class="dropzone" id="dropzone">
             <input id="matFile" type="file" hidden>
@@ -238,7 +389,6 @@
           </label>
         </div>
 
-        <!-- Link Section -->
         <div id="linkSection" class="hidden">
           <label class="field">
             <span>Resource URL *</span>
@@ -246,7 +396,6 @@
           </label>
         </div>
 
-        <!-- Notes / Markdown Content -->
         <div class="field">
           <div class="field-header-row">
             <span id="contentLabel">Study Notes (Markdown supported)</span>

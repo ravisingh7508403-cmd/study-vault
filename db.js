@@ -55,7 +55,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_materials_pinned ON materials(pinned);
 `);
 
-// Safe migration for existing databases
 const materialColumns = db.prepare('PRAGMA table_info(materials)').all();
 if (!materialColumns.some((c) => c.name === 'is_public')) {
   db.exec('ALTER TABLE materials ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1');
@@ -89,10 +88,36 @@ function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
+function generateReadableRecoveryKey() {
+  const a = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const b = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const c = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `SV-REC-${a}-${b}-${c}`;
+}
+
 function ensureAuthSettings() {
   if (!getSetting('session_secret')) {
     setSetting('session_secret', crypto.randomBytes(32).toString('hex'));
   }
+
+  const envRecovery = (process.env.RECOVERY_KEY || '').trim();
+  if (envRecovery) {
+    setSetting('recovery_key', envRecovery);
+  } else if (!getSetting('recovery_key')) {
+    const rk = generateReadableRecoveryKey();
+    setSetting('recovery_key', rk);
+    const rkFile = path.join(DATA_DIR, 'RECOVERY_KEY.txt');
+    fs.writeFileSync(
+      rkFile,
+      `StudyVault Recovery Key (for Forgot Password): ${rk}\nKeep this key safe. You can also view or regenerate it inside the Admin Panel.\n`,
+      { mode: 0o600 }
+    );
+  }
+
+  if (getSetting('site_title') === null) setSetting('site_title', 'StudyVault');
+  if (getSetting('site_tagline') === null) setSetting('site_tagline', 'Free Student Library');
+  if (getSetting('announcement') === null) setSetting('announcement', '');
+  if (getSetting('allow_downloads') === null) setSetting('allow_downloads', '1');
 
   const envPass = (process.env.ADMIN_PASSWORD || '').trim();
   if (envPass) {
@@ -121,8 +146,59 @@ function updateAdminPassword(newPassword) {
   setSetting('admin_password_hash', hashPassword(newPassword));
 }
 
+function getRecoveryKey() {
+  return getSetting('recovery_key') || '';
+}
+
+function regenerateRecoveryKey() {
+  const rk = generateReadableRecoveryKey();
+  setSetting('recovery_key', rk);
+  return rk;
+}
+
+function verifyRecoveryKey(candidate) {
+  const stored = getRecoveryKey();
+  if (!stored || !candidate) return false;
+  const a = Buffer.from(String(candidate).trim(), 'utf8');
+  const b = Buffer.from(stored, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 function getSessionSecret() {
   return process.env.SESSION_SECRET || getSetting('session_secret');
+}
+
+function rotateSessionSecret() {
+  const next = crypto.randomBytes(32).toString('hex');
+  setSetting('session_secret', next);
+  return next;
+}
+
+function getSiteSettings() {
+  return {
+    site_title: getSetting('site_title') || 'StudyVault',
+    site_tagline: getSetting('site_tagline') || 'Free Student Library',
+    announcement: getSetting('announcement') || '',
+    allow_downloads: getSetting('allow_downloads') !== '0'
+  };
+}
+
+function updateSiteSettings(data) {
+  if (data.site_title !== undefined) {
+    const t = String(data.site_title).trim() || 'StudyVault';
+    setSetting('site_title', t.slice(0, 60));
+  }
+  if (data.site_tagline !== undefined) {
+    setSetting('site_tagline', String(data.site_tagline).trim().slice(0, 90));
+  }
+  if (data.announcement !== undefined) {
+    setSetting('announcement', String(data.announcement).trim().slice(0, 300));
+  }
+  if (data.allow_downloads !== undefined) {
+    setSetting('allow_downloads', data.allow_downloads ? '1' : '0');
+  }
+  return getSiteSettings();
 }
 
 function seedInitialData() {
@@ -156,8 +232,7 @@ Your single place to **read, revise, and access** study materials whenever you n
 - Track your personal reading progress locally in your browser.
 
 ## For the Owner (Admin)
-- Sign in via **Admin Login** in the sidebar to add, upload, edit, delete, or mark items **Public / Private**.
-- Export a full JSON backup anytime once logged in.`,
+- Sign in via **Admin Login** in the sidebar to open the **Admin Panel**, add/upload/edit/delete materials, set **Public / Private** visibility, and manage site settings.`,
     '',
     'guide, study-tips',
     'reading',
@@ -407,9 +482,112 @@ function deleteMaterial(id) {
   return existing;
 }
 
+function bulkActionMaterials(ids, action) {
+  const cleanIds = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (cleanIds.length === 0) return { affected: 0, deletedFiles: [] };
+
+  const placeholders = cleanIds.map(() => '?').join(',');
+  if (action === 'delete') {
+    const rows = db.prepare(
+      `SELECT file_path FROM materials WHERE id IN (${placeholders}) AND file_path != ''`
+    ).all(...cleanIds);
+    const res = db.prepare(`DELETE FROM materials WHERE id IN (${placeholders})`).run(...cleanIds);
+    return { affected: res.changes, deletedFiles: rows.map((r) => r.file_path) };
+  }
+
+  let sql;
+  if (action === 'make_public') {
+    sql = `UPDATE materials SET is_public = 1, updated_at = datetime('now') WHERE id IN (${placeholders})`;
+  } else if (action === 'make_private') {
+    sql = `UPDATE materials SET is_public = 0, updated_at = datetime('now') WHERE id IN (${placeholders})`;
+  } else if (action === 'mark_revised') {
+    sql = `UPDATE materials SET status = 'revised', updated_at = datetime('now') WHERE id IN (${placeholders})`;
+  } else if (action === 'pin') {
+    sql = `UPDATE materials SET pinned = 1, updated_at = datetime('now') WHERE id IN (${placeholders})`;
+  } else if (action === 'unpin') {
+    sql = `UPDATE materials SET pinned = 0, updated_at = datetime('now') WHERE id IN (${placeholders})`;
+  } else {
+    throw new Error('Unsupported bulk action');
+  }
+
+  const res = db.prepare(sql).run(...cleanIds);
+  return { affected: res.changes, deletedFiles: [] };
+}
+
+function importBackup(backup) {
+  const subjects = Array.isArray(backup.subjects) ? backup.subjects : [];
+  const materials = Array.isArray(backup.materials) ? backup.materials : [];
+  let addedSubjects = 0;
+  let addedMaterials = 0;
+
+  const subjectMap = new Map();
+  for (const existing of listSubjects()) {
+    subjectMap.set(existing.name.toLowerCase(), existing.id);
+  }
+
+  db.exec('BEGIN');
+  try {
+    const insSub = db.prepare('INSERT INTO subjects (name, color, icon) VALUES (?, ?, ?)');
+    for (const s of subjects) {
+      const name = String(s.name || '').trim();
+      if (!name) continue;
+      if (!subjectMap.has(name.toLowerCase())) {
+        const res = insSub.run(name, String(s.color || '#4f46e5'), String(s.icon || '📚'));
+        subjectMap.set(name.toLowerCase(), res.lastInsertRowid);
+        addedSubjects++;
+      }
+    }
+
+    const existingTitles = new Set(
+      db.prepare('SELECT title, type FROM materials').all().map((m) => `${m.type}::${m.title}`)
+    );
+    const insMat = db.prepare(`
+      INSERT INTO materials (subject_id, type, title, content, url, tags, status, pinned, is_public)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    for (const m of materials) {
+      const title = String(m.title || '').trim();
+      const type = ['note', 'link'].includes(m.type) ? m.type : (m.url ? 'link' : 'note');
+      if (!title) continue;
+      const key = `${type}::${title}`;
+      if (existingTitles.has(key)) continue;
+
+      let subId = null;
+      if (m.subject_name) {
+        subId = subjectMap.get(String(m.subject_name).toLowerCase()) || null;
+      }
+      const status = ['to_read', 'reading', 'revised'].includes(m.status) ? m.status : 'to_read';
+      insMat.run(
+        subId,
+        type,
+        title,
+        String(m.content || ''),
+        type === 'link' ? String(m.url || '') : '',
+        String(m.tags || ''),
+        status,
+        m.pinned ? 1 : 0,
+        m.is_public === 0 || m.is_public === false ? 0 : 1
+      );
+      existingTitles.add(key);
+      addedMaterials++;
+    }
+
+    if (backup.settings && typeof backup.settings === 'object') {
+      updateSiteSettings(backup.settings);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return { addedSubjects, addedMaterials };
+}
+
 function getStats({ publicOnly = false } = {}) {
   const where = publicOnly ? 'WHERE is_public = 1' : '';
-  return db.prepare(`
+  const matStats = db.prepare(`
     SELECT
       COUNT(*) AS total,
       SUM(CASE WHEN type = 'note' THEN 1 ELSE 0 END) AS notes,
@@ -418,10 +596,17 @@ function getStats({ publicOnly = false } = {}) {
       SUM(CASE WHEN status = 'to_read' THEN 1 ELSE 0 END) AS to_read,
       SUM(CASE WHEN status = 'reading' THEN 1 ELSE 0 END) AS reading,
       SUM(CASE WHEN status = 'revised' THEN 1 ELSE 0 END) AS revised,
-      SUM(CASE WHEN pinned = 1 THEN 1 ELSE 0 END) AS pinned
+      SUM(CASE WHEN pinned = 1 THEN 1 ELSE 0 END) AS pinned,
+      SUM(CASE WHEN is_public = 1 THEN 1 ELSE 0 END) AS public_count,
+      SUM(CASE WHEN is_public = 0 THEN 1 ELSE 0 END) AS private_count,
+      COALESCE(SUM(read_count), 0) AS total_views,
+      COALESCE(SUM(file_size), 0) AS total_storage_bytes
     FROM materials
     ${where}
   `).get();
+
+  const { subject_count } = db.prepare('SELECT COUNT(*) AS subject_count FROM subjects').get();
+  return { ...matStats, subject_count };
 }
 
 function listPublicForSitemap() {
@@ -434,7 +619,13 @@ module.exports = {
   DATA_DIR,
   verifyAdminPassword,
   updateAdminPassword,
+  getRecoveryKey,
+  regenerateRecoveryKey,
+  verifyRecoveryKey,
   getSessionSecret,
+  rotateSessionSecret,
+  getSiteSettings,
+  updateSiteSettings,
   listSubjects,
   getSubjectById,
   createSubject,
@@ -446,6 +637,8 @@ module.exports = {
   createMaterial,
   updateMaterial,
   deleteMaterial,
+  bulkActionMaterials,
+  importBackup,
   getStats,
   listPublicForSitemap
 };

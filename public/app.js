@@ -11,10 +11,17 @@
 
   const state = {
     isAdmin: false,
+    settings: {
+      site_title: 'StudyVault',
+      site_tagline: 'Free Student Library',
+      announcement: '',
+      allow_downloads: true
+    },
     subjects: [],
     materials: [],
+    adminOverview: null,
     stats: { total: 0, pinned: 0, to_read: 0, revised: 0 },
-    view: 'all', // all | pinned | recent | to_read | subject:<id>
+    view: 'all',
     typeFilter: 'all',
     statusFilter: 'all',
     searchQuery: '',
@@ -156,7 +163,7 @@
     toast.textContent = msg;
     toast.classList.remove('hidden');
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2600);
+    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2800);
   }
 
   async function api(url, options = {}) {
@@ -224,16 +231,39 @@
     return null;
   }
 
+  function applySettingsUI() {
+    const s = state.settings;
+    $('brandTitle').textContent = s.site_title || 'StudyVault';
+    document.title = `${s.site_title || 'StudyVault'} — Free Study Notes, PDFs & Learning Hub`;
+    $('modeBadge').textContent = state.isAdmin
+      ? 'Admin Mode (Owner)'
+      : (s.site_tagline || 'Free Student Library');
+
+    const banner = $('announcementBanner');
+    if (s.announcement && s.announcement.trim()) {
+      $('announcementText').textContent = s.announcement;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
   function updateAuthUI() {
     document.querySelectorAll('.admin-only').forEach((el) => {
       el.classList.toggle('hidden', !state.isAdmin);
     });
     $('openLoginModalBtn').classList.toggle('hidden', state.isAdmin);
     $('loggedInActions').classList.toggle('hidden', !state.isAdmin);
-    $('modeBadge').textContent = state.isAdmin ? 'Admin Mode (Owner)' : 'Free Student Library';
+    applySettingsUI();
     $('emptyStateText').textContent = state.isAdmin
       ? 'Add lecture notes, upload PDFs/images, or save helpful links so everything stays in one place.'
       : 'Try clearing your search or choosing another subject.';
+  }
+
+  async function loadSettings() {
+    const { settings } = await api('/api/settings');
+    state.settings = settings;
+    applySettingsUI();
   }
 
   async function loadAuth() {
@@ -486,6 +516,9 @@
       }
       showToast('Material deleted');
       await Promise.all([loadSubjects(), loadMaterials()]);
+      if (!$('adminPanelModal').classList.contains('hidden')) {
+        await loadAdminOverview();
+      }
     } catch (err) {
       showToast(err.message);
     }
@@ -577,6 +610,7 @@
       const dlUrl = `${fileUrl}?download=1&name=${encodeURIComponent(mat.file_name || 'file')}`;
       const mime = (mat.file_mime || '').toLowerCase();
       const lowerName = (mat.file_name || '').toLowerCase();
+      const canDownload = state.isAdmin || state.settings.allow_downloads;
 
       const banner = document.createElement('div');
       banner.className = 'file-banner';
@@ -587,7 +621,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn btn-ghost btn-sm" href="${fileUrl}" target="_blank" rel="noopener">Open in New Tab ↗</a>
-          <a class="btn btn-primary btn-sm" href="${dlUrl}">⬇ Download</a>
+          ${canDownload ? `<a class="btn btn-primary btn-sm" href="${dlUrl}">⬇ Download</a>` : ''}
         </div>
       `;
       media.appendChild(banner);
@@ -620,7 +654,7 @@
           }
           media.appendChild(box);
         } catch {
-          // Download link remains available
+          // ignore
         }
       }
     } else if (mat.type === 'link' && mat.url) {
@@ -797,6 +831,9 @@
         state.activeMaterial = saved;
         renderReader(saved);
       }
+      if (!$('adminPanelModal').classList.contains('hidden')) {
+        await loadAdminOverview();
+      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -859,6 +896,9 @@
       }
       $('subjectModal').classList.add('hidden');
       await Promise.all([loadSubjects(), loadMaterials()]);
+      if (!$('adminPanelModal').classList.contains('hidden')) {
+        await loadAdminOverview();
+      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -881,7 +921,20 @@
     }
   }
 
-  // Auth handlers
+  // Auth + Forgot Password handlers
+  function showLoginView(showRecover = false) {
+    $('loginError').classList.add('hidden');
+    $('recoverError').classList.add('hidden');
+    $('loginForm').classList.toggle('hidden', showRecover);
+    $('recoverForm').classList.toggle('hidden', !showRecover);
+    $('loginModalTitle').textContent = showRecover ? '🛟 Reset Admin Password' : '🔐 Admin Login';
+    if (showRecover) {
+      $('recoverKeyInput').focus();
+    } else {
+      $('loginPassword').focus();
+    }
+  }
+
   async function handleLoginSubmit(e) {
     e.preventDefault();
     const errEl = $('loginError');
@@ -904,12 +957,213 @@
     }
   }
 
+  async function handleRecoverSubmit(e) {
+    e.preventDefault();
+    const errEl = $('recoverError');
+    errEl.classList.add('hidden');
+    try {
+      await api('/api/auth/recover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recoveryKey: $('recoverKeyInput').value.trim(),
+          newPassword: $('recoverNewPassInput').value
+        })
+      });
+      $('recoverKeyInput').value = '';
+      $('recoverNewPassInput').value = '';
+      $('loginModal').classList.add('hidden');
+      state.isAdmin = true;
+      updateAuthUI();
+      showToast('Password reset! Signed in as Admin.');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
   async function handleLogout() {
     await api('/api/auth/logout', { method: 'POST' });
     state.isAdmin = false;
+    $('adminPanelModal').classList.add('hidden');
     updateAuthUI();
     showToast('Switched to Student Public View');
     await Promise.all([loadSubjects(), loadMaterials()]);
+  }
+
+  // Full Admin Panel
+  function switchAdminTab(tabName) {
+    document.querySelectorAll('#adminPanelTabs .tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.atab === tabName);
+    });
+    document.querySelectorAll('.atab-pane').forEach((p) => {
+      p.classList.toggle('hidden', p.id !== `atab-${tabName}`);
+    });
+  }
+
+  async function openAdminPanel(defaultTab = 'overview') {
+    if (!state.isAdmin) return;
+    switchAdminTab(defaultTab);
+    $('adminPanelModal').classList.remove('hidden');
+    await loadAdminOverview();
+  }
+
+  async function loadAdminOverview() {
+    const data = await api('/api/admin/overview');
+    state.adminOverview = data;
+    renderAdminOverview();
+    renderAdminTable();
+  }
+
+  function renderAdminOverview() {
+    const d = state.adminOverview;
+    if (!d) return;
+    const st = d.stats || {};
+    const cards = [
+      { label: 'Total Materials', value: st.total || 0 },
+      { label: 'Public Materials', value: st.public_count || 0 },
+      { label: 'Private Materials', value: st.private_count || 0 },
+      { label: 'Subjects', value: st.subject_count || 0 },
+      { label: 'Total Views', value: st.total_views || 0 },
+      { label: 'Files Storage', value: formatBytes(st.total_storage_bytes || 0) }
+    ];
+    $('adminStatsGrid').innerHTML = cards
+      .map((c) => `
+        <div class="stat-card">
+          <span class="stat-val">${escapeHtml(c.value)}</span>
+          <span class="stat-lbl">${escapeHtml(c.label)}</span>
+        </div>
+      `)
+      .join('');
+
+    $('setSiteTitle').value = d.settings.site_title || 'StudyVault';
+    $('setSiteTagline').value = d.settings.site_tagline || '';
+    $('setAnnouncement').value = d.settings.announcement || '';
+    $('setAllowDownloads').checked = Boolean(d.settings.allow_downloads);
+    $('apRecoveryKey').textContent = d.recoveryKey || '';
+  }
+
+  function renderAdminTable() {
+    const d = state.adminOverview;
+    if (!d) return;
+    const q = ($('apSearchInput').value || '').trim().toLowerCase();
+    const rows = (d.materials || []).filter((m) => {
+      if (!q) return true;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        (m.subject_name || '').toLowerCase().includes(q) ||
+        (m.tags || '').toLowerCase().includes(q)
+      );
+    });
+
+    const tbody = $('apMaterialsBody');
+    $('apSelectAll').checked = false;
+    tbody.innerHTML = '';
+
+    for (const m of rows) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input type="checkbox" class="ap-row-check" value="${m.id}"></td>
+        <td>
+          <strong>${escapeHtml(m.title)}</strong>
+          <div class="muted-text">${typeLabel(m)} ${m.pinned ? '• 📌 Pinned' : ''}</div>
+        </td>
+        <td>${m.subject_name ? `${escapeHtml(m.subject_icon || '')} ${escapeHtml(m.subject_name)}` : 'Uncategorized'}</td>
+        <td>
+          <button type="button" class="btn btn-ghost btn-sm" data-ap="toggle-vis">
+            ${m.is_public ? '🌍 Public' : '🔒 Private'}
+          </button>
+        </td>
+        <td>${m.read_count || 0}</td>
+        <td>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="mini-btn" data-ap="edit" title="Edit">✎</button>
+            <button type="button" class="mini-btn" data-ap="delete" title="Delete">🗑</button>
+          </div>
+        </td>
+      `;
+
+      tr.querySelector('[data-ap="toggle-vis"]').addEventListener('click', async () => {
+        try {
+          await api(`/api/materials/${m.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_public: !m.is_public })
+          });
+          showToast(m.is_public ? 'Set to Private' : 'Set to Public');
+          await Promise.all([loadAdminOverview(), loadSubjects(), loadMaterials()]);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      tr.querySelector('[data-ap="edit"]').addEventListener('click', () => openMaterialModal(m));
+      tr.querySelector('[data-ap="delete"]').addEventListener('click', () => confirmDeleteMaterial(m));
+      tbody.appendChild(tr);
+    }
+  }
+
+  async function handleBulkApply() {
+    const action = $('apBulkAction').value;
+    const ids = Array.from(document.querySelectorAll('.ap-row-check:checked')).map((el) => Number(el.value));
+    if (!action) { showToast('Choose a bulk action first'); return; }
+    if (ids.length === 0) { showToast('Select at least one material'); return; }
+    if (action === 'delete' && !confirm(`Delete ${ids.length} selected material(s)?`)) return;
+
+    try {
+      const { affected } = await api('/api/admin/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, action })
+      });
+      $('apBulkAction').value = '';
+      showToast(`Updated ${affected} item(s)`);
+      await Promise.all([loadAdminOverview(), loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSiteSettingsSubmit(e) {
+    e.preventDefault();
+    try {
+      const { settings } = await api('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          site_title: $('setSiteTitle').value.trim(),
+          site_tagline: $('setSiteTagline').value.trim(),
+          announcement: $('setAnnouncement').value.trim(),
+          allow_downloads: $('setAllowDownloads').checked
+        })
+      });
+      state.settings = settings;
+      applySettingsUI();
+      showToast('Site settings saved!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleImportBackup(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await api('/api/admin/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed)
+      });
+      showToast(`Restored ${res.addedSubjects} subjects & ${res.addedMaterials} materials`);
+      await Promise.all([loadSettings(), loadAdminOverview(), loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      showToast(`Import failed: ${err.message}`);
+    } finally {
+      e.target.value = '';
+    }
   }
 
   async function handlePasswordSubmit(e) {
@@ -927,7 +1181,6 @@
       });
       $('currentPassInput').value = '';
       $('newPassInput').value = '';
-      $('passwordModal').classList.add('hidden');
       showToast('Admin password updated!');
     } catch (err) {
       errEl.textContent = err.message;
@@ -1006,21 +1259,68 @@
     $('openAddModalBtn').addEventListener('click', () => openMaterialModal());
     $('emptyAddBtn').addEventListener('click', () => openMaterialModal());
     $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
+    $('openAdminPanelBtn').addEventListener('click', () => openAdminPanel('overview'));
+    $('openQuickAdminBtn').addEventListener('click', () => openAdminPanel('content'));
 
     $('openLoginModalBtn').addEventListener('click', () => {
-      $('loginError').classList.add('hidden');
+      showLoginView(false);
       $('loginModal').classList.remove('hidden');
-      $('loginPassword').focus();
     });
-    $('openChangePassBtn').addEventListener('click', () => {
-      $('passError').classList.add('hidden');
-      $('passwordModal').classList.remove('hidden');
-      $('currentPassInput').focus();
-    });
+    $('showForgotBtn').addEventListener('click', () => showLoginView(true));
+    $('backToLoginBtn').addEventListener('click', () => showLoginView(false));
     $('logoutBtn').addEventListener('click', handleLogout);
     $('loginForm').addEventListener('submit', handleLoginSubmit);
+    $('recoverForm').addEventListener('submit', handleRecoverSubmit);
     $('passwordForm').addEventListener('submit', handlePasswordSubmit);
 
+    // Admin Panel bindings
+    document.querySelectorAll('#adminPanelTabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchAdminTab(tab.dataset.atab));
+    });
+    $('apQuickAddMat').addEventListener('click', () => openMaterialModal());
+    $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
+    $('apSearchInput').addEventListener('input', renderAdminTable);
+    $('apSelectAll').addEventListener('change', (e) => {
+      document.querySelectorAll('.ap-row-check').forEach((cb) => {
+        cb.checked = e.target.checked;
+      });
+    });
+    $('apApplyBulkBtn').addEventListener('click', handleBulkApply);
+    $('siteSettingsForm').addEventListener('submit', handleSiteSettingsSubmit);
+    $('importBackupInput').addEventListener('change', handleImportBackup);
+
+    $('copyRecoveryBtn').addEventListener('click', async () => {
+      const rk = $('apRecoveryKey').textContent;
+      try {
+        await navigator.clipboard.writeText(rk);
+        showToast('Recovery Key copied!');
+      } catch {
+        showToast(rk);
+      }
+    });
+
+    $('regenRecoveryBtn').addEventListener('click', async () => {
+      if (!confirm('Generate a new Recovery Key? Your old Recovery Key will stop working.')) return;
+      try {
+        const { recoveryKey } = await api('/api/admin/recovery/regenerate', { method: 'POST' });
+        $('apRecoveryKey').textContent = recoveryKey;
+        showToast('New Recovery Key generated');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $('logoutAllBtn').addEventListener('click', async () => {
+      if (!confirm('Log out all active Admin sessions on every device?')) return;
+      await api('/api/admin/logout-all', { method: 'POST' });
+      state.isAdmin = false;
+      $('adminPanelModal').classList.add('hidden');
+      updateAuthUI();
+      showToast('All admin sessions logged out');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    });
+
+    // Material modal bindings
     document.querySelectorAll('#materialTypeTabs .tab').forEach((tab) => {
       tab.addEventListener('click', () => switchMaterialTab(tab.dataset.tab));
     });
@@ -1156,7 +1456,7 @@
         e.preventDefault();
         $('searchInput').focus();
       } else if (e.key === 'Escape') {
-        ['materialModal', 'subjectModal', 'loginModal', 'passwordModal'].forEach((id) => {
+        ['materialModal', 'subjectModal', 'loginModal', 'adminPanelModal'].forEach((id) => {
           $(id).classList.add('hidden');
         });
         if (!$('readerOverlay').classList.contains('hidden')) {
@@ -1168,7 +1468,7 @@
 
   async function init() {
     bindEvents();
-    await loadAuth();
+    await Promise.all([loadSettings(), loadAuth()]);
     await Promise.all([loadSubjects(), loadMaterials()]);
 
     const deepId = new URLSearchParams(window.location.search).get('material');
