@@ -11,9 +11,17 @@ const {
 } = require('./seed-data');
 const { SYLLABUS_SEEDS } = require('./syllabus-seeds');
 const { MARATHON_SEEDS } = require('./marathon-seeds');
+const {
+  BPHARM_SUBJECT,
+  BPHARM_TEACHERS,
+  BPHARM_VIDEOS,
+  BPHARM_SYLLABUS,
+  BPHARM_LIVE
+} = require('./bpharm-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
+  'bpharm',
   'neet',
   'jee',
   'boards',
@@ -104,7 +112,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
     teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
     branch TEXT NOT NULL DEFAULT '',
     language TEXT NOT NULL DEFAULT 'English',
     duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -188,7 +196,7 @@ if (!teacherColumns.some((c) => c.name === 'twitter_url')) {
 
 // Expand video_courses category CHECK constraint if migrating an older DB
 const videoSchemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'video_courses'").get();
-if (videoSchemaRow && videoSchemaRow.sql && !videoSchemaRow.sql.includes("'railway'")) {
+if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'railway'") || !videoSchemaRow.sql.includes("'bpharm'"))) {
   db.exec(`
     PRAGMA foreign_keys = OFF;
     BEGIN TRANSACTION;
@@ -196,7 +204,7 @@ if (videoSchemaRow && videoSchemaRow.sql && !videoSchemaRow.sql.includes("'railw
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
       teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
       branch TEXT NOT NULL DEFAULT '',
       language TEXT NOT NULL DEFAULT 'English',
       duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -347,7 +355,7 @@ function seedInitialData() {
   const ensureSubject = db.prepare(
     'INSERT OR IGNORE INTO subjects (name, color, icon) VALUES (?, ?, ?)'
   );
-  for (const [name, color, icon] of SUBJECT_SEEDS) {
+  for (const [name, color, icon] of [...SUBJECT_SEEDS, BPHARM_SUBJECT]) {
     ensureSubject.run(name, color, icon);
   }
 
@@ -371,7 +379,7 @@ function seedInitialData() {
   `);
   const updTeacherSection = db.prepare('UPDATE teachers SET section = ? WHERE id = ?');
 
-  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of TEACHER_SEEDS) {
+  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS]) {
     const existing = existingTeachers.get(name.toLowerCase());
     if (!existing) {
       insTeacher.run(name, subject, section, qualification, language, bio, avatar, contactUrl);
@@ -468,7 +476,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
       existingMatTitles.add(title.toLowerCase());
     }
   }
-  for (const [subName, tName, title, content, tags, pinned] of SYLLABUS_SEEDS) {
+  for (const [subName, tName, title, content, tags, pinned] of [...SYLLABUS_SEEDS, ...BPHARM_SYLLABUS]) {
     if (!existingMatTitles.has(title.toLowerCase())) {
       insertMaterial.run(getSubId(subName), getTeacherByName(tName), 'note', title, content, '', tags, 'to_read', pinned);
       existingMatTitles.add(title.toLowerCase());
@@ -494,7 +502,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
       'upcoming'
     );
   }
-  for (const [subName, tName, title, desc, streamUrl, sched, status] of LIVE_SEEDS) {
+  for (const [subName, tName, title, desc, streamUrl, sched, status] of [...LIVE_SEEDS, ...BPHARM_LIVE]) {
     if (!existingLiveTitles.has(title.toLowerCase())) {
       insLive.run(getSubId(subName), getTeacherByName(tName), title, desc, streamUrl, sched, status);
     }
@@ -636,7 +644,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
     }
   }
 
-  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS]) {
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS]) {
     const key = `${category}::${title.toLowerCase()}`;
     if (!existingVideoKeys.has(key)) {
       insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);
@@ -913,15 +921,16 @@ function listVideos(filters = {}) {
     ORDER BY
       CASE v.category
         WHEN 'medical' THEN 0
-        WHEN 'neet' THEN 1
-        WHEN 'jee' THEN 2
-        WHEN 'boards' THEN 3
-        WHEN 'arts' THEN 4
-        WHEN 'class1to8' THEN 5
-        WHEN 'ssc' THEN 6
-        WHEN 'uppp' THEN 7
-        WHEN 'railway' THEN 8
-        ELSE 9
+        WHEN 'bpharm' THEN 1
+        WHEN 'neet' THEN 2
+        WHEN 'jee' THEN 3
+        WHEN 'boards' THEN 4
+        WHEN 'arts' THEN 5
+        WHEN 'class1to8' THEN 6
+        WHEN 'ssc' THEN 7
+        WHEN 'uppp' THEN 8
+        WHEN 'railway' THEN 9
+        ELSE 10
       END,
       v.id ASC
   `).all(...params);

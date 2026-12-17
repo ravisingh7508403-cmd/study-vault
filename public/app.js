@@ -49,6 +49,7 @@
 
   const SECTION_META = {
     medical: { label: '🩺 Medical (MBBS)', title: '🩺 Medical Science Marathons & Lectures' },
+    bpharm: { label: '💊 B.Pharm (All 4 Years)', title: '💊 B.Pharm (Sem 1–8) • 1–2 Hr Classes & Marathons' },
     neet: { label: '🧬 NEET UG', title: '🧬 NEET UG Free Classes & Marathons' },
     jee: { label: '⚙️ JEE (Mains & Adv)', title: '⚙️ JEE Main & Advanced Free Lectures' },
     boards: { label: '🏫 Boards (9–12)', title: '🏫 Board Classes (Class 9–12)' },
