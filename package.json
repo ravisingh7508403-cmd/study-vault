@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Personal study material organizer and distraction-free reader for students",
   "main": "server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "node server.js"
   }
