@@ -19,10 +19,18 @@ const {
   BPHARM_LIVE
 } = require('./bpharm-seeds');
 const { CHAPTER_MARATHON_SEEDS } = require('./chapter-marathon-seeds');
+const {
+  MERCHANT_NAVY_SUBJECT,
+  MERCHANT_NAVY_TEACHERS,
+  MERCHANT_NAVY_VIDEOS,
+  MERCHANT_NAVY_MATERIALS,
+  MERCHANT_NAVY_LIVE
+} = require('./merchant-navy-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
   'bpharm',
+  'merchant-navy',
   'neet',
   'jee',
   'boards',
@@ -113,7 +121,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
     teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
     branch TEXT NOT NULL DEFAULT '',
     language TEXT NOT NULL DEFAULT 'English',
     duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -197,7 +205,7 @@ if (!teacherColumns.some((c) => c.name === 'twitter_url')) {
 
 // Expand video_courses category CHECK constraint if migrating an older DB
 const videoSchemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'video_courses'").get();
-if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'railway'") || !videoSchemaRow.sql.includes("'bpharm'"))) {
+if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'railway'") || !videoSchemaRow.sql.includes("'bpharm'") || !videoSchemaRow.sql.includes("'merchant-navy'"))) {
   db.exec(`
     PRAGMA foreign_keys = OFF;
     BEGIN TRANSACTION;
@@ -205,7 +213,7 @@ if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'rail
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
       teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
       branch TEXT NOT NULL DEFAULT '',
       language TEXT NOT NULL DEFAULT 'English',
       duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -356,7 +364,7 @@ function seedInitialData() {
   const ensureSubject = db.prepare(
     'INSERT OR IGNORE INTO subjects (name, color, icon) VALUES (?, ?, ?)'
   );
-  for (const [name, color, icon] of [...SUBJECT_SEEDS, BPHARM_SUBJECT]) {
+  for (const [name, color, icon] of [...SUBJECT_SEEDS, BPHARM_SUBJECT, MERCHANT_NAVY_SUBJECT]) {
     ensureSubject.run(name, color, icon);
   }
 
@@ -380,7 +388,7 @@ function seedInitialData() {
   `);
   const updTeacherSection = db.prepare('UPDATE teachers SET section = ? WHERE id = ?');
 
-  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS]) {
+  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS, ...MERCHANT_NAVY_TEACHERS]) {
     const existing = existingTeachers.get(name.toLowerCase());
     if (!existing) {
       insTeacher.run(name, subject, section, qualification, language, bio, avatar, contactUrl);
@@ -483,6 +491,12 @@ Your single place to **read, watch marathons, and revise** study materials acros
       existingMatTitles.add(title.toLowerCase());
     }
   }
+  for (const [subName, tName, type, title, content, url, tags, status, pinned] of MERCHANT_NAVY_MATERIALS) {
+    if (!existingMatTitles.has(title.toLowerCase())) {
+      insertMaterial.run(getSubId(subName), getTeacherByName(tName), type, title, content, url, tags, status, pinned);
+      existingMatTitles.add(title.toLowerCase());
+    }
+  }
 
   // Idempotently seed Live Sessions
   const existingLiveTitles = new Set(
@@ -503,7 +517,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
       'upcoming'
     );
   }
-  for (const [subName, tName, title, desc, streamUrl, sched, status] of [...LIVE_SEEDS, ...BPHARM_LIVE]) {
+  for (const [subName, tName, title, desc, streamUrl, sched, status] of [...LIVE_SEEDS, ...BPHARM_LIVE, ...MERCHANT_NAVY_LIVE]) {
     if (!existingLiveTitles.has(title.toLowerCase())) {
       insLive.run(getSubId(subName), getTeacherByName(tName), title, desc, streamUrl, sched, status);
     }
@@ -645,7 +659,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
     }
   }
 
-  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS]) {
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS, ...MERCHANT_NAVY_VIDEOS]) {
     const key = `${category}::${title.toLowerCase()}`;
     if (!existingVideoKeys.has(key)) {
       insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);
@@ -923,15 +937,16 @@ function listVideos(filters = {}) {
       CASE v.category
         WHEN 'medical' THEN 0
         WHEN 'bpharm' THEN 1
-        WHEN 'neet' THEN 2
-        WHEN 'jee' THEN 3
-        WHEN 'boards' THEN 4
-        WHEN 'arts' THEN 5
-        WHEN 'class1to8' THEN 6
-        WHEN 'ssc' THEN 7
-        WHEN 'uppp' THEN 8
-        WHEN 'railway' THEN 9
-        ELSE 10
+        WHEN 'merchant-navy' THEN 2
+        WHEN 'neet' THEN 3
+        WHEN 'jee' THEN 4
+        WHEN 'boards' THEN 5
+        WHEN 'arts' THEN 6
+        WHEN 'class1to8' THEN 7
+        WHEN 'ssc' THEN 8
+        WHEN 'uppp' THEN 9
+        WHEN 'railway' THEN 10
+        ELSE 11
       END,
       v.id ASC
   `).all(...params);
