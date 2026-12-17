@@ -1,25 +1,9 @@
 (() => {
   'use strict';
 
-  function loadLocalStatuses() {
-    try {
-      return JSON.parse(localStorage.getItem('sv_local_statuses') || '{}');
-    } catch {
-      return {};
-    }
-  }
-
   const state = {
-    isAdmin: false,
-    settings: {
-      site_title: 'StudyVault',
-      site_tagline: 'Free Student Library',
-      announcement: '',
-      allow_downloads: true
-    },
     subjects: [],
     materials: [],
-    adminOverview: null,
     stats: { total: 0, pinned: 0, to_read: 0, revised: 0 },
     view: 'all',
     typeFilter: 'all',
@@ -30,7 +14,6 @@
     readerTheme: localStorage.getItem('sv_reader_theme') || 'light',
     readerFont: localStorage.getItem('sv_reader_font') || 'sans',
     readerFontSize: Number(localStorage.getItem('sv_reader_size') || 17),
-    localStatuses: loadLocalStatuses(),
     activeMaterial: null
   };
 
@@ -163,7 +146,7 @@
     toast.textContent = msg;
     toast.classList.remove('hidden');
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2800);
+    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2600);
   }
 
   async function api(url, options = {}) {
@@ -185,13 +168,6 @@
       i++;
     }
     return `${num.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-  }
-
-  function getEffectiveStatus(mat) {
-    if (!state.isAdmin && state.localStatuses[mat.id]) {
-      return state.localStatuses[mat.id];
-    }
-    return mat.status || 'to_read';
   }
 
   function statusLabel(status) {
@@ -231,47 +207,6 @@
     return null;
   }
 
-  function applySettingsUI() {
-    const s = state.settings;
-    $('brandTitle').textContent = s.site_title || 'StudyVault';
-    document.title = `${s.site_title || 'StudyVault'} — Free Study Notes, PDFs & Learning Hub`;
-    $('modeBadge').textContent = state.isAdmin
-      ? 'Admin Mode (Owner)'
-      : (s.site_tagline || 'Free Student Library');
-
-    const banner = $('announcementBanner');
-    if (s.announcement && s.announcement.trim()) {
-      $('announcementText').textContent = s.announcement;
-      banner.classList.remove('hidden');
-    } else {
-      banner.classList.add('hidden');
-    }
-  }
-
-  function updateAuthUI() {
-    document.querySelectorAll('.admin-only').forEach((el) => {
-      el.classList.toggle('hidden', !state.isAdmin);
-    });
-    $('openLoginModalBtn').classList.toggle('hidden', state.isAdmin);
-    $('loggedInActions').classList.toggle('hidden', !state.isAdmin);
-    applySettingsUI();
-    $('emptyStateText').textContent = state.isAdmin
-      ? 'Add lecture notes, upload PDFs/images, or save helpful links so everything stays in one place.'
-      : 'Try clearing your search or choosing another subject.';
-  }
-
-  async function loadSettings() {
-    const { settings } = await api('/api/settings');
-    state.settings = settings;
-    applySettingsUI();
-  }
-
-  async function loadAuth() {
-    const { isAdmin } = await api('/api/auth');
-    state.isAdmin = Boolean(isAdmin);
-    updateAuthUI();
-  }
-
   async function loadSubjects() {
     const { subjects } = await api('/api/subjects');
     state.subjects = subjects;
@@ -285,14 +220,14 @@
       params.set('pinned', '1');
     } else if (state.view === 'recent') {
       params.set('sort', 'recent_read');
-    } else if (state.view === 'to_read' && state.isAdmin) {
+    } else if (state.view === 'to_read') {
       params.set('status', 'to_read');
     } else if (state.view.startsWith('subject:')) {
       params.set('subject_id', state.view.split(':')[1]);
     }
 
     if (state.typeFilter !== 'all') params.set('type', state.typeFilter);
-    if (state.isAdmin && state.statusFilter !== 'all' && state.view !== 'to_read') {
+    if (state.statusFilter !== 'all' && state.view !== 'to_read') {
       params.set('status', state.statusFilter);
     }
     if (state.searchQuery.trim()) {
@@ -306,29 +241,13 @@
     renderMaterials();
   }
 
-  function getFilteredMaterials() {
-    if (state.isAdmin) return state.materials;
-    return state.materials.filter((mat) => {
-      const eff = getEffectiveStatus(mat);
-      if (state.view === 'to_read' && eff !== 'to_read') return false;
-      if (state.statusFilter !== 'all' && eff !== state.statusFilter) return false;
-      return true;
-    });
-  }
-
   function renderStats() {
-    const total = Number(state.stats.total || 0);
-    let revised = Number(state.stats.revised || 0);
-    let toRead = Number(state.stats.to_read || 0);
-
-    if (!state.isAdmin && state.materials.length > 0 && state.view === 'all' && !state.searchQuery) {
-      revised = state.materials.filter((m) => getEffectiveStatus(m) === 'revised').length;
-      toRead = state.materials.filter((m) => getEffectiveStatus(m) === 'to_read').length;
-    }
-
+    const s = state.stats;
+    const total = Number(s.total || 0);
+    const revised = Number(s.revised || 0);
     $('statTotal').textContent = total;
-    $('statPinned').textContent = Number(state.stats.pinned || 0);
-    $('statToRead').textContent = toRead;
+    $('statPinned').textContent = Number(s.pinned || 0);
+    $('statToRead').textContent = Number(s.to_read || 0);
     $('statRevisedLabel').textContent = `${revised} / ${total}`;
     const pct = total > 0 ? Math.round((revised / total) * 100) : 0;
     $('revisedProgressBar').style.width = `${pct}%`;
@@ -352,20 +271,18 @@
         <span class="badge">${sub.material_count}</span>
       `;
       btn.addEventListener('click', () => selectView(viewKey, `${sub.icon} ${sub.name}`));
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'subject-edit-btn';
+      editBtn.title = 'Edit subject';
+      editBtn.textContent = '✎';
+      editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSubjectModal(sub);
+      });
+
       row.appendChild(btn);
-
-      if (state.isAdmin) {
-        const editBtn = document.createElement('button');
-        editBtn.className = 'subject-edit-btn';
-        editBtn.title = 'Edit subject';
-        editBtn.textContent = '✎';
-        editBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openSubjectModal(sub);
-        });
-        row.appendChild(editBtn);
-      }
-
+      row.appendChild(editBtn);
       container.appendChild(row);
     }
 
@@ -409,11 +326,10 @@
   function renderMaterials() {
     const container = $('materialsContainer');
     const empty = $('emptyState');
-    const items = getFilteredMaterials();
     container.className = `materials-grid${state.listView ? ' list-view' : ''}`;
-    $('resultCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    $('resultCount').textContent = `${state.materials.length} item${state.materials.length === 1 ? '' : 's'}`;
 
-    if (items.length === 0) {
+    if (state.materials.length === 0) {
       container.innerHTML = '';
       empty.classList.remove('hidden');
       return;
@@ -422,11 +338,10 @@
     empty.classList.add('hidden');
     container.innerHTML = '';
 
-    for (const mat of items) {
+    for (const mat of state.materials) {
       const card = document.createElement('article');
       card.className = 'material-card';
 
-      const effStatus = getEffectiveStatus(mat);
       const snippetSource = mat.content
         ? mat.content.replace(/[#>*`[\]]/g, '')
         : (mat.type === 'file' ? `${mat.file_name} (${formatBytes(mat.file_size)})` : mat.url);
@@ -442,39 +357,30 @@
         ? `<span class="subject-pill" style="border-left: 3px solid ${escapeHtml(mat.subject_color || '#4f46e5')}">${escapeHtml(mat.subject_icon || '📚')} ${escapeHtml(mat.subject_name)}</span>`
         : '';
 
-      const privateBadge = !mat.is_public
-        ? `<span class="type-badge" title="Only visible to Admin">🔒 Private</span>`
-        : '';
-
-      const adminActionsHtml = state.isAdmin
-        ? `
-          <button class="mini-btn ${mat.pinned ? 'pinned' : ''}" data-action="pin" title="Pin / Unpin">📌</button>
-          <button class="mini-btn" data-action="edit" title="Edit">✎</button>
-          <button class="mini-btn" data-action="delete" title="Delete">🗑</button>
-        `
-        : `<span class="muted-text">Read →</span>`;
-
       card.innerHTML = `
         <div class="card-top">
           <div class="card-badges">
             <span class="type-badge">${typeLabel(mat)}</span>
-            ${privateBadge}
             ${subjectHtml}
           </div>
-          <span class="status-pill status-${escapeHtml(effStatus)}">${statusLabel(effStatus)}</span>
+          <span class="status-pill status-${escapeHtml(mat.status)}">${statusLabel(mat.status)}</span>
         </div>
         <h3 class="card-title">${escapeHtml(mat.title)}</h3>
         <p class="card-snippet">${escapeHtml(snippetSource || 'No description')}</p>
         ${tagsHtml ? `<div class="tags-row">${tagsHtml}</div>` : ''}
         <div class="card-footer">
-          <span>${mat.read_count > 0 ? `Read ${mat.read_count}×` : 'New'}</span>
-          <div class="card-actions">${adminActionsHtml}</div>
+          <span>${mat.read_count > 0 ? `Read ${mat.read_count}×` : 'Not read yet'}</span>
+          <div class="card-actions">
+            <button class="mini-btn ${mat.pinned ? 'pinned' : ''}" data-action="pin" title="Pin / Unpin">📌</button>
+            <button class="mini-btn" data-action="edit" title="Edit">✎</button>
+            <button class="mini-btn" data-action="delete" title="Delete">🗑</button>
+          </div>
         </div>
       `;
 
       card.addEventListener('click', (e) => {
         const actionBtn = e.target.closest('[data-action]');
-        if (actionBtn && state.isAdmin) {
+        if (actionBtn) {
           e.stopPropagation();
           const action = actionBtn.dataset.action;
           if (action === 'pin') togglePin(mat);
@@ -516,15 +422,11 @@
       }
       showToast('Material deleted');
       await Promise.all([loadSubjects(), loadMaterials()]);
-      if (!$('adminPanelModal').classList.contains('hidden')) {
-        await loadAdminOverview();
-      }
     } catch (err) {
       showToast(err.message);
     }
   }
 
-  // Reader Mode
   function applyReaderPreferences() {
     const overlay = $('readerOverlay');
     const article = $('readerArticle');
@@ -581,7 +483,7 @@
     applyReaderPreferences();
     $('readerTitle').textContent = mat.title;
     $('readerTypeBadge').textContent = typeLabel(mat);
-    $('readerStatusSelect').value = getEffectiveStatus(mat);
+    $('readerStatusSelect').value = mat.status || 'to_read';
 
     const pill = $('readerSubjectPill');
     if (mat.subject_name) {
@@ -610,7 +512,6 @@
       const dlUrl = `${fileUrl}?download=1&name=${encodeURIComponent(mat.file_name || 'file')}`;
       const mime = (mat.file_mime || '').toLowerCase();
       const lowerName = (mat.file_name || '').toLowerCase();
-      const canDownload = state.isAdmin || state.settings.allow_downloads;
 
       const banner = document.createElement('div');
       banner.className = 'file-banner';
@@ -621,7 +522,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn btn-ghost btn-sm" href="${fileUrl}" target="_blank" rel="noopener">Open in New Tab ↗</a>
-          ${canDownload ? `<a class="btn btn-primary btn-sm" href="${dlUrl}">⬇ Download</a>` : ''}
+          <a class="btn btn-primary btn-sm" href="${dlUrl}">⬇ Download</a>
         </div>
       `;
       media.appendChild(banner);
@@ -684,16 +585,15 @@
 
     const bodyEl = $('readerBody');
     if (mat.content && mat.content.trim()) {
-      const heading = mat.type !== 'note' ? '<h3>Study Notes</h3>' : '';
+      const heading = mat.type !== 'note' ? '<h3>Personal Study Notes</h3>' : '';
       bodyEl.innerHTML = heading + renderMarkdown(mat.content);
     } else if (mat.type === 'note') {
-      bodyEl.innerHTML = '<p class="muted-text">This note has no text content yet.</p>';
+      bodyEl.innerHTML = '<p class="muted-text">This note is empty. Click Edit to add content.</p>';
     } else {
-      bodyEl.innerHTML = '<p class="muted-text">No additional study notes attached.</p>';
+      bodyEl.innerHTML = '<p class="muted-text">No personal notes attached yet. Click Edit to add key takeaways.</p>';
     }
   }
 
-  // Material Modal
   function switchMaterialTab(type) {
     $('materialType').value = type;
     document.querySelectorAll('#materialTypeTabs .tab').forEach((t) => {
@@ -708,7 +608,6 @@
   }
 
   function openMaterialModal(existing = null) {
-    if (!state.isAdmin) return;
     $('formError').classList.add('hidden');
     $('noteLivePreview').classList.add('hidden');
     $('matContent').classList.remove('hidden');
@@ -729,7 +628,6 @@
       $('matTags').value = existing.tags || '';
       $('matStatus').value = existing.status || 'to_read';
       $('matPinned').checked = Boolean(existing.pinned);
-      $('matPublic').checked = existing.is_public !== 0;
     } else {
       $('materialModalTitle').textContent = 'Add Study Material';
       $('editMaterialId').value = '';
@@ -745,7 +643,6 @@
       $('matTags').value = '';
       $('matStatus').value = 'to_read';
       $('matPinned').checked = false;
-      $('matPublic').checked = true;
     }
 
     $('materialModal').classList.remove('hidden');
@@ -766,7 +663,6 @@
     const tags = $('matTags').value.trim();
     const status = $('matStatus').value;
     const pinned = $('matPinned').checked;
-    const isPublic = $('matPublic').checked;
 
     const btn = $('saveMaterialBtn');
     btn.disabled = true;
@@ -785,8 +681,7 @@
             url: type === 'link' ? url : undefined,
             tags,
             status,
-            pinned,
-            is_public: isPublic
+            pinned
           })
         });
         saved = res.material;
@@ -801,7 +696,6 @@
         fd.append('tags', tags);
         fd.append('status', status);
         fd.append('pinned', String(pinned));
-        fd.append('is_public', String(isPublic));
         const res = await api('/api/materials/upload', { method: 'POST', body: fd });
         saved = res.material;
       } else {
@@ -816,8 +710,7 @@
             url,
             tags,
             status,
-            pinned,
-            is_public: isPublic
+            pinned
           })
         });
         saved = res.material;
@@ -831,9 +724,6 @@
         state.activeMaterial = saved;
         renderReader(saved);
       }
-      if (!$('adminPanelModal').classList.contains('hidden')) {
-        await loadAdminOverview();
-      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -843,9 +733,7 @@
     }
   }
 
-  // Subject Modal
   function openSubjectModal(existing = null) {
-    if (!state.isAdmin) return;
     $('subjectError').classList.add('hidden');
     if (existing) {
       $('subjectModalTitle').textContent = 'Edit Subject';
@@ -896,9 +784,6 @@
       }
       $('subjectModal').classList.add('hidden');
       await Promise.all([loadSubjects(), loadMaterials()]);
-      if (!$('adminPanelModal').classList.contains('hidden')) {
-        await loadAdminOverview();
-      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -918,273 +803,6 @@
     } catch (err) {
       $('subjectError').textContent = err.message;
       $('subjectError').classList.remove('hidden');
-    }
-  }
-
-  // Auth + Forgot Password handlers
-  function showLoginView(showRecover = false) {
-    $('loginError').classList.add('hidden');
-    $('recoverError').classList.add('hidden');
-    $('loginForm').classList.toggle('hidden', showRecover);
-    $('recoverForm').classList.toggle('hidden', !showRecover);
-    $('loginModalTitle').textContent = showRecover ? '🛟 Reset Admin Password' : '🔐 Admin Login';
-    if (showRecover) {
-      $('recoverKeyInput').focus();
-    } else {
-      $('loginPassword').focus();
-    }
-  }
-
-  async function handleLoginSubmit(e) {
-    e.preventDefault();
-    const errEl = $('loginError');
-    errEl.classList.add('hidden');
-    try {
-      await api('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: $('loginPassword').value })
-      });
-      $('loginPassword').value = '';
-      $('loginModal').classList.add('hidden');
-      state.isAdmin = true;
-      updateAuthUI();
-      showToast('Signed in as Admin');
-      await Promise.all([loadSubjects(), loadMaterials()]);
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
-  }
-
-  async function handleRecoverSubmit(e) {
-    e.preventDefault();
-    const errEl = $('recoverError');
-    errEl.classList.add('hidden');
-    try {
-      await api('/api/auth/recover', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recoveryKey: $('recoverKeyInput').value.trim(),
-          newPassword: $('recoverNewPassInput').value
-        })
-      });
-      $('recoverKeyInput').value = '';
-      $('recoverNewPassInput').value = '';
-      $('loginModal').classList.add('hidden');
-      state.isAdmin = true;
-      updateAuthUI();
-      showToast('Password reset! Signed in as Admin.');
-      await Promise.all([loadSubjects(), loadMaterials()]);
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
-  }
-
-  async function handleLogout() {
-    await api('/api/auth/logout', { method: 'POST' });
-    state.isAdmin = false;
-    $('adminPanelModal').classList.add('hidden');
-    updateAuthUI();
-    showToast('Switched to Student Public View');
-    await Promise.all([loadSubjects(), loadMaterials()]);
-  }
-
-  // Full Admin Panel
-  function switchAdminTab(tabName) {
-    document.querySelectorAll('#adminPanelTabs .tab').forEach((t) => {
-      t.classList.toggle('active', t.dataset.atab === tabName);
-    });
-    document.querySelectorAll('.atab-pane').forEach((p) => {
-      p.classList.toggle('hidden', p.id !== `atab-${tabName}`);
-    });
-  }
-
-  async function openAdminPanel(defaultTab = 'overview') {
-    if (!state.isAdmin) return;
-    switchAdminTab(defaultTab);
-    $('adminPanelModal').classList.remove('hidden');
-    await loadAdminOverview();
-  }
-
-  async function loadAdminOverview() {
-    const data = await api('/api/admin/overview');
-    state.adminOverview = data;
-    renderAdminOverview();
-    renderAdminTable();
-  }
-
-  function renderAdminOverview() {
-    const d = state.adminOverview;
-    if (!d) return;
-    const st = d.stats || {};
-    const cards = [
-      { label: 'Total Materials', value: st.total || 0 },
-      { label: 'Public Materials', value: st.public_count || 0 },
-      { label: 'Private Materials', value: st.private_count || 0 },
-      { label: 'Subjects', value: st.subject_count || 0 },
-      { label: 'Total Views', value: st.total_views || 0 },
-      { label: 'Files Storage', value: formatBytes(st.total_storage_bytes || 0) }
-    ];
-    $('adminStatsGrid').innerHTML = cards
-      .map((c) => `
-        <div class="stat-card">
-          <span class="stat-val">${escapeHtml(c.value)}</span>
-          <span class="stat-lbl">${escapeHtml(c.label)}</span>
-        </div>
-      `)
-      .join('');
-
-    $('setSiteTitle').value = d.settings.site_title || 'StudyVault';
-    $('setSiteTagline').value = d.settings.site_tagline || '';
-    $('setAnnouncement').value = d.settings.announcement || '';
-    $('setAllowDownloads').checked = Boolean(d.settings.allow_downloads);
-    $('apRecoveryKey').textContent = d.recoveryKey || '';
-  }
-
-  function renderAdminTable() {
-    const d = state.adminOverview;
-    if (!d) return;
-    const q = ($('apSearchInput').value || '').trim().toLowerCase();
-    const rows = (d.materials || []).filter((m) => {
-      if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        (m.subject_name || '').toLowerCase().includes(q) ||
-        (m.tags || '').toLowerCase().includes(q)
-      );
-    });
-
-    const tbody = $('apMaterialsBody');
-    $('apSelectAll').checked = false;
-    tbody.innerHTML = '';
-
-    for (const m of rows) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><input type="checkbox" class="ap-row-check" value="${m.id}"></td>
-        <td>
-          <strong>${escapeHtml(m.title)}</strong>
-          <div class="muted-text">${typeLabel(m)} ${m.pinned ? '• 📌 Pinned' : ''}</div>
-        </td>
-        <td>${m.subject_name ? `${escapeHtml(m.subject_icon || '')} ${escapeHtml(m.subject_name)}` : 'Uncategorized'}</td>
-        <td>
-          <button type="button" class="btn btn-ghost btn-sm" data-ap="toggle-vis">
-            ${m.is_public ? '🌍 Public' : '🔒 Private'}
-          </button>
-        </td>
-        <td>${m.read_count || 0}</td>
-        <td>
-          <div style="display:flex;gap:4px">
-            <button type="button" class="mini-btn" data-ap="edit" title="Edit">✎</button>
-            <button type="button" class="mini-btn" data-ap="delete" title="Delete">🗑</button>
-          </div>
-        </td>
-      `;
-
-      tr.querySelector('[data-ap="toggle-vis"]').addEventListener('click', async () => {
-        try {
-          await api(`/api/materials/${m.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ is_public: !m.is_public })
-          });
-          showToast(m.is_public ? 'Set to Private' : 'Set to Public');
-          await Promise.all([loadAdminOverview(), loadSubjects(), loadMaterials()]);
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
-
-      tr.querySelector('[data-ap="edit"]').addEventListener('click', () => openMaterialModal(m));
-      tr.querySelector('[data-ap="delete"]').addEventListener('click', () => confirmDeleteMaterial(m));
-      tbody.appendChild(tr);
-    }
-  }
-
-  async function handleBulkApply() {
-    const action = $('apBulkAction').value;
-    const ids = Array.from(document.querySelectorAll('.ap-row-check:checked')).map((el) => Number(el.value));
-    if (!action) { showToast('Choose a bulk action first'); return; }
-    if (ids.length === 0) { showToast('Select at least one material'); return; }
-    if (action === 'delete' && !confirm(`Delete ${ids.length} selected material(s)?`)) return;
-
-    try {
-      const { affected } = await api('/api/admin/bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, action })
-      });
-      $('apBulkAction').value = '';
-      showToast(`Updated ${affected} item(s)`);
-      await Promise.all([loadAdminOverview(), loadSubjects(), loadMaterials()]);
-    } catch (err) {
-      showToast(err.message);
-    }
-  }
-
-  async function handleSiteSettingsSubmit(e) {
-    e.preventDefault();
-    try {
-      const { settings } = await api('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          site_title: $('setSiteTitle').value.trim(),
-          site_tagline: $('setSiteTagline').value.trim(),
-          announcement: $('setAnnouncement').value.trim(),
-          allow_downloads: $('setAllowDownloads').checked
-        })
-      });
-      state.settings = settings;
-      applySettingsUI();
-      showToast('Site settings saved!');
-    } catch (err) {
-      showToast(err.message);
-    }
-  }
-
-  async function handleImportBackup(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const res = await api('/api/admin/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parsed)
-      });
-      showToast(`Restored ${res.addedSubjects} subjects & ${res.addedMaterials} materials`);
-      await Promise.all([loadSettings(), loadAdminOverview(), loadSubjects(), loadMaterials()]);
-    } catch (err) {
-      showToast(`Import failed: ${err.message}`);
-    } finally {
-      e.target.value = '';
-    }
-  }
-
-  async function handlePasswordSubmit(e) {
-    e.preventDefault();
-    const errEl = $('passError');
-    errEl.classList.add('hidden');
-    try {
-      await api('/api/auth/password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          currentPassword: $('currentPassInput').value,
-          newPassword: $('newPassInput').value
-        })
-      });
-      $('currentPassInput').value = '';
-      $('newPassInput').value = '';
-      showToast('Admin password updated!');
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
     }
   }
 
@@ -1237,8 +855,7 @@
 
     $('statusFilter').addEventListener('change', (e) => {
       state.statusFilter = e.target.value;
-      if (state.isAdmin) loadMaterials();
-      else renderMaterials();
+      loadMaterials();
     });
 
     let searchTimer;
@@ -1259,68 +876,7 @@
     $('openAddModalBtn').addEventListener('click', () => openMaterialModal());
     $('emptyAddBtn').addEventListener('click', () => openMaterialModal());
     $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
-    $('openAdminPanelBtn').addEventListener('click', () => openAdminPanel('overview'));
-    $('openQuickAdminBtn').addEventListener('click', () => openAdminPanel('content'));
 
-    $('openLoginModalBtn').addEventListener('click', () => {
-      showLoginView(false);
-      $('loginModal').classList.remove('hidden');
-    });
-    $('showForgotBtn').addEventListener('click', () => showLoginView(true));
-    $('backToLoginBtn').addEventListener('click', () => showLoginView(false));
-    $('logoutBtn').addEventListener('click', handleLogout);
-    $('loginForm').addEventListener('submit', handleLoginSubmit);
-    $('recoverForm').addEventListener('submit', handleRecoverSubmit);
-    $('passwordForm').addEventListener('submit', handlePasswordSubmit);
-
-    // Admin Panel bindings
-    document.querySelectorAll('#adminPanelTabs .tab').forEach((tab) => {
-      tab.addEventListener('click', () => switchAdminTab(tab.dataset.atab));
-    });
-    $('apQuickAddMat').addEventListener('click', () => openMaterialModal());
-    $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
-    $('apSearchInput').addEventListener('input', renderAdminTable);
-    $('apSelectAll').addEventListener('change', (e) => {
-      document.querySelectorAll('.ap-row-check').forEach((cb) => {
-        cb.checked = e.target.checked;
-      });
-    });
-    $('apApplyBulkBtn').addEventListener('click', handleBulkApply);
-    $('siteSettingsForm').addEventListener('submit', handleSiteSettingsSubmit);
-    $('importBackupInput').addEventListener('change', handleImportBackup);
-
-    $('copyRecoveryBtn').addEventListener('click', async () => {
-      const rk = $('apRecoveryKey').textContent;
-      try {
-        await navigator.clipboard.writeText(rk);
-        showToast('Recovery Key copied!');
-      } catch {
-        showToast(rk);
-      }
-    });
-
-    $('regenRecoveryBtn').addEventListener('click', async () => {
-      if (!confirm('Generate a new Recovery Key? Your old Recovery Key will stop working.')) return;
-      try {
-        const { recoveryKey } = await api('/api/admin/recovery/regenerate', { method: 'POST' });
-        $('apRecoveryKey').textContent = recoveryKey;
-        showToast('New Recovery Key generated');
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-
-    $('logoutAllBtn').addEventListener('click', async () => {
-      if (!confirm('Log out all active Admin sessions on every device?')) return;
-      await api('/api/admin/logout-all', { method: 'POST' });
-      state.isAdmin = false;
-      $('adminPanelModal').classList.add('hidden');
-      updateAuthUI();
-      showToast('All admin sessions logged out');
-      await Promise.all([loadSubjects(), loadMaterials()]);
-    });
-
-    // Material modal bindings
     document.querySelectorAll('#materialTypeTabs .tab').forEach((tab) => {
       tab.addEventListener('click', () => switchMaterialTab(tab.dataset.tab));
     });
@@ -1371,7 +927,6 @@
       btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
     });
 
-    // Reader Controls
     $('closeReaderBtn').addEventListener('click', closeReader);
 
     $('readerShareBtn').addEventListener('click', async () => {
@@ -1414,39 +969,30 @@
 
     $('readerStatusSelect').addEventListener('change', async (e) => {
       if (!state.activeMaterial) return;
-      const nextStatus = e.target.value;
-      if (state.isAdmin) {
-        try {
-          const { material } = await api(`/api/materials/${state.activeMaterial.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: nextStatus })
-          });
-          state.activeMaterial = material;
-          showToast(`Status: ${statusLabel(material.status)}`);
-          loadMaterials();
-        } catch (err) {
-          showToast(err.message);
-        }
-      } else {
-        state.localStatuses[state.activeMaterial.id] = nextStatus;
-        localStorage.setItem('sv_local_statuses', JSON.stringify(state.localStatuses));
-        showToast(`Your progress: ${statusLabel(nextStatus)}`);
-        renderStats();
-        renderMaterials();
+      try {
+        const { material } = await api(`/api/materials/${state.activeMaterial.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: e.target.value })
+        });
+        state.activeMaterial = material;
+        showToast(`Status: ${statusLabel(material.status)}`);
+        loadMaterials();
+      } catch (err) {
+        showToast(err.message);
       }
     });
 
     $('readerPinBtn').addEventListener('click', () => {
-      if (state.activeMaterial && state.isAdmin) togglePin(state.activeMaterial);
+      if (state.activeMaterial) togglePin(state.activeMaterial);
     });
 
     $('readerEditBtn').addEventListener('click', () => {
-      if (state.activeMaterial && state.isAdmin) openMaterialModal(state.activeMaterial);
+      if (state.activeMaterial) openMaterialModal(state.activeMaterial);
     });
 
     $('readerDeleteBtn').addEventListener('click', () => {
-      if (state.activeMaterial && state.isAdmin) confirmDeleteMaterial(state.activeMaterial);
+      if (state.activeMaterial) confirmDeleteMaterial(state.activeMaterial);
     });
 
     document.addEventListener('keydown', (e) => {
@@ -1456,7 +1002,7 @@
         e.preventDefault();
         $('searchInput').focus();
       } else if (e.key === 'Escape') {
-        ['materialModal', 'subjectModal', 'loginModal', 'adminPanelModal'].forEach((id) => {
+        ['materialModal', 'subjectModal'].forEach((id) => {
           $(id).classList.add('hidden');
         });
         if (!$('readerOverlay').classList.contains('hidden')) {
@@ -1468,7 +1014,6 @@
 
   async function init() {
     bindEvents();
-    await Promise.all([loadSettings(), loadAuth()]);
     await Promise.all([loadSubjects(), loadMaterials()]);
 
     const deepId = new URLSearchParams(window.location.search).get('material');

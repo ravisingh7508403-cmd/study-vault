@@ -14,10 +14,6 @@ const UPLOADS_DIR = process.env.UPLOADS_DIR
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
-const COOKIE_NAME = 'sv_admin';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const authAttempts = new Map();
-
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -44,13 +40,12 @@ const MIME_TYPES = {
   '.wav': 'audio/wav'
 };
 
-function sendJson(res, status, payload, extraHeaders = {}) {
+function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-store',
-    ...extraHeaders
+    'Cache-Control': 'no-store'
   });
   res.end(body);
 }
@@ -59,99 +54,7 @@ function sendError(res, status, message) {
   sendJson(res, status, { error: message });
 }
 
-function parseCookies(req) {
-  const header = req.headers.cookie || '';
-  const out = {};
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx > 0) {
-      const k = part.slice(0, idx).trim();
-      const v = part.slice(idx + 1).trim();
-      out[k] = decodeURIComponent(v);
-    }
-  }
-  return out;
-}
-
-function createSessionToken() {
-  const exp = Date.now() + SESSION_TTL_MS;
-  const payload = `admin.${exp}`;
-  const sig = crypto
-    .createHmac('sha256', db.getSessionSecret())
-    .update(payload)
-    .digest('hex');
-  return `${payload}.${sig}`;
-}
-
-function verifySessionToken(token) {
-  if (!token || typeof token !== 'string') return false;
-  const parts = token.split('.');
-  if (parts.length !== 3) return false;
-  const [role, expStr, sig] = parts;
-  if (role !== 'admin') return false;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) return false;
-
-  const expected = crypto
-    .createHmac('sha256', db.getSessionSecret())
-    .update(`${role}.${expStr}`)
-    .digest('hex');
-
-  const sigBuf = Buffer.from(sig, 'hex');
-  const expBuf = Buffer.from(expected, 'hex');
-  if (sigBuf.length !== expBuf.length) return false;
-  return crypto.timingSafeEqual(sigBuf, expBuf);
-}
-
-function isAdminRequest(req) {
-  const cookies = parseCookies(req);
-  return verifySessionToken(cookies[COOKIE_NAME]);
-}
-
-function cookieHeader(req, value, maxAgeSeconds) {
-  const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  const parts = [
-    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${maxAgeSeconds}`
-  ];
-  if (isHttps) parts.push('Secure');
-  return parts.join('; ');
-}
-
-function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || 'unknown';
-}
-
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const entry = authAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    return { allowed: true };
-  }
-  if (entry.count >= 10) {
-    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
-  }
-  return { allowed: true };
-}
-
-function recordFailedAuth(ip) {
-  const now = Date.now();
-  const entry = authAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    authAttempts.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
-  } else {
-    entry.count += 1;
-  }
-}
-
-async function readJsonBody(req, maxBytes = 8 * 1024 * 1024) {
+async function readJsonBody(req, maxBytes = 4 * 1024 * 1024) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -258,8 +161,6 @@ async function handleUpload(req, res) {
   const tags = String(formData.get('tags') || '');
   const status = String(formData.get('status') || 'to_read');
   const pinned = String(formData.get('pinned') || '') === 'true';
-  const isPublicRaw = formData.get('is_public');
-  const isPublic = isPublicRaw === null ? true : String(isPublicRaw) !== 'false';
 
   const safeStatus = ['to_read', 'reading', 'revised'].includes(status) ? status : 'to_read';
   const mime = file.type || MIME_TYPES[ext] || 'application/octet-stream';
@@ -276,200 +177,23 @@ async function handleUpload(req, res) {
     tags,
     status: safeStatus,
     pinned,
-    is_public: isPublic
+    is_public: true
   });
 
   sendJson(res, 201, { material });
 }
 
-function requireAdmin(req, res) {
-  if (!isAdminRequest(req)) {
-    sendError(res, 401, 'Admin login required.');
-    return false;
-  }
-  return true;
-}
-
 async function handleApi(req, res, urlObj) {
   const pathname = urlObj.pathname;
   const method = req.method;
-  const isAdmin = isAdminRequest(req);
-
-  // Public site settings
-  if (pathname === '/api/settings' && method === 'GET') {
-    sendJson(res, 200, { settings: db.getSiteSettings() });
-    return true;
-  }
-
-  // Auth endpoints
-  if (pathname === '/api/auth' && method === 'GET') {
-    sendJson(res, 200, { isAdmin });
-    return true;
-  }
-
-  if (pathname === '/api/auth/login' && method === 'POST') {
-    const ip = getClientIp(req);
-    const limit = checkRateLimit(ip);
-    if (!limit.allowed) {
-      sendError(res, 429, `Too many failed attempts. Try again in ${limit.retryAfterSec}s.`);
-      return true;
-    }
-
-    const body = await readJsonBody(req);
-    const password = String(body.password || '');
-    if (!db.verifyAdminPassword(password)) {
-      recordFailedAuth(ip);
-      sendError(res, 401, 'Incorrect admin password.');
-      return true;
-    }
-
-    authAttempts.delete(ip);
-    const token = createSessionToken();
-    sendJson(
-      res,
-      200,
-      { isAdmin: true },
-      { 'Set-Cookie': cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)) }
-    );
-    return true;
-  }
-
-  if (pathname === '/api/auth/recover' && method === 'POST') {
-    const ip = getClientIp(req);
-    const limit = checkRateLimit(ip);
-    if (!limit.allowed) {
-      sendError(res, 429, `Too many failed attempts. Try again in ${limit.retryAfterSec}s.`);
-      return true;
-    }
-
-    const body = await readJsonBody(req);
-    const recoveryKey = String(body.recoveryKey || '').trim();
-    const newPassword = String(body.newPassword || '');
-
-    if (!db.verifyRecoveryKey(recoveryKey)) {
-      recordFailedAuth(ip);
-      sendError(res, 401, 'Invalid Recovery Key.');
-      return true;
-    }
-    if (newPassword.length < 6) {
-      sendError(res, 400, 'New password must be at least 6 characters.');
-      return true;
-    }
-
-    authAttempts.delete(ip);
-    db.updateAdminPassword(newPassword);
-    db.rotateSessionSecret();
-    const token = createSessionToken();
-    sendJson(
-      res,
-      200,
-      { isAdmin: true, reset: true },
-      { 'Set-Cookie': cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)) }
-    );
-    return true;
-  }
-
-  if (pathname === '/api/auth/logout' && method === 'POST') {
-    sendJson(
-      res,
-      200,
-      { isAdmin: false },
-      { 'Set-Cookie': cookieHeader(req, '', 0) }
-    );
-    return true;
-  }
-
-  if (pathname === '/api/auth/password' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
-    const body = await readJsonBody(req);
-    const currentPassword = String(body.currentPassword || '');
-    const newPassword = String(body.newPassword || '');
-    if (!db.verifyAdminPassword(currentPassword)) {
-      sendError(res, 401, 'Current password is incorrect.');
-      return true;
-    }
-    if (newPassword.length < 6) {
-      sendError(res, 400, 'New password must be at least 6 characters.');
-      return true;
-    }
-    db.updateAdminPassword(newPassword);
-    sendJson(res, 200, { updated: true });
-    return true;
-  }
-
-  // Admin Panel endpoints
-  if (pathname === '/api/admin/overview' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
-    sendJson(res, 200, {
-      stats: db.getStats({ publicOnly: false }),
-      settings: db.getSiteSettings(),
-      recoveryKey: db.getRecoveryKey(),
-      subjects: db.listSubjects({ publicOnly: false }),
-      materials: db.listMaterials({ publicOnly: false })
-    });
-    return true;
-  }
-
-  if (pathname === '/api/admin/settings' && method === 'PATCH') {
-    if (!requireAdmin(req, res)) return true;
-    const body = await readJsonBody(req);
-    const settings = db.updateSiteSettings(body);
-    sendJson(res, 200, { settings });
-    return true;
-  }
-
-  if (pathname === '/api/admin/recovery/regenerate' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
-    const recoveryKey = db.regenerateRecoveryKey();
-    sendJson(res, 200, { recoveryKey });
-    return true;
-  }
-
-  if (pathname === '/api/admin/logout-all' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
-    db.rotateSessionSecret();
-    sendJson(
-      res,
-      200,
-      { isAdmin: false },
-      { 'Set-Cookie': cookieHeader(req, '', 0) }
-    );
-    return true;
-  }
-
-  if (pathname === '/api/admin/bulk' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
-    const body = await readJsonBody(req);
-    const ids = Array.isArray(body.ids) ? body.ids : [];
-    const action = String(body.action || '');
-    try {
-      const result = db.bulkActionMaterials(ids, action);
-      for (const file of result.deletedFiles) {
-        removeUploadedFile(file);
-      }
-      sendJson(res, 200, { affected: result.affected });
-    } catch (err) {
-      sendError(res, 400, err.message);
-    }
-    return true;
-  }
-
-  if (pathname === '/api/admin/import' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
-    const body = await readJsonBody(req, 10 * 1024 * 1024);
-    const result = db.importBackup(body);
-    sendJson(res, 200, result);
-    return true;
-  }
 
   // Subjects
   if (pathname === '/api/subjects' && method === 'GET') {
-    sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin }) });
+    sendJson(res, 200, { subjects: db.listSubjects() });
     return true;
   }
 
   if (pathname === '/api/subjects' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
     const body = await readJsonBody(req);
     const name = String(body.name || '').trim();
     if (!name) {
@@ -495,7 +219,6 @@ async function handleApi(req, res, urlObj) {
 
   const subjectMatch = pathname.match(/^\/api\/subjects\/(\d+)$/);
   if (subjectMatch) {
-    if (!requireAdmin(req, res)) return true;
     const id = Number(subjectMatch[1]);
     if (method === 'PATCH') {
       const body = await readJsonBody(req);
@@ -529,29 +252,26 @@ async function handleApi(req, res, urlObj) {
   // Materials
   if (pathname === '/api/materials' && method === 'GET') {
     const filters = {
-      publicOnly: !isAdmin,
       subject_id: urlObj.searchParams.get('subject_id') || undefined,
       type: urlObj.searchParams.get('type') || undefined,
-      status: isAdmin ? (urlObj.searchParams.get('status') || undefined) : undefined,
+      status: urlObj.searchParams.get('status') || undefined,
       pinned: urlObj.searchParams.get('pinned') || undefined,
       q: urlObj.searchParams.get('q') || undefined,
       sort: urlObj.searchParams.get('sort') || undefined
     };
     sendJson(res, 200, {
       materials: db.listMaterials(filters),
-      stats: db.getStats({ publicOnly: !isAdmin })
+      stats: db.getStats()
     });
     return true;
   }
 
   if (pathname === '/api/materials/upload' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
     await handleUpload(req, res);
     return true;
   }
 
   if (pathname === '/api/materials' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
     const body = await readJsonBody(req);
     const type = body.type;
     if (!['note', 'link'].includes(type)) {
@@ -578,7 +298,7 @@ async function handleApi(req, res, urlObj) {
       tags: String(body.tags || ''),
       status,
       pinned: Boolean(body.pinned),
-      is_public: body.is_public !== false
+      is_public: true
     });
     sendJson(res, 201, { material });
     return true;
@@ -587,12 +307,11 @@ async function handleApi(req, res, urlObj) {
   const viewMatch = pathname.match(/^\/api\/materials\/(\d+)\/view$/);
   if (viewMatch && method === 'POST') {
     const id = Number(viewMatch[1]);
-    const mat = db.getMaterialById(id);
-    if (!mat || (!isAdmin && !mat.is_public)) {
+    const updated = db.updateMaterial(id, { mark_read: true });
+    if (!updated) {
       sendError(res, 404, 'Material not found.');
       return true;
     }
-    const updated = db.updateMaterial(id, { mark_read: true });
     sendJson(res, 200, { material: updated });
     return true;
   }
@@ -602,7 +321,7 @@ async function handleApi(req, res, urlObj) {
     const id = Number(materialMatch[1]);
     if (method === 'GET') {
       const material = db.getMaterialById(id);
-      if (!material || (!isAdmin && !material.is_public)) {
+      if (!material) {
         sendError(res, 404, 'Material not found.');
         return true;
       }
@@ -610,7 +329,6 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     if (method === 'PATCH') {
-      if (!requireAdmin(req, res)) return true;
       const body = await readJsonBody(req);
       if (body.url !== undefined && body.url !== '' && !isValidHttpUrl(String(body.url).trim())) {
         sendError(res, 400, 'Please enter a valid http:// or https:// URL.');
@@ -637,7 +355,6 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     if (method === 'DELETE') {
-      if (!requireAdmin(req, res)) return true;
       const removed = db.deleteMaterial(id);
       if (!removed) {
         sendError(res, 404, 'Material not found.');
@@ -650,10 +367,8 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/export' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
     const payload = JSON.stringify({
       exported_at: new Date().toISOString(),
-      settings: db.getSiteSettings(),
       subjects: db.listSubjects(),
       materials: db.listMaterials({})
     }, null, 2);
@@ -712,18 +427,9 @@ const server = http.createServer(async (req, res) => {
         sendError(res, 403, 'Forbidden');
         return;
       }
-      const isAdmin = isAdminRequest(req);
-      const mat = db.getMaterialByFilePath(rel);
-      if (mat && !mat.is_public && !isAdmin) {
-        sendError(res, 403, 'Private file. Admin login required.');
-        return;
-      }
-      const wantsDownload = Boolean(urlObj.searchParams.get('download'));
-      if (wantsDownload && !isAdmin && !db.getSiteSettings().allow_downloads) {
-        sendError(res, 403, 'Downloads are disabled by the site admin.');
-        return;
-      }
-      const downloadName = wantsDownload ? (urlObj.searchParams.get('name') || path.basename(target)) : null;
+      const downloadName = urlObj.searchParams.get('download')
+        ? (urlObj.searchParams.get('name') || path.basename(target))
+        : null;
       serveFile(res, target, { downloadName });
       return;
     }
