@@ -1,0 +1,9 @@
+{
+  "name": "study-vault",
+  "version": "1.0.0",
+  "description": "Personal study material organizer and distraction-free reader for students",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

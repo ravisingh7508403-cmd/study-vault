@@ -1,0 +1,639 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+const db = require('./db');
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const UPLOADS_DIR = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.join(__dirname, 'uploads');
+
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+const COOKIE_NAME = 'sv_admin';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const loginAttempts = new Map();
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.py': 'text/plain; charset=utf-8',
+  '.c': 'text/plain; charset=utf-8',
+  '.cpp': 'text/plain; charset=utf-8',
+  '.java': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav'
+};
+
+function sendJson(res, status, payload, extraHeaders = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    ...extraHeaders
+  });
+  res.end(body);
+}
+
+function sendError(res, status, message) {
+  sendJson(res, status, { error: message });
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const out = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      out[k] = decodeURIComponent(v);
+    }
+  }
+  return out;
+}
+
+function createSessionToken() {
+  const exp = Date.now() + SESSION_TTL_MS;
+  const payload = `admin.${exp}`;
+  const sig = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(payload)
+    .digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const [role, expStr, sig] = parts;
+  if (role !== 'admin') return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+
+  const expected = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(`${role}.${expStr}`)
+    .digest('hex');
+
+  const sigBuf = Buffer.from(sig, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
+  if (sigBuf.length !== expBuf.length) return false;
+  return crypto.timingSafeEqual(sigBuf, expBuf);
+}
+
+function isAdminRequest(req) {
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[COOKIE_NAME]);
+}
+
+function cookieHeader(req, value, maxAgeSeconds) {
+  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  const parts = [
+    `${COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true };
+  }
+  if (entry.count >= 10) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+}
+
+function recordFailedLogin(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
+  } else {
+    entry.count += 1;
+  }
+}
+
+async function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error('Request body too large'), { status: 413 });
+    }
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error('Invalid JSON payload'), { status: 400 });
+  }
+}
+
+function isValidHttpUrl(value) {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeFilename(name) {
+  const base = path.basename(name || 'file');
+  return base.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file';
+}
+
+function getBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  const host = req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function serveFile(res, filePath, { downloadName, contentType } = {}) {
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      sendError(res, 404, 'File not found');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = contentType || MIME_TYPES[ext] || 'application/octet-stream';
+    const headers = {
+      'Content-Type': mime,
+      'Content-Length': stat.size,
+      'X-Content-Type-Options': 'nosniff'
+    };
+    if (downloadName) {
+      const safeDownload = sanitizeFilename(downloadName);
+      headers['Content-Disposition'] = `attachment; filename="${safeDownload}"`;
+    } else if (ext === '.pdf' || mime.startsWith('image/') || mime.startsWith('text/')) {
+      headers['Content-Disposition'] = 'inline';
+    }
+    res.writeHead(200, headers);
+    fs.createReadStream(filePath).pipe(res);
+  });
+}
+
+async function handleUpload(req, res) {
+  const webReq = new Request(`http://localhost${req.url}`, {
+    method: req.method,
+    headers: req.headers,
+    body: Readable.toWeb(req),
+    duplex: 'half'
+  });
+
+  const formData = await webReq.formData();
+  const file = formData.get('file');
+  if (!file || typeof file === 'string' || file.size === 0) {
+    sendError(res, 400, 'Please choose a non-empty file to upload.');
+    return;
+  }
+
+  const maxUploadBytes = 100 * 1024 * 1024;
+  if (file.size > maxUploadBytes) {
+    sendError(res, 413, 'File exceeds 100 MB limit.');
+    return;
+  }
+
+  const originalName = file.name || 'uploaded-file';
+  const ext = path.extname(originalName).toLowerCase();
+  const storedName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${sanitizeFilename(originalName)}`;
+  const targetPath = path.join(UPLOADS_DIR, storedName);
+
+  const arrayBuffer = await file.arrayBuffer();
+  await fs.promises.writeFile(targetPath, Buffer.from(arrayBuffer));
+
+  const title = String(formData.get('title') || '').trim() || originalName;
+  const subjectIdRaw = String(formData.get('subject_id') || '').trim();
+  const content = String(formData.get('content') || '');
+  const tags = String(formData.get('tags') || '');
+  const status = String(formData.get('status') || 'to_read');
+  const pinned = String(formData.get('pinned') || '') === 'true';
+  const isPublicRaw = formData.get('is_public');
+  const isPublic = isPublicRaw === null ? true : String(isPublicRaw) !== 'false';
+
+  const safeStatus = ['to_read', 'reading', 'revised'].includes(status) ? status : 'to_read';
+  const mime = file.type || MIME_TYPES[ext] || 'application/octet-stream';
+
+  const material = db.createMaterial({
+    subject_id: subjectIdRaw ? Number(subjectIdRaw) : null,
+    type: 'file',
+    title,
+    content,
+    file_name: originalName,
+    file_path: storedName,
+    file_mime: mime,
+    file_size: file.size,
+    tags,
+    status: safeStatus,
+    pinned,
+    is_public: isPublic
+  });
+
+  sendJson(res, 201, { material });
+}
+
+function requireAdmin(req, res) {
+  if (!isAdminRequest(req)) {
+    sendError(res, 401, 'Admin login required.');
+    return false;
+  }
+  return true;
+}
+
+async function handleApi(req, res, urlObj) {
+  const pathname = urlObj.pathname;
+  const method = req.method;
+  const isAdmin = isAdminRequest(req);
+
+  // Auth endpoints
+  if (pathname === '/api/auth' && method === 'GET') {
+    sendJson(res, 200, { isAdmin });
+    return true;
+  }
+
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(ip);
+    if (!limit.allowed) {
+      sendError(res, 429, `Too many failed attempts. Try again in ${limit.retryAfterSec}s.`);
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const password = String(body.password || '');
+    if (!db.verifyAdminPassword(password)) {
+      recordFailedLogin(ip);
+      sendError(res, 401, 'Incorrect admin password.');
+      return true;
+    }
+
+    loginAttempts.delete(ip);
+    const token = createSessionToken();
+    sendJson(
+      res,
+      200,
+      { isAdmin: true },
+      { 'Set-Cookie': cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)) }
+    );
+    return true;
+  }
+
+  if (pathname === '/api/auth/logout' && method === 'POST') {
+    sendJson(
+      res,
+      200,
+      { isAdmin: false },
+      { 'Set-Cookie': cookieHeader(req, '', 0) }
+    );
+    return true;
+  }
+
+  if (pathname === '/api/auth/password' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (!db.verifyAdminPassword(currentPassword)) {
+      sendError(res, 401, 'Current password is incorrect.');
+      return true;
+    }
+    if (newPassword.length < 6) {
+      sendError(res, 400, 'New password must be at least 6 characters.');
+      return true;
+    }
+    db.updateAdminPassword(newPassword);
+    sendJson(res, 200, { updated: true });
+    return true;
+  }
+
+  // Subjects
+  if (pathname === '/api/subjects' && method === 'GET') {
+    sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin }) });
+    return true;
+  }
+
+  if (pathname === '/api/subjects' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const name = String(body.name || '').trim();
+    if (!name) {
+      sendError(res, 400, 'Subject name is required.');
+      return true;
+    }
+    try {
+      const subject = db.createSubject({
+        name,
+        color: String(body.color || '#4f46e5').trim(),
+        icon: String(body.icon || '📚').trim()
+      });
+      sendJson(res, 201, { subject });
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        sendError(res, 409, 'A subject with that name already exists.');
+      } else {
+        throw err;
+      }
+    }
+    return true;
+  }
+
+  const subjectMatch = pathname.match(/^\/api\/subjects\/(\d+)$/);
+  if (subjectMatch) {
+    if (!requireAdmin(req, res)) return true;
+    const id = Number(subjectMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      try {
+        const subject = db.updateSubject(id, body);
+        if (!subject) {
+          sendError(res, 404, 'Subject not found.');
+          return true;
+        }
+        sendJson(res, 200, { subject });
+      } catch (err) {
+        if (String(err.message).includes('UNIQUE')) {
+          sendError(res, 409, 'A subject with that name already exists.');
+        } else {
+          throw err;
+        }
+      }
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteSubject(id);
+      if (!ok) {
+        sendError(res, 404, 'Subject not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  // Materials
+  if (pathname === '/api/materials' && method === 'GET') {
+    const filters = {
+      publicOnly: !isAdmin,
+      subject_id: urlObj.searchParams.get('subject_id') || undefined,
+      type: urlObj.searchParams.get('type') || undefined,
+      status: isAdmin ? (urlObj.searchParams.get('status') || undefined) : undefined,
+      pinned: urlObj.searchParams.get('pinned') || undefined,
+      q: urlObj.searchParams.get('q') || undefined,
+      sort: urlObj.searchParams.get('sort') || undefined
+    };
+    sendJson(res, 200, {
+      materials: db.listMaterials(filters),
+      stats: db.getStats({ publicOnly: !isAdmin })
+    });
+    return true;
+  }
+
+  if (pathname === '/api/materials/upload' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    await handleUpload(req, res);
+    return true;
+  }
+
+  if (pathname === '/api/materials' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const type = body.type;
+    if (!['note', 'link'].includes(type)) {
+      sendError(res, 400, 'Material type must be note or link (use /upload for files).');
+      return true;
+    }
+    const title = String(body.title || '').trim();
+    if (!title) {
+      sendError(res, 400, 'Title is required.');
+      return true;
+    }
+    const url = String(body.url || '').trim();
+    if (type === 'link' && !isValidHttpUrl(url)) {
+      sendError(res, 400, 'Please enter a valid http:// or https:// URL.');
+      return true;
+    }
+    const status = ['to_read', 'reading', 'revised'].includes(body.status) ? body.status : 'to_read';
+    const material = db.createMaterial({
+      subject_id: body.subject_id || null,
+      type,
+      title,
+      content: String(body.content || ''),
+      url: type === 'link' ? url : '',
+      tags: String(body.tags || ''),
+      status,
+      pinned: Boolean(body.pinned),
+      is_public: body.is_public !== false
+    });
+    sendJson(res, 201, { material });
+    return true;
+  }
+
+  const viewMatch = pathname.match(/^\/api\/materials\/(\d+)\/view$/);
+  if (viewMatch && method === 'POST') {
+    const id = Number(viewMatch[1]);
+    const mat = db.getMaterialById(id);
+    if (!mat || (!isAdmin && !mat.is_public)) {
+      sendError(res, 404, 'Material not found.');
+      return true;
+    }
+    const updated = db.updateMaterial(id, { mark_read: true });
+    sendJson(res, 200, { material: updated });
+    return true;
+  }
+
+  const materialMatch = pathname.match(/^\/api\/materials\/(\d+)$/);
+  if (materialMatch) {
+    const id = Number(materialMatch[1]);
+    if (method === 'GET') {
+      const material = db.getMaterialById(id);
+      if (!material || (!isAdmin && !material.is_public)) {
+        sendError(res, 404, 'Material not found.');
+        return true;
+      }
+      sendJson(res, 200, { material });
+      return true;
+    }
+    if (method === 'PATCH') {
+      if (!requireAdmin(req, res)) return true;
+      const body = await readJsonBody(req);
+      if (body.url !== undefined && body.url !== '' && !isValidHttpUrl(String(body.url).trim())) {
+        sendError(res, 400, 'Please enter a valid http:// or https:// URL.');
+        return true;
+      }
+      if (body.status !== undefined && !['to_read', 'reading', 'revised'].includes(body.status)) {
+        sendError(res, 400, 'Invalid status.');
+        return true;
+      }
+      if (body.title !== undefined && !String(body.title).trim()) {
+        sendError(res, 400, 'Title cannot be empty.');
+        return true;
+      }
+      const updated = db.updateMaterial(id, {
+        ...body,
+        title: body.title !== undefined ? String(body.title).trim() : undefined,
+        url: body.url !== undefined ? String(body.url).trim() : undefined
+      });
+      if (!updated) {
+        sendError(res, 404, 'Material not found.');
+        return true;
+      }
+      sendJson(res, 200, { material: updated });
+      return true;
+    }
+    if (method === 'DELETE') {
+      if (!requireAdmin(req, res)) return true;
+      const removed = db.deleteMaterial(id);
+      if (!removed) {
+        sendError(res, 404, 'Material not found.');
+        return true;
+      }
+      if (removed.file_path) {
+        const diskPath = path.resolve(UPLOADS_DIR, removed.file_path);
+        if (diskPath.startsWith(UPLOADS_DIR + path.sep)) {
+          fs.promises.unlink(diskPath).catch(() => {});
+        }
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  if (pathname === '/api/export' && method === 'GET') {
+    if (!requireAdmin(req, res)) return true;
+    const payload = JSON.stringify({
+      exported_at: new Date().toISOString(),
+      subjects: db.listSubjects(),
+      materials: db.listMaterials({})
+    }, null, 2);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="studyvault-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Content-Length': Buffer.byteLength(payload)
+    });
+    res.end(payload);
+    return true;
+  }
+
+  return false;
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+    if (urlObj.pathname.startsWith('/api/')) {
+      const handled = await handleApi(req, res, urlObj);
+      if (!handled) {
+        sendError(res, 404, 'API endpoint not found.');
+      }
+      return;
+    }
+
+    if (urlObj.pathname === '/robots.txt') {
+      const baseUrl = getBaseUrl(req);
+      const robots = `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(robots);
+      return;
+    }
+
+    if (urlObj.pathname === '/sitemap.xml') {
+      const baseUrl = getBaseUrl(req);
+      const items = db.listPublicForSitemap();
+      const urls = [
+        `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+        ...items.map((item) => {
+          const lastmod = String(item.updated_at || '').slice(0, 10);
+          return `  <url><loc>${baseUrl}/?material=${item.id}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>0.8</priority></url>`;
+        })
+      ];
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+      res.end(xml);
+      return;
+    }
+
+    if (urlObj.pathname.startsWith('/uploads/')) {
+      const rel = decodeURIComponent(urlObj.pathname.slice('/uploads/'.length));
+      const target = path.resolve(UPLOADS_DIR, rel);
+      if (!target.startsWith(UPLOADS_DIR + path.sep)) {
+        sendError(res, 403, 'Forbidden');
+        return;
+      }
+      const mat = db.getMaterialByFilePath(rel);
+      if (mat && !mat.is_public && !isAdminRequest(req)) {
+        sendError(res, 403, 'Private file. Admin login required.');
+        return;
+      }
+      const downloadName = urlObj.searchParams.get('download') ? (urlObj.searchParams.get('name') || path.basename(target)) : null;
+      serveFile(res, target, { downloadName });
+      return;
+    }
+
+    // Serve static frontend
+    let relPath = decodeURIComponent(urlObj.pathname);
+    if (relPath === '/') relPath = '/index.html';
+    const target = path.resolve(PUBLIC_DIR, '.' + relPath);
+    if (!target.startsWith(PUBLIC_DIR + path.sep) && target !== path.join(PUBLIC_DIR, 'index.html')) {
+      sendError(res, 403, 'Forbidden');
+      return;
+    }
+
+    fs.stat(target, (err, stat) => {
+      if (!err && stat.isFile()) {
+        serveFile(res, target);
+      } else {
+        serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
+      }
+    });
+  } catch (err) {
+    const status = err.status || 500;
+    sendError(res, status, err.message || 'Internal server error');
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`StudyVault running at http://${HOST}:${PORT}`);
+});

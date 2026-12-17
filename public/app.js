@@ -1,0 +1,1181 @@
+(() => {
+  'use strict';
+
+  function loadLocalStatuses() {
+    try {
+      return JSON.parse(localStorage.getItem('sv_local_statuses') || '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  const state = {
+    isAdmin: false,
+    subjects: [],
+    materials: [],
+    stats: { total: 0, pinned: 0, to_read: 0, revised: 0 },
+    view: 'all', // all | pinned | recent | to_read | subject:<id>
+    typeFilter: 'all',
+    statusFilter: 'all',
+    searchQuery: '',
+    listView: localStorage.getItem('sv_list_view') === '1',
+    darkMode: localStorage.getItem('sv_dark_mode') === '1',
+    readerTheme: localStorage.getItem('sv_reader_theme') || 'light',
+    readerFont: localStorage.getItem('sv_reader_font') || 'sans',
+    readerFontSize: Number(localStorage.getItem('sv_reader_size') || 17),
+    localStatuses: loadLocalStatuses(),
+    activeMaterial: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeUrl(url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  function renderMarkdown(raw) {
+    if (!raw || !raw.trim()) return '';
+    const codeBlocks = [];
+    let text = String(raw).replace(/\r\n/g, '\n');
+
+    text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+      return `\n@@CODEBLOCK_${idx}@@\n`;
+    });
+
+    const lines = text.split('\n');
+    const html = [];
+    let inUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+      if (inUl) { html.push('</ul>'); inUl = false; }
+      if (inOl) { html.push('</ol>'); inOl = false; }
+    };
+
+    const formatInline = (line) => {
+      let out = escapeHtml(line);
+      out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
+        const clean = safeUrl(url.replace(/&amp;/g, '&'));
+        if (!clean) return label;
+        return `<a href="${escapeHtml(clean)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      });
+      return out;
+    };
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+
+      const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+      if (cbMatch) {
+        closeLists();
+        html.push(codeBlocks[Number(cbMatch[1])]);
+        continue;
+      }
+
+      if (!trimmed) { closeLists(); continue; }
+
+      if (/^---+$/.test(trimmed)) {
+        closeLists();
+        html.push('<hr>');
+        continue;
+      }
+
+      const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        closeLists();
+        const level = hMatch[1].length;
+        html.push(`<h${level}>${formatInline(hMatch[2])}</h${level}>`);
+        continue;
+      }
+
+      if (trimmed.startsWith('> ')) {
+        closeLists();
+        html.push(`<blockquote>${formatInline(trimmed.slice(2))}</blockquote>`);
+        continue;
+      }
+
+      const taskMatch = trimmed.match(/^[-*]\s+\[( |x|X)\]\s+(.+)$/);
+      if (taskMatch) {
+        if (inOl) { html.push('</ol>'); inOl = false; }
+        if (!inUl) { html.push('<ul>'); inUl = true; }
+        const checked = taskMatch[1].toLowerCase() === 'x';
+        html.push(
+          `<li style="list-style:none;margin-left:-1.1em">${checked ? '☑' : '☐'} ${formatInline(taskMatch[2])}</li>`
+        );
+        continue;
+      }
+
+      const ulMatch = trimmed.match(/^[-*]\s+(.+)$/);
+      if (ulMatch) {
+        if (inOl) { html.push('</ol>'); inOl = false; }
+        if (!inUl) { html.push('<ul>'); inUl = true; }
+        html.push(`<li>${formatInline(ulMatch[1])}</li>`);
+        continue;
+      }
+
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (olMatch) {
+        if (inUl) { html.push('</ul>'); inUl = false; }
+        if (!inOl) { html.push('<ol>'); inOl = true; }
+        html.push(`<li>${formatInline(olMatch[1])}</li>`);
+        continue;
+      }
+
+      closeLists();
+      html.push(`<p>${formatInline(trimmed)}</p>`);
+    }
+
+    closeLists();
+    return html.join('\n');
+  }
+
+  function showToast(msg) {
+    const toast = $('toast');
+    toast.textContent = msg;
+    toast.classList.remove('hidden');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2600);
+  }
+
+  async function api(url, options = {}) {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
+    let num = bytes;
+    while (num >= 1024 && i < units.length - 1) {
+      num /= 1024;
+      i++;
+    }
+    return `${num.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+  }
+
+  function getEffectiveStatus(mat) {
+    if (!state.isAdmin && state.localStatuses[mat.id]) {
+      return state.localStatuses[mat.id];
+    }
+    return mat.status || 'to_read';
+  }
+
+  function statusLabel(status) {
+    if (status === 'reading') return '✍️ Reading';
+    if (status === 'revised') return '✅ Revised';
+    return '📖 To Read';
+  }
+
+  function typeLabel(mat) {
+    if (mat.type === 'note') return '📝 Note';
+    if (mat.type === 'link') return '🔗 Link';
+    const mime = (mat.file_mime || '').toLowerCase();
+    const name = (mat.file_name || '').toLowerCase();
+    if (mime === 'application/pdf' || name.endsWith('.pdf')) return '📕 PDF';
+    if (mime.startsWith('image/')) return '🖼️ Image';
+    return '📄 File';
+  }
+
+  function readingTimeText(content) {
+    const words = String(content || '').trim().split(/\s+/).filter(Boolean).length;
+    if (words < 20) return '';
+    const mins = Math.max(1, Math.round(words / 180));
+    return `~${mins} min read`;
+  }
+
+  function extractYouTubeId(url) {
+    try {
+      const u = new URL(url);
+      if (u.hostname.includes('youtu.be')) return u.pathname.slice(1).split('/')[0];
+      if (u.hostname.includes('youtube.com')) {
+        if (u.pathname.startsWith('/shorts/')) return u.pathname.split('/')[2];
+        return u.searchParams.get('v');
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function updateAuthUI() {
+    document.querySelectorAll('.admin-only').forEach((el) => {
+      el.classList.toggle('hidden', !state.isAdmin);
+    });
+    $('openLoginModalBtn').classList.toggle('hidden', state.isAdmin);
+    $('loggedInActions').classList.toggle('hidden', !state.isAdmin);
+    $('modeBadge').textContent = state.isAdmin ? 'Admin Mode (Owner)' : 'Free Student Library';
+    $('emptyStateText').textContent = state.isAdmin
+      ? 'Add lecture notes, upload PDFs/images, or save helpful links so everything stays in one place.'
+      : 'Try clearing your search or choosing another subject.';
+  }
+
+  async function loadAuth() {
+    const { isAdmin } = await api('/api/auth');
+    state.isAdmin = Boolean(isAdmin);
+    updateAuthUI();
+  }
+
+  async function loadSubjects() {
+    const { subjects } = await api('/api/subjects');
+    state.subjects = subjects;
+    renderSubjects();
+    populateSubjectSelect();
+  }
+
+  async function loadMaterials() {
+    const params = new URLSearchParams();
+    if (state.view === 'pinned') {
+      params.set('pinned', '1');
+    } else if (state.view === 'recent') {
+      params.set('sort', 'recent_read');
+    } else if (state.view === 'to_read' && state.isAdmin) {
+      params.set('status', 'to_read');
+    } else if (state.view.startsWith('subject:')) {
+      params.set('subject_id', state.view.split(':')[1]);
+    }
+
+    if (state.typeFilter !== 'all') params.set('type', state.typeFilter);
+    if (state.isAdmin && state.statusFilter !== 'all' && state.view !== 'to_read') {
+      params.set('status', state.statusFilter);
+    }
+    if (state.searchQuery.trim()) {
+      params.set('q', state.searchQuery.trim());
+    }
+
+    const { materials, stats } = await api(`/api/materials?${params.toString()}`);
+    state.materials = materials;
+    state.stats = stats || state.stats;
+    renderStats();
+    renderMaterials();
+  }
+
+  function getFilteredMaterials() {
+    if (state.isAdmin) return state.materials;
+    return state.materials.filter((mat) => {
+      const eff = getEffectiveStatus(mat);
+      if (state.view === 'to_read' && eff !== 'to_read') return false;
+      if (state.statusFilter !== 'all' && eff !== state.statusFilter) return false;
+      return true;
+    });
+  }
+
+  function renderStats() {
+    const total = Number(state.stats.total || 0);
+    let revised = Number(state.stats.revised || 0);
+    let toRead = Number(state.stats.to_read || 0);
+
+    if (!state.isAdmin && state.materials.length > 0 && state.view === 'all' && !state.searchQuery) {
+      revised = state.materials.filter((m) => getEffectiveStatus(m) === 'revised').length;
+      toRead = state.materials.filter((m) => getEffectiveStatus(m) === 'to_read').length;
+    }
+
+    $('statTotal').textContent = total;
+    $('statPinned').textContent = Number(state.stats.pinned || 0);
+    $('statToRead').textContent = toRead;
+    $('statRevisedLabel').textContent = `${revised} / ${total}`;
+    const pct = total > 0 ? Math.round((revised / total) * 100) : 0;
+    $('revisedProgressBar').style.width = `${pct}%`;
+  }
+
+  function renderSubjects() {
+    const container = $('subjectsList');
+    container.innerHTML = '';
+
+    for (const sub of state.subjects) {
+      const row = document.createElement('div');
+      row.className = 'subject-row';
+
+      const btn = document.createElement('button');
+      const viewKey = `subject:${sub.id}`;
+      btn.className = `nav-item${state.view === viewKey ? ' active' : ''}`;
+      btn.innerHTML = `
+        <span class="subject-dot" style="background:${escapeHtml(sub.color)}"></span>
+        <span>${escapeHtml(sub.icon)}</span>
+        <span class="subject-name">${escapeHtml(sub.name)}</span>
+        <span class="badge">${sub.material_count}</span>
+      `;
+      btn.addEventListener('click', () => selectView(viewKey, `${sub.icon} ${sub.name}`));
+      row.appendChild(btn);
+
+      if (state.isAdmin) {
+        const editBtn = document.createElement('button');
+        editBtn.className = 'subject-edit-btn';
+        editBtn.title = 'Edit subject';
+        editBtn.textContent = '✎';
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openSubjectModal(sub);
+        });
+        row.appendChild(editBtn);
+      }
+
+      container.appendChild(row);
+    }
+
+    const uncatBtn = document.createElement('button');
+    uncatBtn.className = `nav-item${state.view === 'subject:uncategorized' ? ' active' : ''}`;
+    uncatBtn.innerHTML = `<span>📁</span><span class="subject-name">Uncategorized</span>`;
+    uncatBtn.addEventListener('click', () => selectView('subject:uncategorized', '📁 Uncategorized'));
+    container.appendChild(uncatBtn);
+  }
+
+  function populateSubjectSelect(selectedId = '') {
+    const select = $('matSubject');
+    select.innerHTML = '<option value="">Uncategorized</option>';
+    for (const sub of state.subjects) {
+      const opt = document.createElement('option');
+      opt.value = String(sub.id);
+      opt.textContent = `${sub.icon} ${sub.name}`;
+      if (String(selectedId) === String(sub.id)) opt.selected = true;
+      select.appendChild(opt);
+    }
+  }
+
+  function selectView(viewKey, title) {
+    state.view = viewKey;
+    document.querySelectorAll('.sidebar .nav-item[data-view]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.view === viewKey);
+    });
+    renderSubjects();
+
+    const titles = {
+      all: 'All Materials',
+      pinned: 'Pinned for Revision',
+      recent: 'Recently Read',
+      to_read: 'To Read Queue'
+    };
+    $('currentViewTitle').textContent = title || titles[viewKey] || 'Materials';
+    closeSidebarMobile();
+    loadMaterials();
+  }
+
+  function renderMaterials() {
+    const container = $('materialsContainer');
+    const empty = $('emptyState');
+    const items = getFilteredMaterials();
+    container.className = `materials-grid${state.listView ? ' list-view' : ''}`;
+    $('resultCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+
+    if (items.length === 0) {
+      container.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+
+    empty.classList.add('hidden');
+    container.innerHTML = '';
+
+    for (const mat of items) {
+      const card = document.createElement('article');
+      card.className = 'material-card';
+
+      const effStatus = getEffectiveStatus(mat);
+      const snippetSource = mat.content
+        ? mat.content.replace(/[#>*`[\]]/g, '')
+        : (mat.type === 'file' ? `${mat.file_name} (${formatBytes(mat.file_size)})` : mat.url);
+
+      const tagsHtml = mat.tags
+        ? mat.tags.split(',').map((t) => t.trim()).filter(Boolean)
+            .slice(0, 4)
+            .map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`)
+            .join('')
+        : '';
+
+      const subjectHtml = mat.subject_name
+        ? `<span class="subject-pill" style="border-left: 3px solid ${escapeHtml(mat.subject_color || '#4f46e5')}">${escapeHtml(mat.subject_icon || '📚')} ${escapeHtml(mat.subject_name)}</span>`
+        : '';
+
+      const privateBadge = !mat.is_public
+        ? `<span class="type-badge" title="Only visible to Admin">🔒 Private</span>`
+        : '';
+
+      const adminActionsHtml = state.isAdmin
+        ? `
+          <button class="mini-btn ${mat.pinned ? 'pinned' : ''}" data-action="pin" title="Pin / Unpin">📌</button>
+          <button class="mini-btn" data-action="edit" title="Edit">✎</button>
+          <button class="mini-btn" data-action="delete" title="Delete">🗑</button>
+        `
+        : `<span class="muted-text">Read →</span>`;
+
+      card.innerHTML = `
+        <div class="card-top">
+          <div class="card-badges">
+            <span class="type-badge">${typeLabel(mat)}</span>
+            ${privateBadge}
+            ${subjectHtml}
+          </div>
+          <span class="status-pill status-${escapeHtml(effStatus)}">${statusLabel(effStatus)}</span>
+        </div>
+        <h3 class="card-title">${escapeHtml(mat.title)}</h3>
+        <p class="card-snippet">${escapeHtml(snippetSource || 'No description')}</p>
+        ${tagsHtml ? `<div class="tags-row">${tagsHtml}</div>` : ''}
+        <div class="card-footer">
+          <span>${mat.read_count > 0 ? `Read ${mat.read_count}×` : 'New'}</span>
+          <div class="card-actions">${adminActionsHtml}</div>
+        </div>
+      `;
+
+      card.addEventListener('click', (e) => {
+        const actionBtn = e.target.closest('[data-action]');
+        if (actionBtn && state.isAdmin) {
+          e.stopPropagation();
+          const action = actionBtn.dataset.action;
+          if (action === 'pin') togglePin(mat);
+          if (action === 'edit') openMaterialModal(mat);
+          if (action === 'delete') confirmDeleteMaterial(mat);
+          return;
+        }
+        openReader(mat.id);
+      });
+
+      container.appendChild(card);
+    }
+  }
+
+  async function togglePin(mat) {
+    try {
+      const { material } = await api(`/api/materials/${mat.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned: !mat.pinned })
+      });
+      if (state.activeMaterial && state.activeMaterial.id === mat.id) {
+        state.activeMaterial = material;
+        updateReaderPinBtn();
+      }
+      showToast(material.pinned ? 'Pinned for quick revision' : 'Unpinned');
+      await loadMaterials();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function confirmDeleteMaterial(mat) {
+    if (!confirm(`Delete "${mat.title}"? This cannot be undone.`)) return;
+    try {
+      await api(`/api/materials/${mat.id}`, { method: 'DELETE' });
+      if (state.activeMaterial && state.activeMaterial.id === mat.id) {
+        closeReader();
+      }
+      showToast('Material deleted');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  // Reader Mode
+  function applyReaderPreferences() {
+    const overlay = $('readerOverlay');
+    const article = $('readerArticle');
+    overlay.dataset.readerTheme = state.readerTheme;
+    article.className = `reader-article font-${state.readerFont}`;
+    article.style.setProperty('--reader-font-size', `${state.readerFontSize}px`);
+
+    document.querySelectorAll('[data-rtheme]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.rtheme === state.readerTheme);
+    });
+    document.querySelectorAll('[data-rfont]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.rfont === state.readerFont);
+    });
+  }
+
+  function updateReaderPinBtn() {
+    const mat = state.activeMaterial;
+    if (!mat) return;
+    const btn = $('readerPinBtn');
+    btn.style.opacity = mat.pinned ? '1' : '0.5';
+    btn.title = mat.pinned ? 'Pinned (click to unpin)' : 'Pin for revision';
+  }
+
+  async function openReader(id) {
+    try {
+      const { material } = await api(`/api/materials/${id}/view`, { method: 'POST' });
+      state.activeMaterial = material;
+      const url = new URL(window.location.href);
+      url.searchParams.set('material', String(material.id));
+      history.replaceState(null, '', url.toString());
+
+      renderReader(material);
+      $('readerOverlay').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      loadMaterials();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function closeReader() {
+    $('readerOverlay').classList.add('hidden');
+    $('readerMediaContainer').innerHTML = '';
+    state.activeMaterial = null;
+    document.body.style.overflow = '';
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('material')) {
+      url.searchParams.delete('material');
+      history.replaceState(null, '', url.toString());
+    }
+  }
+
+  async function renderReader(mat) {
+    applyReaderPreferences();
+    $('readerTitle').textContent = mat.title;
+    $('readerTypeBadge').textContent = typeLabel(mat);
+    $('readerStatusSelect').value = getEffectiveStatus(mat);
+
+    const pill = $('readerSubjectPill');
+    if (mat.subject_name) {
+      pill.textContent = `${mat.subject_icon || '📚'} ${mat.subject_name}`;
+      pill.classList.remove('hidden');
+    } else {
+      pill.classList.add('hidden');
+    }
+
+    const rTime = readingTimeText(mat.content);
+    $('readerReadInfo').textContent = [rTime, `Opened ${mat.read_count}×`].filter(Boolean).join(' • ');
+
+    const tagsEl = $('readerTags');
+    tagsEl.innerHTML = mat.tags
+      ? mat.tags.split(',').map((t) => t.trim()).filter(Boolean)
+          .map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')
+      : '';
+
+    updateReaderPinBtn();
+
+    const media = $('readerMediaContainer');
+    media.innerHTML = '';
+
+    if (mat.type === 'file' && mat.file_path) {
+      const fileUrl = `/uploads/${encodeURIComponent(mat.file_path)}`;
+      const dlUrl = `${fileUrl}?download=1&name=${encodeURIComponent(mat.file_name || 'file')}`;
+      const mime = (mat.file_mime || '').toLowerCase();
+      const lowerName = (mat.file_name || '').toLowerCase();
+
+      const banner = document.createElement('div');
+      banner.className = 'file-banner';
+      banner.innerHTML = `
+        <div>
+          <strong>${escapeHtml(mat.file_name)}</strong>
+          <div class="muted-text">${formatBytes(mat.file_size)} • ${escapeHtml(mat.file_mime || 'File')}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-ghost btn-sm" href="${fileUrl}" target="_blank" rel="noopener">Open in New Tab ↗</a>
+          <a class="btn btn-primary btn-sm" href="${dlUrl}">⬇ Download</a>
+        </div>
+      `;
+      media.appendChild(banner);
+
+      if (mime === 'application/pdf' || lowerName.endsWith('.pdf')) {
+        const frame = document.createElement('iframe');
+        frame.className = 'pdf-frame';
+        frame.src = fileUrl;
+        frame.title = mat.title;
+        media.appendChild(frame);
+      } else if (mime.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.className = 'reader-image';
+        img.src = fileUrl;
+        img.alt = mat.title;
+        media.appendChild(img);
+      } else if (
+        mime.startsWith('text/') ||
+        /\.(txt|md|csv|json|py|js|c|cpp|java|html|css)$/i.test(lowerName)
+      ) {
+        try {
+          const resp = await fetch(fileUrl);
+          const fileText = await resp.text();
+          const box = document.createElement('div');
+          box.className = 'markdown-body';
+          if (lowerName.endsWith('.md')) {
+            box.innerHTML = renderMarkdown(fileText);
+          } else {
+            box.innerHTML = `<pre><code>${escapeHtml(fileText)}</code></pre>`;
+          }
+          media.appendChild(box);
+        } catch {
+          // Download link remains available
+        }
+      }
+    } else if (mat.type === 'link' && mat.url) {
+      const clean = safeUrl(mat.url);
+      if (clean) {
+        const banner = document.createElement('div');
+        banner.className = 'link-banner';
+        banner.innerHTML = `
+          <div style="min-width:0;flex:1">
+            <strong>Saved Resource Link</strong>
+            <div class="muted-text" style="word-break:break-all">${escapeHtml(clean)}</div>
+          </div>
+          <a class="btn btn-primary btn-sm" href="${escapeHtml(clean)}" target="_blank" rel="noopener noreferrer">Open Resource ↗</a>
+        `;
+        media.appendChild(banner);
+
+        const ytId = extractYouTubeId(clean);
+        if (ytId) {
+          const iframe = document.createElement('iframe');
+          iframe.className = 'video-embed';
+          iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}`;
+          iframe.allowFullscreen = true;
+          media.appendChild(iframe);
+        }
+      }
+    }
+
+    const bodyEl = $('readerBody');
+    if (mat.content && mat.content.trim()) {
+      const heading = mat.type !== 'note' ? '<h3>Study Notes</h3>' : '';
+      bodyEl.innerHTML = heading + renderMarkdown(mat.content);
+    } else if (mat.type === 'note') {
+      bodyEl.innerHTML = '<p class="muted-text">This note has no text content yet.</p>';
+    } else {
+      bodyEl.innerHTML = '<p class="muted-text">No additional study notes attached.</p>';
+    }
+  }
+
+  // Material Modal
+  function switchMaterialTab(type) {
+    $('materialType').value = type;
+    document.querySelectorAll('#materialTypeTabs .tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.tab === type);
+    });
+    $('fileSection').classList.toggle('hidden', type !== 'file');
+    $('linkSection').classList.toggle('hidden', type !== 'link');
+    $('contentLabel').textContent =
+      type === 'note'
+        ? 'Study Notes (Markdown supported)'
+        : 'Personal Summary / Key Takeaways (optional)';
+  }
+
+  function openMaterialModal(existing = null) {
+    if (!state.isAdmin) return;
+    $('formError').classList.add('hidden');
+    $('noteLivePreview').classList.add('hidden');
+    $('matContent').classList.remove('hidden');
+    $('togglePreviewBtn').textContent = 'Preview';
+    $('matFile').value = '';
+    $('selectedFileName').textContent = 'Tap to choose a PDF, image, slides, or text file';
+
+    if (existing) {
+      $('materialModalTitle').textContent = 'Edit Study Material';
+      $('editMaterialId').value = String(existing.id);
+      $('materialTypeTabs').classList.add('hidden');
+      switchMaterialTab(existing.type);
+      if (existing.type === 'file') $('fileSection').classList.add('hidden');
+      $('matTitle').value = existing.title;
+      populateSubjectSelect(existing.subject_id || '');
+      $('matUrl').value = existing.url || '';
+      $('matContent').value = existing.content || '';
+      $('matTags').value = existing.tags || '';
+      $('matStatus').value = existing.status || 'to_read';
+      $('matPinned').checked = Boolean(existing.pinned);
+      $('matPublic').checked = existing.is_public !== 0;
+    } else {
+      $('materialModalTitle').textContent = 'Add Study Material';
+      $('editMaterialId').value = '';
+      $('materialTypeTabs').classList.remove('hidden');
+      switchMaterialTab('note');
+      $('matTitle').value = '';
+      const defaultSub = state.view.startsWith('subject:') && state.view !== 'subject:uncategorized'
+        ? state.view.split(':')[1]
+        : '';
+      populateSubjectSelect(defaultSub);
+      $('matUrl').value = '';
+      $('matContent').value = '';
+      $('matTags').value = '';
+      $('matStatus').value = 'to_read';
+      $('matPinned').checked = false;
+      $('matPublic').checked = true;
+    }
+
+    $('materialModal').classList.remove('hidden');
+    $('matTitle').focus();
+  }
+
+  async function handleMaterialSubmit(e) {
+    e.preventDefault();
+    const errEl = $('formError');
+    errEl.classList.add('hidden');
+
+    const editId = $('editMaterialId').value;
+    const type = $('materialType').value;
+    const title = $('matTitle').value.trim();
+    const subjectId = $('matSubject').value;
+    const content = $('matContent').value;
+    const url = $('matUrl').value.trim();
+    const tags = $('matTags').value.trim();
+    const status = $('matStatus').value;
+    const pinned = $('matPinned').checked;
+    const isPublic = $('matPublic').checked;
+
+    const btn = $('saveMaterialBtn');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    try {
+      let saved;
+      if (editId) {
+        const res = await api(`/api/materials/${editId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            subject_id: subjectId || null,
+            content,
+            url: type === 'link' ? url : undefined,
+            tags,
+            status,
+            pinned,
+            is_public: isPublic
+          })
+        });
+        saved = res.material;
+      } else if (type === 'file') {
+        const file = $('matFile').files[0];
+        if (!file) throw new Error('Please choose a file to upload.');
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('title', title || file.name);
+        fd.append('subject_id', subjectId);
+        fd.append('content', content);
+        fd.append('tags', tags);
+        fd.append('status', status);
+        fd.append('pinned', String(pinned));
+        fd.append('is_public', String(isPublic));
+        const res = await api('/api/materials/upload', { method: 'POST', body: fd });
+        saved = res.material;
+      } else {
+        const res = await api('/api/materials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type,
+            title,
+            subject_id: subjectId || null,
+            content,
+            url,
+            tags,
+            status,
+            pinned,
+            is_public: isPublic
+          })
+        });
+        saved = res.material;
+      }
+
+      $('materialModal').classList.add('hidden');
+      showToast(editId ? 'Material updated' : 'Saved to StudyVault!');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+
+      if (state.activeMaterial && saved && state.activeMaterial.id === saved.id) {
+        state.activeMaterial = saved;
+        renderReader(saved);
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Material';
+    }
+  }
+
+  // Subject Modal
+  function openSubjectModal(existing = null) {
+    if (!state.isAdmin) return;
+    $('subjectError').classList.add('hidden');
+    if (existing) {
+      $('subjectModalTitle').textContent = 'Edit Subject';
+      $('editSubjectId').value = String(existing.id);
+      $('subName').value = existing.name;
+      $('subIcon').value = existing.icon || '📚';
+      $('subColor').value = existing.color || '#4f46e5';
+      $('deleteSubjectBtn').classList.remove('hidden');
+    } else {
+      $('subjectModalTitle').textContent = 'New Subject';
+      $('editSubjectId').value = '';
+      $('subName').value = '';
+      $('subIcon').value = '📚';
+      $('subColor').value = '#4f46e5';
+      $('deleteSubjectBtn').classList.add('hidden');
+    }
+    $('subjectModal').classList.remove('hidden');
+    $('subName').focus();
+  }
+
+  async function handleSubjectSubmit(e) {
+    e.preventDefault();
+    const errEl = $('subjectError');
+    errEl.classList.add('hidden');
+
+    const editId = $('editSubjectId').value;
+    const payload = {
+      name: $('subName').value.trim(),
+      icon: $('subIcon').value.trim() || '📚',
+      color: $('subColor').value
+    };
+
+    try {
+      if (editId) {
+        await api(`/api/subjects/${editId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        showToast('Subject updated');
+      } else {
+        await api('/api/subjects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        showToast('Subject created');
+      }
+      $('subjectModal').classList.add('hidden');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function handleDeleteSubject() {
+    const id = $('editSubjectId').value;
+    if (!id) return;
+    if (!confirm('Delete this subject? Materials will move to Uncategorized.')) return;
+    try {
+      await api(`/api/subjects/${id}`, { method: 'DELETE' });
+      $('subjectModal').classList.add('hidden');
+      if (state.view === `subject:${id}`) state.view = 'all';
+      showToast('Subject removed');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      $('subjectError').textContent = err.message;
+      $('subjectError').classList.remove('hidden');
+    }
+  }
+
+  // Auth handlers
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    const errEl = $('loginError');
+    errEl.classList.add('hidden');
+    try {
+      await api('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: $('loginPassword').value })
+      });
+      $('loginPassword').value = '';
+      $('loginModal').classList.add('hidden');
+      state.isAdmin = true;
+      updateAuthUI();
+      showToast('Signed in as Admin');
+      await Promise.all([loadSubjects(), loadMaterials()]);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function handleLogout() {
+    await api('/api/auth/logout', { method: 'POST' });
+    state.isAdmin = false;
+    updateAuthUI();
+    showToast('Switched to Student Public View');
+    await Promise.all([loadSubjects(), loadMaterials()]);
+  }
+
+  async function handlePasswordSubmit(e) {
+    e.preventDefault();
+    const errEl = $('passError');
+    errEl.classList.add('hidden');
+    try {
+      await api('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: $('currentPassInput').value,
+          newPassword: $('newPassInput').value
+        })
+      });
+      $('currentPassInput').value = '';
+      $('newPassInput').value = '';
+      $('passwordModal').classList.add('hidden');
+      showToast('Admin password updated!');
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  function openSidebarMobile() {
+    $('sidebar').classList.add('open');
+    $('sidebarBackdrop').classList.remove('hidden');
+  }
+
+  function closeSidebarMobile() {
+    $('sidebar').classList.remove('open');
+    $('sidebarBackdrop').classList.add('hidden');
+  }
+
+  function bindEvents() {
+    if (state.darkMode) document.body.classList.add('dark');
+    $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
+    $('viewToggleBtn').textContent = state.listView ? '▤' : '▦';
+
+    $('themeToggleBtn').addEventListener('click', () => {
+      state.darkMode = !state.darkMode;
+      document.body.classList.toggle('dark', state.darkMode);
+      localStorage.setItem('sv_dark_mode', state.darkMode ? '1' : '0');
+      $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
+    });
+
+    $('viewToggleBtn').addEventListener('click', () => {
+      state.listView = !state.listView;
+      localStorage.setItem('sv_list_view', state.listView ? '1' : '0');
+      $('viewToggleBtn').textContent = state.listView ? '▤' : '▦';
+      renderMaterials();
+    });
+
+    $('openSidebarBtn').addEventListener('click', openSidebarMobile);
+    $('closeSidebarBtn').addEventListener('click', closeSidebarMobile);
+    $('sidebarBackdrop').addEventListener('click', closeSidebarMobile);
+
+    document.querySelectorAll('.sidebar .nav-item[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => selectView(btn.dataset.view));
+    });
+
+    document.querySelectorAll('#typeFilters .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.typeFilter = chip.dataset.type;
+        document.querySelectorAll('#typeFilters .chip').forEach((c) => {
+          c.classList.toggle('active', c === chip);
+        });
+        loadMaterials();
+      });
+    });
+
+    $('statusFilter').addEventListener('change', (e) => {
+      state.statusFilter = e.target.value;
+      if (state.isAdmin) loadMaterials();
+      else renderMaterials();
+    });
+
+    let searchTimer;
+    $('searchInput').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      $('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadMaterials, 180);
+    });
+
+    $('clearSearchBtn').addEventListener('click', () => {
+      $('searchInput').value = '';
+      state.searchQuery = '';
+      $('clearSearchBtn').classList.add('hidden');
+      loadMaterials();
+    });
+
+    $('openAddModalBtn').addEventListener('click', () => openMaterialModal());
+    $('emptyAddBtn').addEventListener('click', () => openMaterialModal());
+    $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
+
+    $('openLoginModalBtn').addEventListener('click', () => {
+      $('loginError').classList.add('hidden');
+      $('loginModal').classList.remove('hidden');
+      $('loginPassword').focus();
+    });
+    $('openChangePassBtn').addEventListener('click', () => {
+      $('passError').classList.add('hidden');
+      $('passwordModal').classList.remove('hidden');
+      $('currentPassInput').focus();
+    });
+    $('logoutBtn').addEventListener('click', handleLogout);
+    $('loginForm').addEventListener('submit', handleLoginSubmit);
+    $('passwordForm').addEventListener('submit', handlePasswordSubmit);
+
+    document.querySelectorAll('#materialTypeTabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchMaterialTab(tab.dataset.tab));
+    });
+
+    $('togglePreviewBtn').addEventListener('click', () => {
+      const preview = $('noteLivePreview');
+      const textarea = $('matContent');
+      const showing = !preview.classList.contains('hidden');
+      if (showing) {
+        preview.classList.add('hidden');
+        textarea.classList.remove('hidden');
+        $('togglePreviewBtn').textContent = 'Preview';
+      } else {
+        preview.innerHTML = renderMarkdown(textarea.value) || '<p class="muted-text">Nothing to preview yet.</p>';
+        preview.classList.remove('hidden');
+        textarea.classList.add('hidden');
+        $('togglePreviewBtn').textContent = 'Edit';
+      }
+    });
+
+    $('matFile').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        $('selectedFileName').textContent = `${file.name} (${formatBytes(file.size)})`;
+        if (!$('matTitle').value.trim()) {
+          $('matTitle').value = file.name.replace(/\.[^.]+$/, '');
+        }
+      }
+    });
+
+    const dz = $('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      if (e.dataTransfer.files.length > 0) {
+        $('matFile').files = e.dataTransfer.files;
+        $('matFile').dispatchEvent(new Event('change'));
+      }
+    });
+
+    $('materialForm').addEventListener('submit', handleMaterialSubmit);
+    $('subjectForm').addEventListener('submit', handleSubjectSubmit);
+    $('deleteSubjectBtn').addEventListener('click', handleDeleteSubject);
+
+    document.querySelectorAll('.close-modal').forEach((btn) => {
+      btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
+    });
+
+    // Reader Controls
+    $('closeReaderBtn').addEventListener('click', closeReader);
+
+    $('readerShareBtn').addEventListener('click', async () => {
+      const shareUrl = window.location.href;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Direct link copied!');
+      } catch {
+        showToast(shareUrl);
+      }
+    });
+
+    document.querySelectorAll('[data-rtheme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.readerTheme = btn.dataset.rtheme;
+        localStorage.setItem('sv_reader_theme', state.readerTheme);
+        applyReaderPreferences();
+      });
+    });
+
+    document.querySelectorAll('[data-rfont]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.readerFont = btn.dataset.rfont;
+        localStorage.setItem('sv_reader_font', state.readerFont);
+        applyReaderPreferences();
+      });
+    });
+
+    $('fontIncBtn').addEventListener('click', () => {
+      state.readerFontSize = Math.min(26, state.readerFontSize + 2);
+      localStorage.setItem('sv_reader_size', String(state.readerFontSize));
+      applyReaderPreferences();
+    });
+
+    $('fontDecBtn').addEventListener('click', () => {
+      state.readerFontSize = Math.max(13, state.readerFontSize - 2);
+      localStorage.setItem('sv_reader_size', String(state.readerFontSize));
+      applyReaderPreferences();
+    });
+
+    $('readerStatusSelect').addEventListener('change', async (e) => {
+      if (!state.activeMaterial) return;
+      const nextStatus = e.target.value;
+      if (state.isAdmin) {
+        try {
+          const { material } = await api(`/api/materials/${state.activeMaterial.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: nextStatus })
+          });
+          state.activeMaterial = material;
+          showToast(`Status: ${statusLabel(material.status)}`);
+          loadMaterials();
+        } catch (err) {
+          showToast(err.message);
+        }
+      } else {
+        state.localStatuses[state.activeMaterial.id] = nextStatus;
+        localStorage.setItem('sv_local_statuses', JSON.stringify(state.localStatuses));
+        showToast(`Your progress: ${statusLabel(nextStatus)}`);
+        renderStats();
+        renderMaterials();
+      }
+    });
+
+    $('readerPinBtn').addEventListener('click', () => {
+      if (state.activeMaterial && state.isAdmin) togglePin(state.activeMaterial);
+    });
+
+    $('readerEditBtn').addEventListener('click', () => {
+      if (state.activeMaterial && state.isAdmin) openMaterialModal(state.activeMaterial);
+    });
+
+    $('readerDeleteBtn').addEventListener('click', () => {
+      if (state.activeMaterial && state.isAdmin) confirmDeleteMaterial(state.activeMaterial);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag);
+      if (e.key === '/' && !isTyping) {
+        e.preventDefault();
+        $('searchInput').focus();
+      } else if (e.key === 'Escape') {
+        ['materialModal', 'subjectModal', 'loginModal', 'passwordModal'].forEach((id) => {
+          $(id).classList.add('hidden');
+        });
+        if (!$('readerOverlay').classList.contains('hidden')) {
+          closeReader();
+        }
+      }
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    await loadAuth();
+    await Promise.all([loadSubjects(), loadMaterials()]);
+
+    const deepId = new URLSearchParams(window.location.search).get('material');
+    if (deepId && /^\d+$/.test(deepId)) {
+      openReader(Number(deepId));
+    }
+  }
+
+  init().catch((err) => showToast(`Failed to load: ${err.message}`));
+})();

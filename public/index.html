@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyVault — Free Study Notes, PDFs &amp; Learning Hub</title>
+  <meta name="description" content="StudyVault (study-vault): Free, organized student study hub with lecture notes, PDFs, revision sheets, and curated learning links in a distraction-free reader.">
+  <meta name="keywords" content="study-vault, StudyVault, free study notes, student study material, PDF notes, revision hub">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="StudyVault">
+  <meta property="og:title" content="StudyVault — Free Study Notes, PDFs &amp; Learning Hub">
+  <meta property="og:description" content="Read free study notes, PDFs, and curated links organized by subject in a clean, distraction-free reader.">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-logo">🎓</span>
+          <div>
+            <h1>StudyVault</h1>
+            <p class="brand-sub" id="modeBadge">Free Student Library</p>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close menu">✕</button>
+      </div>
+
+      <button id="openAddModalBtn" class="btn btn-primary btn-block admin-only hidden">
+        <span>＋</span> Add Study Material
+      </button>
+
+      <nav class="nav-section">
+        <div class="nav-label">Library</div>
+        <button class="nav-item active" data-view="all">
+          <span>📚</span><span>All Materials</span>
+          <span class="badge" id="statTotal">0</span>
+        </button>
+        <button class="nav-item" data-view="pinned">
+          <span>📌</span><span>Pinned</span>
+          <span class="badge" id="statPinned">0</span>
+        </button>
+        <button class="nav-item" data-view="recent">
+          <span>🕒</span><span>Recently Read</span>
+        </button>
+        <button class="nav-item" data-view="to_read">
+          <span>📖</span><span>To Read Queue</span>
+          <span class="badge" id="statToRead">0</span>
+        </button>
+      </nav>
+
+      <div class="nav-section subjects-section">
+        <div class="nav-header-row">
+          <span class="nav-label">Subjects</span>
+          <button id="openSubjectModalBtn" class="text-btn admin-only hidden" title="Add Subject">＋ New</button>
+        </div>
+        <div id="subjectsList" class="subjects-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="progress-summary">
+          <div class="progress-row">
+            <span>Revised</span>
+            <strong id="statRevisedLabel">0 / 0</strong>
+          </div>
+          <div class="progress-bar">
+            <div id="revisedProgressBar" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <a id="exportBackupBtn" href="/api/export" class="btn btn-ghost btn-block btn-sm admin-only hidden" download>
+          ⬇ Export Backup (JSON)
+        </a>
+
+        <div id="adminControls" class="admin-panel">
+          <button id="openLoginModalBtn" class="btn btn-ghost btn-block btn-sm">
+            🔐 Admin Login
+          </button>
+          <div id="loggedInActions" class="hidden" style="display:flex;gap:6px">
+            <button id="openChangePassBtn" class="btn btn-ghost btn-sm" style="flex:1">🔑 Password</button>
+            <button id="logoutBtn" class="btn btn-ghost btn-sm" style="flex:1">🚪 Logout</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Open menu">☰</button>
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Search notes, PDFs, links, tags... (press /)"
+              autocomplete="off"
+            >
+            <button id="clearSearchBtn" class="clear-search hidden" aria-label="Clear search">✕</button>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="viewToggleBtn" class="icon-btn" title="Switch Grid / List view">▦</button>
+          <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light mode">🌙</button>
+        </div>
+      </header>
+
+      <section class="toolbar">
+        <div class="view-heading">
+          <h2 id="currentViewTitle">All Materials</h2>
+          <span id="resultCount" class="muted-text">0 items</span>
+        </div>
+
+        <div class="filter-groups">
+          <div class="chip-group" id="typeFilters">
+            <button class="chip active" data-type="all">All</button>
+            <button class="chip" data-type="note">📝 Notes</button>
+            <button class="chip" data-type="file">📄 Files</button>
+            <button class="chip" data-type="link">🔗 Links</button>
+          </div>
+
+          <select id="statusFilter" class="select-compact" aria-label="Filter by status">
+            <option value="all">All Statuses</option>
+            <option value="to_read">To Read</option>
+            <option value="reading">Reading</option>
+            <option value="revised">Revised</option>
+          </select>
+        </div>
+      </section>
+
+      <section id="materialsContainer" class="materials-grid"></section>
+
+      <section id="emptyState" class="empty-state hidden">
+        <div class="empty-emoji">🗂️</div>
+        <h3>No study material found here yet</h3>
+        <p id="emptyStateText">Try clearing your search or choosing another subject.</p>
+        <button id="emptyAddBtn" class="btn btn-primary admin-only hidden">＋ Add Study Material</button>
+      </section>
+    </main>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>🔐 Admin Login</h3>
+        <button class="icon-btn close-modal" data-close="loginModal">✕</button>
+      </div>
+      <form id="loginForm" class="form-body">
+        <p class="muted-text" style="margin:0">
+          Students can read all public materials freely. Sign in as Admin to add, upload, edit, or delete materials.
+        </p>
+        <label class="field">
+          <span>Admin Password</span>
+          <input id="loginPassword" type="password" required placeholder="Enter admin password">
+        </label>
+        <div id="loginError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="loginModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Change Admin Password Modal -->
+  <div id="passwordModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>🔑 Change Admin Password</h3>
+        <button class="icon-btn close-modal" data-close="passwordModal">✕</button>
+      </div>
+      <form id="passwordForm" class="form-body">
+        <label class="field">
+          <span>Current Password</span>
+          <input id="currentPassInput" type="password" required>
+        </label>
+        <label class="field">
+          <span>New Password (min 6 chars)</span>
+          <input id="newPassInput" type="password" minlength="6" required>
+        </label>
+        <div id="passError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="passwordModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Material Modal -->
+  <div id="materialModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="materialModalTitle">Add Study Material</h3>
+        <button class="icon-btn close-modal" data-close="materialModal">✕</button>
+      </div>
+
+      <div id="materialTypeTabs" class="tabs">
+        <button type="button" class="tab active" data-tab="note">📝 Write Note</button>
+        <button type="button" class="tab" data-tab="file">📄 Upload File</button>
+        <button type="button" class="tab" data-tab="link">🔗 Save Link</button>
+      </div>
+
+      <form id="materialForm" class="form-body">
+        <input type="hidden" id="editMaterialId">
+        <input type="hidden" id="materialType" value="note">
+
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Title *</span>
+            <input id="matTitle" type="text" required placeholder="e.g., Chapter 4: Thermochemistry Notes">
+          </label>
+          <label class="field">
+            <span>Subject</span>
+            <select id="matSubject"></select>
+          </label>
+        </div>
+
+        <!-- File Upload Section -->
+        <div id="fileSection" class="hidden">
+          <label class="dropzone" id="dropzone">
+            <input id="matFile" type="file" hidden>
+            <div class="dropzone-inner">
+              <span class="drop-icon">📤</span>
+              <strong id="selectedFileName">Tap to choose a PDF, image, slides, or text file</strong>
+              <span class="muted-text">Max 100 MB • Stored for fast reading</span>
+            </div>
+          </label>
+        </div>
+
+        <!-- Link Section -->
+        <div id="linkSection" class="hidden">
+          <label class="field">
+            <span>Resource URL *</span>
+            <input id="matUrl" type="url" placeholder="https://www.youtube.com/watch?v=...">
+          </label>
+        </div>
+
+        <!-- Notes / Markdown Content -->
+        <div class="field">
+          <div class="field-header-row">
+            <span id="contentLabel">Study Notes (Markdown supported)</span>
+            <button type="button" id="togglePreviewBtn" class="text-btn">Preview</button>
+          </div>
+          <textarea
+            id="matContent"
+            rows="9"
+            placeholder="Write your notes here...&#10;&#10;# Headings&#10;- Bullet points&#10;- [ ] Checklist items&#10;**Bold**, *Italic*, `code`"
+          ></textarea>
+          <div id="noteLivePreview" class="markdown-body preview-box hidden"></div>
+        </div>
+
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Tags (comma-separated)</span>
+            <input id="matTags" type="text" placeholder="e.g., exam, unit-2, formulas">
+          </label>
+          <label class="field">
+            <span>Default Status</span>
+            <select id="matStatus">
+              <option value="to_read">📖 To Read</option>
+              <option value="reading">✍️ Reading</option>
+              <option value="revised">✅ Revised</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row two-col">
+          <label class="checkbox-row">
+            <input id="matPinned" type="checkbox">
+            <span>📌 Pin at top for exam revision</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="matPublic" type="checkbox" checked>
+            <span>🌍 Public (visible to all students)</span>
+          </label>
+        </div>
+
+        <div id="formError" class="form-error hidden"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="materialModal">Cancel</button>
+          <button type="submit" id="saveMaterialBtn" class="btn btn-primary">Save Material</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Subject Modal -->
+  <div id="subjectModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="subjectModalTitle">New Subject</h3>
+        <button class="icon-btn close-modal" data-close="subjectModal">✕</button>
+      </div>
+      <form id="subjectForm" class="form-body">
+        <input type="hidden" id="editSubjectId">
+        <label class="field">
+          <span>Subject Name *</span>
+          <input id="subName" type="text" required placeholder="e.g., Organic Chemistry">
+        </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Emoji Icon</span>
+            <input id="subIcon" type="text" value="📚" maxlength="4">
+          </label>
+          <label class="field">
+            <span>Color</span>
+            <input id="subColor" type="color" value="#4f46e5">
+          </label>
+        </div>
+        <div id="subjectError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="deleteSubjectBtn" class="btn btn-danger hidden">Delete</button>
+          <div style="flex:1"></div>
+          <button type="button" class="btn btn-ghost close-modal" data-close="subjectModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Subject</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Distraction-Free Reader Overlay -->
+  <div id="readerOverlay" class="reader-overlay hidden" data-reader-theme="light">
+    <header class="reader-topbar">
+      <div class="reader-topbar-left">
+        <button id="closeReaderBtn" class="btn btn-ghost btn-sm">← Back</button>
+        <span id="readerSubjectPill" class="subject-pill"></span>
+      </div>
+
+      <div class="reader-controls">
+        <div class="segmented" title="Reading theme">
+          <button type="button" class="seg-btn active" data-rtheme="light">Light</button>
+          <button type="button" class="seg-btn" data-rtheme="sepia">Sepia</button>
+          <button type="button" class="seg-btn" data-rtheme="dark">Dark</button>
+        </div>
+
+        <div class="segmented" title="Font family">
+          <button type="button" class="seg-btn active" data-rfont="sans">Sans</button>
+          <button type="button" class="seg-btn" data-rfont="serif">Serif</button>
+          <button type="button" class="seg-btn" data-rfont="mono">Mono</button>
+        </div>
+
+        <div class="segmented" title="Font size">
+          <button type="button" id="fontDecBtn" class="seg-btn">A-</button>
+          <button type="button" id="fontIncBtn" class="seg-btn">A+</button>
+        </div>
+
+        <button id="readerShareBtn" class="icon-btn" title="Copy direct link">🔗</button>
+        <button id="readerPinBtn" class="icon-btn admin-only hidden" title="Pin / Unpin">📌</button>
+        <button id="readerEditBtn" class="btn btn-ghost btn-sm admin-only hidden">✎ Edit</button>
+        <button id="readerDeleteBtn" class="icon-btn danger-text admin-only hidden" title="Delete material">🗑</button>
+      </div>
+    </header>
+
+    <div class="reader-scroll">
+      <article id="readerArticle" class="reader-article font-sans">
+        <div class="reader-meta-header">
+          <div class="reader-badges">
+            <span id="readerTypeBadge" class="type-badge"></span>
+            <select id="readerStatusSelect" class="status-select">
+              <option value="to_read">📖 To Read</option>
+              <option value="reading">✍️ Reading</option>
+              <option value="revised">✅ Revised</option>
+            </select>
+            <span id="readerReadInfo" class="muted-text"></span>
+          </div>
+          <h1 id="readerTitle" class="reader-title"></h1>
+          <div id="readerTags" class="tags-row"></div>
+        </div>
+
+        <div id="readerMediaContainer" class="reader-media"></div>
+        <div id="readerBody" class="markdown-body"></div>
+      </article>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

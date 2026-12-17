@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: study-vault
+    runtime: docker
+    plan: starter
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATA_DIR
+        value: /var/data/db
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+    disk:
+      name: study-vault-storage
+      mountPath: /var/data
+      sizeGB: 1

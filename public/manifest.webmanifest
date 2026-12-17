@@ -1,0 +1,17 @@
+{
+  "name": "StudyVault — Free Student Study Hub",
+  "short_name": "StudyVault",
+  "description": "Free study notes, PDFs, revision sheets, and curated learning links in one organized place.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
