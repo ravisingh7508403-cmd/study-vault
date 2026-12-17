@@ -356,12 +356,62 @@
       <!-- Branch / Stream Mobile Login Section -->
       <section id="streamLoginContainer" class="community-section hidden">
         <div class="panel-card">
-          <h3 style="margin:0 0 6px">📱 Separate Branch Login (Mobile Number)</h3>
+          <h3 style="margin:0 0 6px">📱 Branch Login &amp; Subscription Portal</h3>
           <p class="muted-text" style="margin:0">
-            Har stream / branch ke liye alag login hai. Apna branch select karke Mobile Number se login karein — Student Chat mein aapko sirf aapke hi branch ke students milenge.
+            Har stream alag hai. Apna Branch select karke Mobile No + OTP (ya Password) se login karein. Jis branch ka aapke paas active subscription hoga, sirf usi ke classes, marathons aur chat milenge.
           </p>
         </div>
         <div id="streamLoginGrid" class="stream-login-grid"></div>
+      </section>
+
+      <!-- Subscription Gate / Paywall Section -->
+      <section id="subscriptionContainer" class="community-section hidden">
+        <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div>
+            <h3 style="margin:0 0 4px" id="subLockTitle">🔒 Branch Subscription Required</h3>
+            <p class="muted-text" style="margin:0" id="subLockDesc">
+              Is branch ke sabhi classes, marathons, notes, DPPs aur same-stream chat access karne ke liye active subscription chahiye.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="status-pill status-to_read" id="subStatusPill">Not Subscribed</span>
+            <button type="button" id="subRefreshBtn" class="btn btn-ghost btn-sm">↻ Check Status</button>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <form id="redeemKeyForm" class="panel-card form-body">
+            <h3 style="margin:0">🎟️ Have an Activation Code?</h3>
+            <p class="muted-text" style="margin:0">Admin se mila branch Activation Key dalein — aapka branch turant unlock ho jayega.</p>
+            <label class="field">
+              <span>Activation Key / Coupon Code *</span>
+              <input id="redeemCodeInput" type="text" maxlength="40" required placeholder="e.g., BPHARM2026" style="text-transform:uppercase">
+            </label>
+            <div id="redeemError" class="form-error hidden"></div>
+            <button type="submit" class="btn btn-primary">Activate Branch Instantly →</button>
+          </form>
+
+          <form id="requestSubForm" class="panel-card form-body">
+            <h3 style="margin:0">💳 Request Branch Subscription</h3>
+            <p class="muted-text" style="margin:0">Plan choose karein aur payment reference / UTR number (ya request note) bhejein — Admin approve karte hi unlock ho jayega.</p>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Plan</span>
+                <select id="subPlanSelect">
+                  <option value="monthly">Monthly Plan (30 Days)</option>
+                  <option value="yearly" selected>Yearly Plan (365 Days)</option>
+                  <option value="lifetime">Full Course / Lifetime</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>UPI UTR / Ref No (optional)</span>
+                <input id="subRefInput" type="text" maxlength="100" placeholder="e.g., UTR123456789">
+              </label>
+            </div>
+            <div id="subReqError" class="form-error hidden"></div>
+            <button type="submit" class="btn btn-ghost">Submit Subscription Request 📩</button>
+          </form>
+        </div>
       </section>
 
       <!-- Student Chat Section (Stream-Isolated) -->
@@ -719,6 +769,7 @@
 
       <div class="tabs admin-tabs" id="adminPanelTabs">
         <button type="button" class="tab active" data-atab="overview">📊 Overview</button>
+        <button type="button" class="tab" data-atab="subscriptions">💳 Subscriptions &amp; Keys</button>
         <button type="button" class="tab" data-atab="content">🗂️ Materials</button>
         <button type="button" class="tab" data-atab="settings">🎨 Site &amp; Backup</button>
         <button type="button" class="tab" data-atab="security">🔐 Security</button>
@@ -734,6 +785,125 @@
             <button type="button" id="apQuickAddTeacher" class="btn btn-ghost">👩‍🏫 Add Teacher</button>
             <button type="button" id="apQuickAddLive" class="btn btn-ghost">🔴 Add Live Session</button>
             <a href="/api/export" class="btn btn-ghost" download>⬇ Export Backup</a>
+          </div>
+        </div>
+
+        <div id="atab-subscriptions" class="atab-pane hidden">
+          <div class="two-col-grid" style="margin-bottom:16px">
+            <form id="adminGrantSubForm" class="admin-section-card">
+              <h4>✅ Grant / Activate Student Subscription</h4>
+              <div class="form-row two-col">
+                <label class="field">
+                  <span>Student Mobile (10 digits) *</span>
+                  <input id="admSubMobile" type="tel" required placeholder="e.g., 9876543210">
+                </label>
+                <label class="field">
+                  <span>Branch / Stream *</span>
+                  <select id="admSubStream">
+                    <option value="bpharm">💊 B.Pharm (All 4 Years)</option>
+                    <option value="merchant-navy">⚓ Merchant Navy</option>
+                    <option value="medical">🩺 Medical (MBBS)</option>
+                    <option value="neet">🧬 NEET UG</option>
+                    <option value="jee">⚙️ JEE (Mains &amp; Adv)</option>
+                    <option value="boards">🏫 Boards (9–12)</option>
+                    <option value="arts">🎨 Arts &amp; Humanities</option>
+                    <option value="class1to8">🎒 Class 1 to 8</option>
+                    <option value="ssc">🏛️ SSC Exams</option>
+                    <option value="uppp">👮 UP Police (UPPP)</option>
+                    <option value="railway">🚆 Railway NTPC</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row two-col">
+                <label class="field">
+                  <span>Plan</span>
+                  <select id="admSubPlan">
+                    <option value="yearly">Yearly</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="lifetime">Lifetime</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Validity Days (0 = Lifetime)</span>
+                  <input id="admSubDays" type="number" min="0" value="365">
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Activate Subscription</button>
+            </form>
+
+            <form id="adminCreateKeyForm" class="admin-section-card">
+              <h4>🎟️ Create Branch Activation Key</h4>
+              <div class="form-row two-col">
+                <label class="field">
+                  <span>Code (e.g., BPHARM2026) *</span>
+                  <input id="admKeyCode" type="text" required placeholder="BPHARM2026" style="text-transform:uppercase">
+                </label>
+                <label class="field">
+                  <span>Branch</span>
+                  <select id="admKeyStream">
+                    <option value="all">All Branches</option>
+                    <option value="bpharm">💊 B.Pharm</option>
+                    <option value="merchant-navy">⚓ Merchant Navy</option>
+                    <option value="medical">🩺 Medical</option>
+                    <option value="neet">🧬 NEET</option>
+                    <option value="jee">⚙️ JEE</option>
+                    <option value="boards">🏫 Boards</option>
+                    <option value="arts">🎨 Arts</option>
+                    <option value="class1to8">🎒 Class 1–8</option>
+                    <option value="ssc">🏛️ SSC</option>
+                    <option value="uppp">👮 UP Police</option>
+                    <option value="railway">🚆 Railway</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row two-col">
+                <label class="field">
+                  <span>Validity Days</span>
+                  <input id="admKeyDays" type="number" min="1" value="365">
+                </label>
+                <label class="field">
+                  <span>Max Students</span>
+                  <input id="admKeyMaxUses" type="number" min="1" value="100">
+                </label>
+              </div>
+              <button type="submit" class="btn btn-ghost btn-sm">＋ Create Activation Key</button>
+            </form>
+          </div>
+
+          <div class="admin-section-card" style="margin-bottom:14px">
+            <h4>📋 Student Subscriptions (Pending &amp; Active)</h4>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Mobile / Student</th>
+                    <th>Branch</th>
+                    <th>Plan / Ref</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="apSubscriptionsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="admin-section-card">
+            <h4>🔑 Active Activation Keys</h4>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Branch</th>
+                    <th>Days</th>
+                    <th>Used</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="apKeysBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
 

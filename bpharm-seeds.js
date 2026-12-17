@@ -335,6 +335,31 @@ const BPHARM_SYLLABUS = [
 35. **Sem 8 Electives:** Pharma Marketing Management, Pharmaceutical Regulatory Science, Pharmacovigilance, Quality Control & Standardization of Herbals, Computer Aided Drug Design, Cosmetic Science, Dietary Supplements & Nutraceuticals.`,
     'bpharm, b-pharm, pharmacy, sem-5, sem-6, sem-7, sem-8, 3rd-year, 4th-year, gpat, niper, syllabus, pci',
     1
+  ],
+  [
+    'B.Pharm (All 4 Years)',
+    'Carewell Pharma',
+    '📝 B.Pharm All 4 Years (Sem 1–8) Important University Questions, PYQs & GPAT DPP',
+    `# 📝 B.Pharm Important University Questions, PYQs & GPAT DPP
+
+## 1st Year High-Yield University Questions (AKTU / RGPV / PCI)
+- **HAP I & II:** Structure of Cell & Plasma Membrane, Blood Coagulation Cascade, Cardiac Cycle & ECG, Conduction of Nerve Impulse, Mechanism of Urine Formation (Nephron).
+- **Pharmaceutics I:** Factors affecting Posology (Young's/Dilling's/Clark's formula), Suspensions vs Emulsions (Flocculated vs Deflocculated), Suppository Bases & Displacement Value.
+- **Analysis & Inorganic:** Limit tests for Chloride/Sulphate/Iron/Arsenic (Gutzeit apparatus), Acid-Base indicators, Non-aqueous titration, Buffers & Antacids.
+- **POC-I & Biochem:** SN1 vs SN2 & E1 vs E2, Aldol & Cannizzaro reactions, Glycolysis (10 steps + ATP), TCA Cycle, Urea Cycle & Enzyme Inhibition (Competitive vs Non-competitive).
+
+## 2nd Year High-Yield Questions
+- **POC-II & III:** Huckel's Rule, Nitration/Sulphonation of Benzene, Saponification & Iodine Value, Synthesis of Pyrrole/Furan/Thiophene/Pyridine/Quinoline, Optical Isomerism (R/S, D/L).
+- **Microbiology & Engineering:** Autoclave & Hot Air Oven validation, Gram Staining, Sterility Testing, Reynolds Number, Bernoulli's Theorem, Fluidized Bed Dryer & Ball Mill.
+- **Pharmacology I & Med Chem I:** Pharmacokinetics (Zero vs First Order, Bioavailability), Dose-Response Curve, Muscarinic vs Nicotinic receptors, SAR of Sympathomimetics, Benzodiazepines, Morphine & NSAIDs.
+
+## 3rd & 4th Year High-Yield Questions + GPAT DPP
+- **Pharmacology II & III:** CHF Drugs (ACEi, Digoxin), Antihypertensives, Insulin & Oral Hypoglycemics, Penicillins/Cephalosporins, ATT (RIPE regimen), Anticancer drugs.
+- **Industrial Pharmacy & NDDS:** Tablet defects (Capping, Lamination, Sticking, Picking), Sugar vs Film coating, Bioavailability & Compartmental PK, Liposomes, Niosomes, TDDS & GRDDS.
+- **Jurisprudence & QA:** Drugs & Cosmetics Act Schedules (C, G, H, M, N, T, X, Y), Pharmacy Act (PCI), NDPS Act, ICH Stability Zones, SOP/BMR/MFR & Validation.
+- **Instrumental Analysis:** Beer-Lambert Law, Woodward-Fieser Rules, IR functional group frequencies, HPLC vs GC detectors (UV, PDA, FID, ECD).`,
+    'bpharm, b-pharm, dpp, pyq, last-5-years, gpat, important-questions, sem-1, sem-4, sem-6, sem-8',
+    1
   ]
 ];
 

@@ -554,21 +554,36 @@
     const isFeedback = viewKey === 'feedback';
     const isSupport = viewKey === 'support';
     const isSyllabus = viewKey === 'syllabus';
-    const isLibrary = !isTeachers && !isLive && !isVideos && !isStreamLogin && !isChat && !isAi && !isFeedback && !isSupport;
+    const isPublicUtility = isStreamLogin || isFeedback || isSupport;
+
+    // Enforce strict login + subscription access for all content/branch views
+    let showPaywall = false;
+    if (!state.isAdmin && !isPublicUtility) {
+      if (!state.student) {
+        if (viewKey !== 'stream-login') {
+          return selectView('stream-login');
+        }
+      } else if (!state.student.hasActiveSubscription) {
+        showPaywall = true;
+      }
+    }
+
+    const isLibrary = !showPaywall && !isTeachers && !isLive && !isVideos && !isStreamLogin && !isChat && !isAi && !isFeedback && !isSupport;
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
-    $('syllabusTagBar').classList.toggle('hidden', !isSyllabus);
-    $('videoFiltersBar').classList.toggle('hidden', !isVideos);
-    $('teacherActionsBar').classList.toggle('hidden', !isTeachers);
-    $('liveActionsBar').classList.toggle('hidden', !isLive);
+    $('syllabusTagBar').classList.toggle('hidden', showPaywall || !isSyllabus);
+    $('videoFiltersBar').classList.toggle('hidden', showPaywall || !isVideos);
+    $('teacherActionsBar').classList.toggle('hidden', showPaywall || !isTeachers);
+    $('liveActionsBar').classList.toggle('hidden', showPaywall || !isLive);
 
     $('materialsContainer').classList.toggle('hidden', !isLibrary);
-    $('videosContainer').classList.toggle('hidden', !isVideos);
-    $('teachersContainer').classList.toggle('hidden', !isTeachers);
-    $('liveContainer').classList.toggle('hidden', !isLive);
+    $('videosContainer').classList.toggle('hidden', showPaywall || !isVideos);
+    $('teachersContainer').classList.toggle('hidden', showPaywall || !isTeachers);
+    $('liveContainer').classList.toggle('hidden', showPaywall || !isLive);
     $('streamLoginContainer').classList.toggle('hidden', !isStreamLogin);
-    $('chatContainer').classList.toggle('hidden', !isChat);
-    $('aiContainer').classList.toggle('hidden', !isAi);
+    $('subscriptionContainer').classList.toggle('hidden', !showPaywall);
+    $('chatContainer').classList.toggle('hidden', showPaywall || !isChat);
+    $('aiContainer').classList.toggle('hidden', showPaywall || !isAi);
     $('feedbackContainer').classList.toggle('hidden', !isFeedback);
     $('supportContainer').classList.toggle('hidden', !isSupport);
     $('emptyState').classList.add('hidden');
@@ -579,6 +594,11 @@
     }
 
     closeSidebarMobile();
+
+    if (showPaywall) {
+      renderSubscriptionView();
+      return;
+    }
 
     if (isVideos) {
       if (viewKey.startsWith('videos:') && viewKey !== 'videos:teacher') {
@@ -1791,10 +1811,89 @@
   }
 
   async function loadAdminOverview() {
-    const data = await api('/api/admin/overview');
+    const [data, subData] = await Promise.all([
+      api('/api/admin/overview'),
+      api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] }))
+    ]);
     state.adminOverview = data;
+    state.adminSubscriptions = subData.subscriptions || [];
+    state.adminActivationKeys = subData.activationKeys || [];
     renderAdminOverview();
     renderAdminTable();
+    renderAdminSubscriptions();
+  }
+
+  function renderAdminSubscriptions() {
+    const subBody = $('apSubscriptionsBody');
+    const keyBody = $('apKeysBody');
+    if (!subBody || !keyBody) return;
+
+    subBody.innerHTML = '';
+    const subs = state.adminSubscriptions || [];
+    if (subs.length === 0) {
+      subBody.innerHTML = '<tr><td colspan="5" class="muted-text">No student subscriptions or requests yet.</td></tr>';
+    }
+    for (const s of subs) {
+      const tr = document.createElement('tr');
+      const expText = s.expires_at ? new Date(s.expires_at).toLocaleDateString() : 'Lifetime';
+      const statusCls = s.status === 'active' ? 'status-revised' : (s.status === 'pending' ? 'status-reading' : 'status-to_read');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(s.mobile)}</strong><div class="muted-text">${escapeHtml(s.student_name || 'Pre-approved / Not logged in')}</div></td>
+        <td>${escapeHtml(s.stream)}</td>
+        <td>${escapeHtml(s.plan)} • ${escapeHtml(expText)}<div class="muted-text">${escapeHtml(s.payment_ref || '')}</div></td>
+        <td><span class="status-pill ${statusCls}">${escapeHtml(s.status)}</span></td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          ${s.status !== 'active' ? `<button type="button" class="btn btn-primary btn-sm" data-subact="approve">Approve</button>` : `<button type="button" class="btn btn-ghost btn-sm" data-subact="revoke">Revoke</button>`}
+          <button type="button" class="mini-btn" data-subact="delete" title="Delete">🗑</button>
+        </td>
+      `;
+      tr.querySelector('[data-subact]') && tr.querySelectorAll('[data-subact]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const act = btn.dataset.subact;
+          if (act === 'approve') {
+            await api(`/api/admin/subscriptions/${s.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'active', days: s.plan === 'monthly' ? 30 : (s.plan === 'lifetime' ? 0 : 365) })
+            });
+            showToast('Subscription approved & activated!');
+          } else if (act === 'revoke') {
+            await api(`/api/admin/subscriptions/${s.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'revoked' })
+            });
+            showToast('Subscription revoked');
+          } else if (act === 'delete') {
+            if (!confirm('Delete this subscription record?')) return;
+            await api(`/api/admin/subscriptions/${s.id}`, { method: 'DELETE' });
+          }
+          await loadAdminOverview();
+        });
+      });
+      subBody.appendChild(tr);
+    }
+
+    keyBody.innerHTML = '';
+    const keys = state.adminActivationKeys || [];
+    if (keys.length === 0) {
+      keyBody.innerHTML = '<tr><td colspan="5" class="muted-text">No activation keys created yet.</td></tr>';
+    }
+    for (const k of keys) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><code>${escapeHtml(k.code)}</code></td>
+        <td>${escapeHtml(k.stream)}</td>
+        <td>${escapeHtml(k.days)}d</td>
+        <td>${k.used_count} / ${k.max_uses}</td>
+        <td><button type="button" class="mini-btn" data-delkey title="Delete key">🗑</button></td>
+      `;
+      tr.querySelector('[data-delkey]').addEventListener('click', async () => {
+        await api(`/api/admin/activation-keys/${k.id}`, { method: 'DELETE' });
+        await loadAdminOverview();
+      });
+      keyBody.appendChild(tr);
+    }
   }
 
   function renderAdminOverview() {
@@ -1998,17 +2097,60 @@
     }
   }
 
+  function renderSubscriptionView() {
+    if (!state.student) return;
+    const meta = STREAM_LIST.find((s) => s.id === state.student.stream);
+    const label = meta ? `${meta.icon} ${meta.name}` : state.student.stream;
+    const sub = state.student.subscription;
+    $('subLockTitle').textContent = `🔒 ${label} — Subscription Required`;
+    $('resultCount').textContent = 'Subscription locked';
+
+    const pill = $('subStatusPill');
+    pill.className = 'status-pill';
+    if (sub && sub.status === 'pending') {
+      pill.classList.add('status-reading');
+      pill.textContent = '🟡 Pending Admin Approval';
+      $('subLockDesc').textContent = `Aapki ${label} subscription request pending hai (${sub.payment_ref || 'No Ref'}). Admin approve karte hi "Check Status" dabayein.`;
+    } else if (sub && sub.status === 'expired') {
+      pill.classList.add('status-to_read');
+      pill.textContent = '🔴 Subscription Expired';
+      $('subLockDesc').textContent = `Aapka ${label} subscription expire ho chuka hai. Naya Activation Code dalein ya renew request bhejein.`;
+    } else if (sub && sub.status === 'revoked') {
+      pill.classList.add('status-to_read');
+      pill.textContent = '⛔ Subscription Revoked';
+      $('subLockDesc').textContent = `Is mobile number ka ${label} subscription revoked hai. Support ya Admin se sampark karein.`;
+    } else {
+      pill.classList.add('status-to_read');
+      pill.textContent = '🔒 Not Subscribed';
+      $('subLockDesc').textContent = `Sirf ${label} ka subscription lene wale students ko hi is branch ke classes, marathons, notes, DPPs aur chat milte hain.`;
+    }
+  }
+
+  async function refreshStudentSubscription() {
+    await loadStudentAuth();
+    if (state.student && state.student.hasActiveSubscription) {
+      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+      showToast('Subscription Active! Branch unlocked 🎉');
+      selectView(`videos:${state.student.stream}`);
+    } else {
+      renderSubscriptionView();
+      showToast('Still waiting for active subscription');
+    }
+  }
+
   function updateStudentUI() {
     const loggedIn = Boolean(state.student);
+    const activeSub = Boolean(state.student && state.student.hasActiveSubscription);
     $('openStudentLoginViewBtn').classList.toggle('hidden', loggedIn);
     $('studentLoggedInInfo').classList.toggle('hidden', !loggedIn);
 
     if (loggedIn) {
       const meta = STREAM_LIST.find((s) => s.id === state.student.stream);
       const label = meta ? `${meta.icon} ${meta.name}` : state.student.stream;
-      $('studentSidebarBadge').textContent = `🎓 ${state.student.name} • ${label}`;
-      $('studentTopBtn').textContent = `${meta ? meta.icon : '🎓'} ${state.student.name}`;
-      $('studentStreamBannerText').textContent = `🎓 ${state.student.name} (${state.student.mobile_masked}) • Active Stream: ${label}`;
+      const subBadge = activeSub ? '✅ Subscribed' : '🔒 Unsubscribed';
+      $('studentSidebarBadge').textContent = `🎓 ${state.student.name} • ${label} (${subBadge})`;
+      $('studentTopBtn').textContent = `${meta ? meta.icon : '🎓'} ${state.student.name} ${activeSub ? '✅' : '🔒'}`;
+      $('studentStreamBannerText').textContent = `🎓 ${state.student.name} (${state.student.mobile_masked}) • ${label} • ${subBadge}`;
       $('studentStreamBanner').classList.remove('hidden');
 
       if (!state.isAdmin) {
@@ -2838,6 +2980,91 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     $('bannerMyChatBtn').addEventListener('click', () => selectView('chat'));
     $('bannerSwitchBtn').addEventListener('click', () => selectView('stream-login'));
     $('studentLogoutBtn').addEventListener('click', handleStudentLogout);
+    $('subRefreshBtn').addEventListener('click', refreshStudentSubscription);
+    $('redeemKeyForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('redeemError').classList.add('hidden');
+      try {
+        const res = await api('/api/student/subscription/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: $('redeemCodeInput').value.trim() })
+        });
+        state.student = res.student;
+        $('redeemCodeInput').value = '';
+        updateStudentUI();
+        await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+        showToast('Subscription Activated! Branch unlocked 🎉');
+        selectView(`videos:${state.student.stream}`);
+      } catch (err) {
+        $('redeemError').textContent = err.message;
+        $('redeemError').classList.remove('hidden');
+      }
+    });
+    $('requestSubForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('subReqError').classList.add('hidden');
+      try {
+        const res = await api('/api/student/subscription/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan: $('subPlanSelect').value,
+            payment_ref: $('subRefInput').value.trim()
+          })
+        });
+        state.student = res.student;
+        $('subRefInput').value = '';
+        updateStudentUI();
+        renderSubscriptionView();
+        showToast('Subscription request sent to Admin! 📩');
+      } catch (err) {
+        $('subReqError').textContent = err.message;
+        $('subReqError').classList.remove('hidden');
+      }
+    });
+
+    $('adminGrantSubForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/subscriptions/grant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mobile: $('admSubMobile').value.trim(),
+            stream: $('admSubStream').value,
+            plan: $('admSubPlan').value,
+            days: Number($('admSubDays').value)
+          })
+        });
+        $('admSubMobile').value = '';
+        showToast('Student subscription activated!');
+        await loadAdminOverview();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+    $('adminCreateKeyForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/activation-keys', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: $('admKeyCode').value.trim(),
+            stream: $('admKeyStream').value,
+            days: Number($('admKeyDays').value),
+            max_uses: Number($('admKeyMaxUses').value)
+          })
+        });
+        $('admKeyCode').value = '';
+        showToast('Activation key created!');
+        await loadAdminOverview();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     document.querySelectorAll('#studentAuthTabs .tab').forEach((tab) => {
       tab.addEventListener('click', () => switchStudentAuthTab(tab.dataset.sauth));
     });

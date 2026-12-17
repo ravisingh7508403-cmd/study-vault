@@ -171,6 +171,32 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+    mobile TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'yearly',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'active', 'expired', 'revoked')),
+    payment_ref TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(mobile, stream)
+  );
+
+  CREATE TABLE IF NOT EXISTS activation_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    stream TEXT NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'yearly',
+    days INTEGER NOT NULL DEFAULT 365,
+    max_uses INTEGER NOT NULL DEFAULT 100,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room TEXT NOT NULL DEFAULT 'general',
@@ -1539,7 +1565,191 @@ function sanitizeStudent(row) {
 
 function getStudentById(id) {
   const row = db.prepare('SELECT id, mobile, stream, name, last_seen_at, created_at FROM students WHERE id = ?').get(Number(id));
-  return sanitizeStudent(row);
+  if (!row) return null;
+  const sub = getSubscriptionForStudent(row.mobile, row.stream);
+  const active = Boolean(sub && sub.status === 'active' && (!sub.expires_at || Date.now() <= sub.expires_at));
+  return {
+    ...sanitizeStudent(row),
+    subscription: sub,
+    hasActiveSubscription: active
+  };
+}
+
+// Branch Subscriptions & Activation Keys
+function getSubscriptionForStudent(mobile, stream) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  const row = db.prepare('SELECT * FROM subscriptions WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  if (!row) return null;
+  if (row.status === 'active' && row.expires_at && Date.now() > row.expires_at) {
+    db.prepare("UPDATE subscriptions SET status = 'expired', updated_at = datetime('now') WHERE id = ?").run(row.id);
+    return { ...row, status: 'expired' };
+  }
+  return row;
+}
+
+function requestSubscription({ studentId, mobile, stream, plan = 'yearly', paymentRef = '' }) {
+  let rawMobile = mobile;
+  if (!rawMobile && studentId) {
+    const sRow = db.prepare('SELECT mobile FROM students WHERE id = ?').get(Number(studentId));
+    if (sRow) rawMobile = sRow.mobile;
+  }
+  const normMobile = normalizeMobile(rawMobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) throw new Error('Invalid mobile number.');
+  if (!VALID_STREAMS.includes(safeStream)) throw new Error('Invalid branch / stream.');
+  const cleanPlan = ['monthly', 'yearly', 'lifetime'].includes(plan) ? plan : 'yearly';
+  const cleanRef = String(paymentRef || '').trim().slice(0, 120);
+
+  const existing = getSubscriptionForStudent(normMobile, safeStream);
+  if (existing && existing.status === 'active') {
+    return existing;
+  }
+
+  if (existing) {
+    db.prepare(`
+      UPDATE subscriptions
+      SET student_id = COALESCE(?, student_id), plan = ?, status = 'pending', payment_ref = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(studentId || null, cleanPlan, cleanRef, existing.id);
+  } else {
+    db.prepare(`
+      INSERT INTO subscriptions (student_id, mobile, stream, plan, status, payment_ref)
+      VALUES (?, ?, ?, ?, 'pending', ?)
+    `).run(studentId || null, normMobile, safeStream, cleanPlan, cleanRef);
+  }
+  return getSubscriptionForStudent(normMobile, safeStream);
+}
+
+function redeemActivationKey({ studentId, mobile, stream, code }) {
+  let rawMobile = mobile;
+  if (!rawMobile && studentId) {
+    const sRow = db.prepare('SELECT mobile FROM students WHERE id = ?').get(Number(studentId));
+    if (sRow) rawMobile = sRow.mobile;
+  }
+  const normMobile = normalizeMobile(rawMobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!cleanCode) throw new Error('Please enter an activation code.');
+
+  const keyRow = db.prepare('SELECT * FROM activation_keys WHERE UPPER(code) = ? AND is_active = 1').get(cleanCode);
+  if (!keyRow) {
+    const err = new Error('Invalid or inactive activation code.');
+    err.status = 400;
+    throw err;
+  }
+  if (keyRow.used_count >= keyRow.max_uses) {
+    const err = new Error('This activation code has reached its usage limit.');
+    err.status = 400;
+    throw err;
+  }
+  if (keyRow.stream !== 'all' && keyRow.stream !== safeStream) {
+    const err = new Error(`This activation code is only valid for the "${keyRow.stream}" branch.`);
+    err.status = 403;
+    throw err;
+  }
+
+  const expiresAt = keyRow.days > 0 ? Date.now() + keyRow.days * 24 * 60 * 60 * 1000 : null;
+  db.exec('BEGIN TRANSACTION');
+  try {
+    db.prepare('UPDATE activation_keys SET used_count = used_count + 1 WHERE id = ?').run(keyRow.id);
+    db.prepare(`
+      INSERT INTO subscriptions (student_id, mobile, stream, plan, status, payment_ref, expires_at)
+      VALUES (?, ?, ?, ?, 'active', ?, ?)
+      ON CONFLICT(mobile, stream) DO UPDATE SET
+        student_id = COALESCE(excluded.student_id, subscriptions.student_id),
+        plan = excluded.plan,
+        status = 'active',
+        payment_ref = excluded.payment_ref,
+        expires_at = excluded.expires_at,
+        updated_at = datetime('now')
+    `).run(studentId || null, normMobile, safeStream, keyRow.plan, `KEY:${cleanCode}`, expiresAt);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return getSubscriptionForStudent(normMobile, safeStream);
+}
+
+function grantSubscriptionAdmin({ mobile, stream, plan = 'yearly', days = 365, status = 'active', payment_ref = 'ADMIN_GRANT' }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) throw new Error('Please enter a valid 10-digit mobile number.');
+  if (!VALID_STREAMS.includes(safeStream)) throw new Error('Please choose a valid branch / stream.');
+  const validStatus = ['pending', 'active', 'expired', 'revoked'].includes(status) ? status : 'active';
+  const numDays = Number(days);
+  const expiresAt = validStatus === 'active' && Number.isFinite(numDays) && numDays > 0
+    ? Date.now() + numDays * 24 * 60 * 60 * 1000
+    : null;
+  const studentRow = db.prepare('SELECT id FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+
+  db.prepare(`
+    INSERT INTO subscriptions (student_id, mobile, stream, plan, status, payment_ref, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(mobile, stream) DO UPDATE SET
+      student_id = COALESCE(excluded.student_id, subscriptions.student_id),
+      plan = excluded.plan,
+      status = excluded.status,
+      payment_ref = excluded.payment_ref,
+      expires_at = excluded.expires_at,
+      updated_at = datetime('now')
+  `).run(studentRow ? studentRow.id : null, normMobile, safeStream, plan || 'yearly', validStatus, String(payment_ref || 'ADMIN_GRANT'), expiresAt);
+
+  return getSubscriptionForStudent(normMobile, safeStream);
+}
+
+function listSubscriptionsAdmin() {
+  return db.prepare(`
+    SELECT sub.*, st.name AS student_name
+    FROM subscriptions sub
+    LEFT JOIN students st ON st.mobile = sub.mobile AND st.stream = sub.stream
+    ORDER BY
+      CASE sub.status WHEN 'pending' THEN 0 WHEN 'active' THEN 1 WHEN 'expired' THEN 2 ELSE 3 END,
+      sub.id DESC
+    LIMIT 200
+  `).all();
+}
+
+function updateSubscriptionAdmin(id, { status, days }) {
+  const existing = db.prepare('SELECT * FROM subscriptions WHERE id = ?').get(Number(id));
+  if (!existing) return null;
+  const nextStatus = ['pending', 'active', 'expired', 'revoked'].includes(status) ? status : existing.status;
+  let nextExpires = existing.expires_at;
+  if (nextStatus === 'active') {
+    const numDays = Number(days);
+    nextExpires = Number.isFinite(numDays) && numDays > 0
+      ? Date.now() + numDays * 24 * 60 * 60 * 1000
+      : (existing.expires_at && existing.expires_at > Date.now() ? existing.expires_at : Date.now() + 365 * 24 * 60 * 60 * 1000);
+  }
+  db.prepare("UPDATE subscriptions SET status = ?, expires_at = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(nextStatus, nextExpires, Number(id));
+  return db.prepare('SELECT * FROM subscriptions WHERE id = ?').get(Number(id));
+}
+
+function deleteSubscriptionAdmin(id) {
+  return db.prepare('DELETE FROM subscriptions WHERE id = ?').run(Number(id)).changes > 0;
+}
+
+function listActivationKeysAdmin() {
+  return db.prepare('SELECT * FROM activation_keys ORDER BY id DESC LIMIT 100').all();
+}
+
+function createActivationKeyAdmin({ code, stream = 'all', plan = 'yearly', days = 365, max_uses = 100 }) {
+  const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode || cleanCode.length < 4) throw new Error('Activation code must be 4+ alphanumeric characters.');
+  const safeStream = stream === 'all' || VALID_STREAMS.includes(stream) ? stream : 'all';
+  const numDays = Math.max(1, Number(days) || 365);
+  const maxUses = Math.max(1, Number(max_uses) || 100);
+  const res = db.prepare(`
+    INSERT INTO activation_keys (code, stream, plan, days, max_uses)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(cleanCode, safeStream, plan || 'yearly', numDays, maxUses);
+  return db.prepare('SELECT * FROM activation_keys WHERE id = ?').get(res.lastInsertRowid);
+}
+
+function deleteActivationKeyAdmin(id) {
+  return db.prepare('DELETE FROM activation_keys WHERE id = ?').run(Number(id)).changes > 0;
 }
 
 function createStudentOtp({ mobile, stream }) {
@@ -1883,6 +2093,16 @@ module.exports = {
   getStudentById,
   touchStudentActivity,
   listStreamMembers,
+  getSubscriptionForStudent,
+  requestSubscription,
+  redeemActivationKey,
+  grantSubscriptionAdmin,
+  listSubscriptionsAdmin,
+  updateSubscriptionAdmin,
+  deleteSubscriptionAdmin,
+  listActivationKeysAdmin,
+  createActivationKeyAdmin,
+  deleteActivationKeyAdmin,
   listChatMessages,
   createChatMessage,
   deleteChatMessage,

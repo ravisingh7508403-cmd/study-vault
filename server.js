@@ -343,6 +343,7 @@ async function handleApi(req, res, urlObj) {
   const method = req.method;
   const isAdmin = isAdminRequest(req);
   const studentSession = !isAdmin ? getStudentRequest(req) : null;
+  const hasBranchAccess = Boolean(isAdmin || (studentSession && studentSession.hasActiveSubscription));
   const lockedStream = studentSession ? studentSession.stream : undefined;
 
   if (pathname === '/api/settings' && method === 'GET') {
@@ -514,8 +515,100 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  // Admin Subscriptions & Activation Keys
+  if (pathname === '/api/admin/subscriptions' && method === 'GET') {
+    if (!requireAdmin(req, res)) return true;
+    sendJson(res, 200, {
+      subscriptions: db.listSubscriptionsAdmin(),
+      activationKeys: db.listActivationKeysAdmin()
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/subscriptions/grant' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    try {
+      const sub = db.grantSubscriptionAdmin({
+        mobile: body.mobile,
+        stream: body.stream,
+        plan: body.plan || 'yearly',
+        days: body.days !== undefined ? Number(body.days) : 365,
+        status: body.status || 'active',
+        payment_ref: body.payment_ref || 'ADMIN_GRANT'
+      });
+      sendJson(res, 200, { subscription: sub });
+    } catch (err) {
+      sendError(res, 400, err.message);
+    }
+    return true;
+  }
+
+  const adminSubMatch = pathname.match(/^\/api\/admin\/subscriptions\/(\d+)$/);
+  if (adminSubMatch) {
+    if (!requireAdmin(req, res)) return true;
+    const id = Number(adminSubMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const sub = db.updateSubscriptionAdmin(id, { status: body.status, days: body.days });
+      if (!sub) {
+        sendError(res, 404, 'Subscription not found.');
+        return true;
+      }
+      sendJson(res, 200, { subscription: sub });
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteSubscriptionAdmin(id);
+      if (!ok) {
+        sendError(res, 404, 'Subscription not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  if (pathname === '/api/admin/activation-keys' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    try {
+      const key = db.createActivationKeyAdmin({
+        code: body.code,
+        stream: body.stream || 'all',
+        plan: body.plan || 'yearly',
+        days: body.days !== undefined ? Number(body.days) : 365,
+        max_uses: body.max_uses !== undefined ? Number(body.max_uses) : 100
+      });
+      sendJson(res, 201, { key });
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        sendError(res, 409, 'Activation code already exists.');
+      } else {
+        sendError(res, 400, err.message);
+      }
+    }
+    return true;
+  }
+
+  const adminKeyMatch = pathname.match(/^\/api\/admin\/activation-keys\/(\d+)$/);
+  if (adminKeyMatch && method === 'DELETE') {
+    if (!requireAdmin(req, res)) return true;
+    const ok = db.deleteActivationKeyAdmin(Number(adminKeyMatch[1]));
+    if (!ok) {
+      sendError(res, 404, 'Activation key not found.');
+      return true;
+    }
+    sendJson(res, 200, { deleted: true });
+    return true;
+  }
+
   // Subjects
   if (pathname === '/api/subjects' && method === 'GET') {
+    if (!hasBranchAccess) {
+      sendJson(res, 200, { subjects: [], locked: true });
+      return true;
+    }
     sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin, stream: lockedStream }) });
     return true;
   }
@@ -580,6 +673,10 @@ async function handleApi(req, res, urlObj) {
 
   // Teachers
   if (pathname === '/api/teachers' && method === 'GET') {
+    if (!hasBranchAccess) {
+      sendJson(res, 200, { teachers: [], locked: true });
+      return true;
+    }
     const language = urlObj.searchParams.get('language') || undefined;
     const section = lockedStream || urlObj.searchParams.get('section') || undefined;
     sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language, section }) });
@@ -674,6 +771,10 @@ async function handleApi(req, res, urlObj) {
 
   // Live Sessions
   if (pathname === '/api/live' && method === 'GET') {
+    if (!hasBranchAccess) {
+      sendJson(res, 200, { liveSessions: [], locked: true });
+      return true;
+    }
     sendJson(res, 200, { liveSessions: db.listLiveSessions({ stream: lockedStream }) });
     return true;
   }
@@ -743,6 +844,10 @@ async function handleApi(req, res, urlObj) {
 
   // Video Courses & Marathons
   if (pathname === '/api/videos' && method === 'GET') {
+    if (!hasBranchAccess) {
+      sendJson(res, 200, { videos: [], locked: true });
+      return true;
+    }
     const filters = {
       category: lockedStream || urlObj.searchParams.get('category') || undefined,
       language: urlObj.searchParams.get('language') || undefined,
@@ -938,7 +1043,62 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
-  // Student Chat (Stream-Isolated)
+  // Student Branch Subscription
+  if (pathname === '/api/student/subscription' && method === 'GET') {
+    const student = getStudentRequest(req);
+    if (!student) {
+      sendError(res, 401, 'Please login with your mobile number first.');
+      return true;
+    }
+    sendJson(res, 200, {
+      subscription: student.subscription,
+      hasActiveSubscription: student.hasActiveSubscription
+    });
+    return true;
+  }
+
+  if (pathname === '/api/student/subscription/request' && method === 'POST') {
+    const student = getStudentRequest(req);
+    if (!student) {
+      sendError(res, 401, 'Please login with your mobile number first.');
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const subscription = db.requestSubscription({
+        studentId: student.id,
+        stream: student.stream,
+        plan: body.plan || 'yearly',
+        paymentRef: body.payment_ref || ''
+      });
+      sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
+    } catch (err) {
+      sendError(res, 400, err.message);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/student/subscription/redeem' && method === 'POST') {
+    const student = getStudentRequest(req);
+    if (!student) {
+      sendError(res, 401, 'Please login with your mobile number first.');
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const subscription = db.redeemActivationKey({
+        studentId: student.id,
+        stream: student.stream,
+        code: body.code
+      });
+      sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return true;
+  }
+
+  // Student Chat (Stream-Isolated + Subscription-Gated)
   if (pathname === '/api/chat' && method === 'GET') {
     const student = getStudentRequest(req);
     const requestedRoom = (urlObj.searchParams.get('room') || '').toLowerCase().trim();
@@ -958,9 +1118,13 @@ async function handleApi(req, res, urlObj) {
       sendError(res, 401, 'Please login with your mobile number & branch to access same-stream student chat.');
       return true;
     }
+    if (!student.hasActiveSubscription) {
+      sendError(res, 403, `Active subscription for "${student.stream}" is required to access same-stream chat.`);
+      return true;
+    }
 
     if (requestedRoom && requestedRoom !== student.stream) {
-      sendError(res, 403, `Access denied: You are logged into "${student.stream}". Switch/login to "${requestedRoom}" to chat with that branch.`);
+      sendError(res, 403, `Access denied: You are logged into "${student.stream}". Only same-stream students can chat here.`);
       return true;
     }
 
@@ -993,6 +1157,10 @@ async function handleApi(req, res, urlObj) {
 
     if (!student) {
       sendError(res, 401, 'Please login with your mobile number & branch to send messages.');
+      return true;
+    }
+    if (!student.hasActiveSubscription) {
+      sendError(res, 403, `Active subscription for "${student.stream}" is required to send messages.`);
       return true;
     }
 
@@ -1170,6 +1338,14 @@ async function handleApi(req, res, urlObj) {
 
   // Materials
   if (pathname === '/api/materials' && method === 'GET') {
+    if (!hasBranchAccess) {
+      sendJson(res, 200, {
+        materials: [],
+        stats: { total: 0, notes: 0, files: 0, links: 0, to_read: 0, reading: 0, revised: 0, pinned: 0, subject_count: 0, teacher_count: 0, live_now_count: 0, video_count: 0 },
+        locked: true
+      });
+      return true;
+    }
     const filters = {
       publicOnly: !isAdmin,
       stream: lockedStream,
@@ -1231,6 +1407,10 @@ async function handleApi(req, res, urlObj) {
 
   const viewMatch = pathname.match(/^\/api\/materials\/(\d+)\/view$/);
   if (viewMatch && method === 'POST') {
+    if (!hasBranchAccess) {
+      sendError(res, 403, 'Active branch subscription required.');
+      return true;
+    }
     const id = Number(viewMatch[1]);
     const mat = db.getMaterialById(id);
     if (!mat || (!isAdmin && !mat.is_public)) {
@@ -1246,6 +1426,10 @@ async function handleApi(req, res, urlObj) {
   if (materialMatch) {
     const id = Number(materialMatch[1]);
     if (method === 'GET') {
+      if (!hasBranchAccess) {
+        sendError(res, 403, 'Active branch subscription required.');
+        return true;
+      }
       const material = db.getMaterialById(id);
       if (!material || (!isAdmin && !material.is_public)) {
         sendError(res, 404, 'Material not found.');
