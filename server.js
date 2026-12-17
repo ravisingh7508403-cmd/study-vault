@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const db = require('./db');
+const { askAiTeacher } = require('./ai-teacher');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -770,6 +771,196 @@ async function handleApi(req, res, urlObj) {
       const ok = db.deleteVideo(id);
       if (!ok) {
         sendError(res, 404, 'Video course not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  // Student Chat
+  if (pathname === '/api/chat' && method === 'GET') {
+    const room = urlObj.searchParams.get('room') || 'general';
+    sendJson(res, 200, { messages: db.listChatMessages(room, 80) });
+    return true;
+  }
+
+  if (pathname === '/api/chat' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const sender = String(body.sender_name || '').trim().slice(0, 40);
+    const message = String(body.message || '').trim().slice(0, 800);
+    const room = String(body.room || 'general').trim().slice(0, 32) || 'general';
+    if (!sender) {
+      sendError(res, 400, 'Please enter your name first.');
+      return true;
+    }
+    if (!message) {
+      sendError(res, 400, 'Message cannot be empty.');
+      return true;
+    }
+    const msg = db.createChatMessage({
+      room,
+      sender_name: sender,
+      role: isAdmin ? 'admin' : 'student',
+      message
+    });
+    sendJson(res, 201, { message: msg });
+    return true;
+  }
+
+  const chatMatch = pathname.match(/^\/api\/chat\/(\d+)$/);
+  if (chatMatch && method === 'DELETE') {
+    if (!requireAdmin(req, res)) return true;
+    const ok = db.deleteChatMessage(Number(chatMatch[1]));
+    if (!ok) {
+      sendError(res, 404, 'Message not found.');
+      return true;
+    }
+    sendJson(res, 200, { deleted: true });
+    return true;
+  }
+
+  // AI Teacher
+  if (pathname === '/api/ai/ask' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const question = String(body.question || '').trim().slice(0, 1500);
+    const section = String(body.section || 'general').trim().slice(0, 32);
+    const history = Array.isArray(body.history) ? body.history : [];
+    if (!question) {
+      sendError(res, 400, 'Please enter a question for AI Teacher.');
+      return true;
+    }
+    const result = await askAiTeacher(question, section, history);
+    sendJson(res, 200, result);
+    return true;
+  }
+
+  if (pathname === '/api/ai/status' && method === 'GET') {
+    const hasEnv = Boolean(process.env.GEMINI_API_KEY);
+    const hasSetting = Boolean(db.getSetting('gemini_api_key'));
+    sendJson(res, 200, { liveAiEnabled: hasEnv || hasSetting });
+    return true;
+  }
+
+  if (pathname === '/api/admin/ai-key' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const key = String(body.gemini_api_key || '').trim();
+    db.setSetting('gemini_api_key', key);
+    sendJson(res, 200, { saved: true, liveAiEnabled: Boolean(key || process.env.GEMINI_API_KEY) });
+    return true;
+  }
+
+  // Feedback
+  if (pathname === '/api/feedback' && method === 'GET') {
+    sendJson(res, 200, db.listFeedback());
+    return true;
+  }
+
+  if (pathname === '/api/feedback' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const studentName = String(body.student_name || '').trim().slice(0, 50);
+    const message = String(body.message || '').trim().slice(0, 1000);
+    if (!studentName) {
+      sendError(res, 400, 'Your name is required.');
+      return true;
+    }
+    if (!message) {
+      sendError(res, 400, 'Feedback message is required.');
+      return true;
+    }
+    const item = db.createFeedback({
+      student_name: studentName,
+      section: String(body.section || 'general').trim().slice(0, 32),
+      rating: Number(body.rating || 5),
+      category: String(body.category || 'General').trim().slice(0, 40),
+      message
+    });
+    sendJson(res, 201, { item });
+    return true;
+  }
+
+  const fbMatch = pathname.match(/^\/api\/feedback\/(\d+)$/);
+  if (fbMatch) {
+    if (!requireAdmin(req, res)) return true;
+    const id = Number(fbMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const item = db.replyFeedback(id, String(body.admin_reply || '').trim().slice(0, 800));
+      if (!item) {
+        sendError(res, 404, 'Feedback not found.');
+        return true;
+      }
+      sendJson(res, 200, { item });
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteFeedback(id);
+      if (!ok) {
+        sendError(res, 404, 'Feedback not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  // Student Support Tickets
+  if (pathname === '/api/support' && method === 'GET') {
+    const code = urlObj.searchParams.get('code') || '';
+    if (isAdmin) {
+      sendJson(res, 200, { tickets: db.listSupportTickets(code ? { code } : {}), isAdmin: true });
+      return true;
+    }
+    if (code.trim()) {
+      sendJson(res, 200, { tickets: db.listSupportTickets({ code }), isAdmin: false });
+      return true;
+    }
+    sendJson(res, 200, { tickets: [], isAdmin: false });
+    return true;
+  }
+
+  if (pathname === '/api/support' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const studentName = String(body.student_name || '').trim().slice(0, 50);
+    const subject = String(body.subject || '').trim().slice(0, 140);
+    const message = String(body.message || '').trim().slice(0, 1500);
+    if (!studentName || !subject || !message) {
+      sendError(res, 400, 'Name, subject, and description are required.');
+      return true;
+    }
+    const ticket = db.createSupportTicket({
+      student_name: studentName,
+      contact: String(body.contact || '').trim().slice(0, 100),
+      category: String(body.category || 'Study Doubt').trim().slice(0, 50),
+      subject,
+      message
+    });
+    sendJson(res, 201, { ticket });
+    return true;
+  }
+
+  const supportMatch = pathname.match(/^\/api\/support\/(\d+)$/);
+  if (supportMatch) {
+    if (!requireAdmin(req, res)) return true;
+    const id = Number(supportMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const ticket = db.updateSupportTicket(id, {
+        status: body.status,
+        admin_reply: body.admin_reply !== undefined ? String(body.admin_reply).trim().slice(0, 1200) : undefined
+      });
+      if (!ticket) {
+        sendError(res, 404, 'Support ticket not found.');
+        return true;
+      }
+      sendJson(res, 200, { ticket });
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteSupportTicket(id);
+      if (!ok) {
+        sendError(res, 404, 'Support ticket not found.');
         return true;
       }
       sendJson(res, 200, { deleted: true });

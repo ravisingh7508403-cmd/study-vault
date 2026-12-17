@@ -85,6 +85,18 @@
           <span>👩‍🏫</span><span>Indian Teachers</span>
           <span class="badge" id="statTeachers">0</span>
         </button>
+        <button class="nav-item" data-view="ai-teacher">
+          <span>🤖</span><span>AI Teacher (Guru)</span>
+        </button>
+        <button class="nav-item" data-view="chat">
+          <span>💬</span><span>Student Chat</span>
+        </button>
+        <button class="nav-item" data-view="feedback">
+          <span>⭐</span><span>Feedback</span>
+        </button>
+        <button class="nav-item" data-view="support">
+          <span>🆘</span><span>Student Support</span>
+        </button>
         <button class="nav-item" data-view="pinned">
           <span>📌</span><span>Pinned</span>
           <span class="badge" id="statPinned">0</span>
@@ -265,6 +277,194 @@
 
       <!-- Live Classes Section -->
       <section id="liveContainer" class="live-grid hidden"></section>
+
+      <!-- Student Chat Section -->
+      <section id="chatContainer" class="community-section hidden">
+        <div class="chat-rooms-bar chip-group" id="chatRoomChips">
+          <button class="chip active" data-room="general">💬 General</button>
+          <button class="chip" data-room="medical">🩺 Medical</button>
+          <button class="chip" data-room="neet">🧬 NEET</button>
+          <button class="chip" data-room="jee">⚙️ JEE</button>
+          <button class="chip" data-room="boards">🏫 Boards</button>
+          <button class="chip" data-room="arts">🎨 Arts</button>
+          <button class="chip" data-room="class1to8">🎒 Class 1–8</button>
+          <button class="chip" data-room="ssc">🏛️ SSC</button>
+          <button class="chip" data-room="uppp">👮 UP Police</button>
+          <button class="chip" data-room="railway">🚆 Railway</button>
+        </div>
+
+        <div class="chat-box">
+          <div id="chatMessagesList" class="chat-messages"></div>
+          <form id="chatForm" class="chat-composer">
+            <input id="chatSenderInput" type="text" maxlength="40" required placeholder="Your Name" class="chat-name-input">
+            <input id="chatMessageInput" type="text" maxlength="800" required placeholder="Type a message or doubt for fellow students..." class="chat-msg-input">
+            <button type="submit" class="btn btn-primary">Send ↗</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- AI Teacher Section -->
+      <section id="aiContainer" class="community-section hidden">
+        <div class="ai-header-card">
+          <div class="ai-guru-badge">🤖</div>
+          <div style="flex:1;min-width:0">
+            <h3 style="margin:0">StudyVault AI Guru</h3>
+            <p class="muted-text" style="margin:2px 0 0">
+              Ask any Maths calculation, Quadratic equation, Science/Medical/NEET/JEE concept, UP Police Hindi, SSC/Railway GK, or teacher recommendation!
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="aiSectionSelect" class="select-compact" aria-label="Subject focus">
+              <option value="general">All Sections</option>
+              <option value="medical">🩺 Medical</option>
+              <option value="neet">🧬 NEET</option>
+              <option value="jee">⚙️ JEE</option>
+              <option value="boards">🏫 Boards (9–12)</option>
+              <option value="arts">🎨 Arts</option>
+              <option value="class1to8">🎒 Class 1–8</option>
+              <option value="ssc">🏛️ SSC</option>
+              <option value="uppp">👮 UP Police</option>
+              <option value="railway">🚆 Railway</option>
+            </select>
+            <button type="button" id="aiConfigKeyBtn" class="btn btn-ghost btn-sm admin-only hidden">🔑 Live Gemini Key</button>
+          </div>
+        </div>
+
+        <div class="chip-group" id="aiQuickChips">
+          <button type="button" class="chip" data-aiprompt="x^2 - 5x + 6 = 0">Solve x²-5x+6=0</button>
+          <button type="button" class="chip" data-aiprompt="25% of 480">25% of 480</button>
+          <button type="button" class="chip" data-aiprompt="Explain Ohm's Law and Kirchhoff's laws">Ohm's Law</button>
+          <button type="button" class="chip" data-aiprompt="Mitosis vs Meiosis and DNA">Mitosis vs Meiosis</button>
+          <button type="button" class="chip" data-aiprompt="समास और संधि के भेद बताओ">UP Police समास</button>
+          <button type="button" class="chip" data-aiprompt="Fundamental Rights Articles SSC Polity">SSC Polity Articles</button>
+          <button type="button" class="chip" data-aiprompt="Best free Indian teacher for SSC Maths">Best SSC Maths Teacher</button>
+        </div>
+
+        <div class="chat-box">
+          <div id="aiMessagesList" class="chat-messages"></div>
+          <form id="aiForm" class="chat-composer">
+            <input id="aiQuestionInput" type="text" maxlength="1500" required placeholder="Apna sawaal likhein (e.g., 2x^2+5x+2=0, Newton's law, SSC teacher)..." class="chat-msg-input">
+            <button type="submit" id="aiAskBtn" class="btn btn-primary">Ask AI Guru ✨</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Feedback Section -->
+      <section id="feedbackContainer" class="community-section hidden">
+        <div class="two-col-grid">
+          <form id="feedbackForm" class="panel-card form-body">
+            <h3 style="margin:0">⭐ Share Your Feedback</h3>
+            <p class="muted-text" style="margin:0">Tell us how StudyVault can help students even better.</p>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Your Name *</span>
+                <input id="fbName" type="text" maxlength="50" required placeholder="e.g., Aman Kumar">
+              </label>
+              <label class="field">
+                <span>Rating *</span>
+                <select id="fbRating">
+                  <option value="5">⭐⭐⭐⭐⭐ (5 - Excellent)</option>
+                  <option value="4">⭐⭐⭐⭐ (4 - Good)</option>
+                  <option value="3">⭐⭐⭐ (3 - Okay)</option>
+                  <option value="2">⭐⭐ (2 - Needs Work)</option>
+                  <option value="1">⭐ (1 - Poor)</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Section</span>
+                <select id="fbSection">
+                  <option value="general">All / General</option>
+                  <option value="medical">🩺 Medical</option>
+                  <option value="neet">🧬 NEET</option>
+                  <option value="jee">⚙️ JEE</option>
+                  <option value="boards">🏫 Boards</option>
+                  <option value="arts">🎨 Arts</option>
+                  <option value="class1to8">🎒 Class 1–8</option>
+                  <option value="ssc">🏛️ SSC</option>
+                  <option value="uppp">👮 UP Police</option>
+                  <option value="railway">🚆 Railway</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Category</span>
+                <select id="fbCategory">
+                  <option value="App & UI">App &amp; UI</option>
+                  <option value="Teachers & Videos">Teachers &amp; Videos</option>
+                  <option value="Notes & PDFs">Notes &amp; PDFs</option>
+                  <option value="Feature Request">Feature Request</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>Feedback Message *</span>
+              <textarea id="fbMessage" rows="3" maxlength="1000" required placeholder="Write your suggestion, review, or request..."></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Submit Feedback ⭐</button>
+          </form>
+
+          <div class="panel-card" style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <h3 style="margin:0">💬 Student Reviews</h3>
+              <span id="fbSummaryBadge" class="status-pill status-revised">⭐ 5.0 / 5 (0)</span>
+            </div>
+            <div id="feedbackList" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Student Support Section -->
+      <section id="supportContainer" class="community-section hidden">
+        <div class="two-col-grid">
+          <form id="supportForm" class="panel-card form-body">
+            <h3 style="margin:0">🆘 Raise a Support Request</h3>
+            <p class="muted-text" style="margin:0">Broken link, missing notes, APK issue, or study help? Submit a ticket and get a tracking code.</p>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Your Name *</span>
+                <input id="supName" type="text" maxlength="50" required placeholder="e.g., Priya Verma">
+              </label>
+              <label class="field">
+                <span>Contact (Email / Phone optional)</span>
+                <input id="supContact" type="text" maxlength="100" placeholder="Optional">
+              </label>
+            </div>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Issue Category</span>
+                <select id="supCategory">
+                  <option value="Study Doubt">Study Doubt</option>
+                  <option value="Upload Request">Request Notes / Teacher</option>
+                  <option value="Broken Link">Broken Video / Link</option>
+                  <option value="APK / Technical Issue">APK / Technical Issue</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Subject / Short Title *</span>
+                <input id="supSubject" type="text" maxlength="140" required placeholder="e.g., Need Class 12 Chemistry PDF">
+              </label>
+            </div>
+            <label class="field">
+              <span>Full Details *</span>
+              <textarea id="supMessage" rows="3" maxlength="1500" required placeholder="Describe your problem or request clearly..."></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Submit Support Ticket 🆘</button>
+          </form>
+
+          <div class="panel-card" style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <h3 style="margin:0">🎫 Track &amp; Support Tickets</h3>
+              <form id="supportTrackForm" style="display:flex;gap:6px">
+                <input id="supTrackInput" type="text" placeholder="Code e.g. SV-1234" class="select-compact" style="width:150px">
+                <button type="submit" class="btn btn-ghost btn-sm">Track</button>
+              </form>
+            </div>
+            <div id="supportTicketsList" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
 
       <!-- Empty State -->
       <section id="emptyState" class="empty-state hidden">

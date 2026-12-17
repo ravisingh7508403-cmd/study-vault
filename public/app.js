@@ -31,6 +31,10 @@
     videoTeacherFilter: 'all',
     teacherSectionFilter: 'all',
     teacherLangFilter: 'all',
+    chatRoom: 'general',
+    chatPollTimer: null,
+    aiHistory: [],
+    myTicketCodes: JSON.parse(localStorage.getItem('sv_my_tickets') || '[]'),
     typeFilter: 'all',
     statusFilter: 'all',
     searchQuery: '',
@@ -504,6 +508,10 @@
       videos: '🎬 All Videos & Marathons',
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Indian Teachers Directory',
+      chat: '💬 Student Chat Rooms',
+      'ai-teacher': '🤖 StudyVault AI Guru',
+      feedback: '⭐ Student Feedback & Reviews',
+      support: '🆘 Student Support & Helpdesk',
       pinned: 'Pinned for Revision',
       recent: 'Recently Read',
       to_read: 'To Read Queue'
@@ -517,7 +525,11 @@
     const isVideos = viewKey === 'videos' || viewKey.startsWith('videos:');
     const isTeachers = viewKey === 'teachers';
     const isLive = viewKey === 'live';
-    const isLibrary = !isTeachers && !isLive && !isVideos;
+    const isChat = viewKey === 'chat';
+    const isAi = viewKey === 'ai-teacher';
+    const isFeedback = viewKey === 'feedback';
+    const isSupport = viewKey === 'support';
+    const isLibrary = !isTeachers && !isLive && !isVideos && !isChat && !isAi && !isFeedback && !isSupport;
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
     $('videoFiltersBar').classList.toggle('hidden', !isVideos);
@@ -528,7 +540,16 @@
     $('videosContainer').classList.toggle('hidden', !isVideos);
     $('teachersContainer').classList.toggle('hidden', !isTeachers);
     $('liveContainer').classList.toggle('hidden', !isLive);
+    $('chatContainer').classList.toggle('hidden', !isChat);
+    $('aiContainer').classList.toggle('hidden', !isAi);
+    $('feedbackContainer').classList.toggle('hidden', !isFeedback);
+    $('supportContainer').classList.toggle('hidden', !isSupport);
     $('emptyState').classList.add('hidden');
+
+    if (state.chatPollTimer) {
+      clearInterval(state.chatPollTimer);
+      state.chatPollTimer = null;
+    }
 
     closeSidebarMobile();
 
@@ -552,6 +573,19 @@
     } else if (isLive) {
       loadLiveSessions();
       renderLiveView();
+    } else if (isChat) {
+      $('resultCount').textContent = `Room: ${state.chatRoom}`;
+      loadChatMessages();
+      state.chatPollTimer = setInterval(() => {
+        if (state.view === 'chat') loadChatMessages(true);
+      }, 4000);
+    } else if (isAi) {
+      $('resultCount').textContent = '24×7 AI Doubt Solver';
+      renderAiMessages();
+    } else if (isFeedback) {
+      loadFeedback();
+    } else if (isSupport) {
+      loadSupportTickets();
     } else {
       loadMaterials();
     }
@@ -1904,6 +1938,308 @@
     $('sidebarBackdrop').classList.add('hidden');
   }
 
+  // Student Chat, AI Teacher, Feedback & Support
+  async function loadChatMessages(silent = false) {
+    try {
+      const { messages } = await api(`/api/chat?room=${encodeURIComponent(state.chatRoom)}`);
+      const list = $('chatMessagesList');
+      const savedName = localStorage.getItem('sv_student_name') || '';
+      if (savedName && !$('chatSenderInput').value) $('chatSenderInput').value = savedName;
+
+      list.innerHTML = '';
+      if (messages.length === 0) {
+        list.innerHTML = '<div class="muted-text" style="margin:auto;text-align:center">No messages in this room yet. Say hello or ask a doubt!</div>';
+        return;
+      }
+      for (const m of messages) {
+        const bubble = document.createElement('div');
+        bubble.className = `chat-bubble ${m.role === 'admin' ? 'is-admin' : ''}`;
+        bubble.innerHTML = `
+          <div class="chat-meta">
+            <span class="chat-sender">${m.role === 'admin' ? '🛡️ ' : '🎓 '}${escapeHtml(m.sender_name)}</span>
+            ${m.role === 'admin' ? '<span class="type-badge">Admin</span>' : ''}
+            <span>${escapeHtml((m.created_at || '').slice(11, 16))}</span>
+            ${state.isAdmin ? `<button class="mini-btn" data-delchat style="margin-left:auto" title="Delete message">🗑</button>` : ''}
+          </div>
+          <div class="chat-text">${escapeHtml(m.message)}</div>
+        `;
+        if (state.isAdmin) {
+          bubble.querySelector('[data-delchat]').addEventListener('click', async () => {
+            await api(`/api/chat/${m.id}`, { method: 'DELETE' });
+            loadChatMessages();
+          });
+        }
+        list.appendChild(bubble);
+      }
+      if (!silent) list.scrollTop = list.scrollHeight;
+    } catch (err) {
+      if (!silent) showToast(err.message);
+    }
+  }
+
+  async function handleChatSubmit(e) {
+    e.preventDefault();
+    const sender = $('chatSenderInput').value.trim();
+    const message = $('chatMessageInput').value.trim();
+    if (!sender || !message) return;
+    localStorage.setItem('sv_student_name', sender);
+    try {
+      await api('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: state.chatRoom, sender_name: sender, message })
+      });
+      $('chatMessageInput').value = '';
+      await loadChatMessages();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderAiMessages() {
+    const list = $('aiMessagesList');
+    if (state.aiHistory.length === 0) {
+      state.aiHistory.push({
+        role: 'ai',
+        text: `### 👋 Namaste! Main hoon **StudyVault AI Guru**
+Aap mujhse kisi bhi subject (Maths, Physics, Chemistry, Biology, Medical, Arts, UP Police Hindi, SSC/Railway GK) ka sawaal pooch sakte hain!
+
+Upar diye quick buttons click karein ya neeche apna question type karein.`
+      });
+    }
+    list.innerHTML = '';
+    for (const msg of state.aiHistory) {
+      const bubble = document.createElement('div');
+      bubble.className = `chat-bubble ${msg.role === 'ai' ? 'is-ai' : 'is-user'}`;
+      bubble.innerHTML = `
+        <div class="chat-meta">
+          <span class="chat-sender">${msg.role === 'ai' ? '🤖 StudyVault AI Guru' : '🎓 You'}</span>
+        </div>
+        <div class="chat-text ${msg.role === 'ai' ? 'markdown-body' : ''}">${msg.role === 'ai' ? renderMarkdown(msg.text) : escapeHtml(msg.text)}</div>
+      `;
+      list.appendChild(bubble);
+    }
+    list.scrollTop = list.scrollHeight;
+  }
+
+  async function askAiQuestion(questionText) {
+    const q = String(questionText || '').trim();
+    if (!q) return;
+    state.aiHistory.push({ role: 'user', text: q });
+    renderAiMessages();
+    const btn = $('aiAskBtn');
+    btn.disabled = true;
+    btn.textContent = 'Solving...';
+    try {
+      const res = await api('/api/ai/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: q,
+          section: $('aiSectionSelect').value,
+          history: state.aiHistory.slice(-8)
+        })
+      });
+      state.aiHistory.push({ role: 'ai', text: res.answer || 'Unable to generate answer.' });
+      renderAiMessages();
+    } catch (err) {
+      state.aiHistory.push({ role: 'ai', text: `Error: ${err.message}` });
+      renderAiMessages();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Ask AI Guru ✨';
+    }
+  }
+
+  async function loadFeedback() {
+    try {
+      const { items, summary } = await api('/api/feedback');
+      const avg = summary && summary.count ? Number(summary.avg_rating).toFixed(1) : '5.0';
+      $('fbSummaryBadge').textContent = `⭐ ${avg} / 5 (${summary ? summary.count : 0})`;
+      $('resultCount').textContent = `${items.length} review${items.length === 1 ? '' : 's'}`;
+      const list = $('feedbackList');
+      list.innerHTML = '';
+      if (items.length === 0) {
+        list.innerHTML = '<div class="muted-text">No feedback yet. Be the first student to leave a review!</div>';
+        return;
+      }
+      for (const f of items) {
+        const card = document.createElement('div');
+        card.className = 'review-card';
+        const stars = '⭐'.repeat(Math.min(5, Math.max(1, f.rating || 5)));
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>🎓 ${escapeHtml(f.student_name)}</strong>
+            <span class="type-badge">${stars} • ${escapeHtml(f.category || 'General')}</span>
+          </div>
+          <div style="font-size:0.9rem">${escapeHtml(f.message)}</div>
+          ${f.admin_reply ? `<div class="admin-reply-box"><strong>Admin Reply:</strong> ${escapeHtml(f.admin_reply)}</div>` : ''}
+          ${state.isAdmin ? `
+            <div style="display:flex;gap:6px;margin-top:4px">
+              <button class="btn btn-ghost btn-sm" data-fbreply>💬 Reply</button>
+              <button class="btn btn-ghost btn-sm" data-fbdel>🗑 Delete</button>
+            </div>
+          ` : ''}
+        `;
+        if (state.isAdmin) {
+          card.querySelector('[data-fbreply]').addEventListener('click', async () => {
+            const reply = prompt('Enter Admin Reply:', f.admin_reply || '');
+            if (reply === null) return;
+            await api(`/api/feedback/${f.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ admin_reply: reply })
+            });
+            showToast('Reply saved');
+            loadFeedback();
+          });
+          card.querySelector('[data-fbdel]').addEventListener('click', async () => {
+            if (!confirm('Delete this feedback?')) return;
+            await api(`/api/feedback/${f.id}`, { method: 'DELETE' });
+            loadFeedback();
+          });
+        }
+        list.appendChild(card);
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleFeedbackSubmit(e) {
+    e.preventDefault();
+    const student_name = $('fbName').value.trim();
+    const message = $('fbMessage').value.trim();
+    if (!student_name || !message) return;
+    localStorage.setItem('sv_student_name', student_name);
+    try {
+      await api('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_name,
+          rating: Number($('fbRating').value),
+          section: $('fbSection').value,
+          category: $('fbCategory').value,
+          message
+        })
+      });
+      $('fbMessage').value = '';
+      showToast('Thank you for your feedback! ⭐');
+      await loadFeedback();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadSupportTickets(searchCode = '') {
+    try {
+      let tickets = [];
+      if (state.isAdmin || searchCode) {
+        const res = await api(`/api/support${searchCode ? `?code=${encodeURIComponent(searchCode)}` : ''}`);
+        tickets = res.tickets || [];
+      } else if (state.myTicketCodes.length > 0) {
+        const all = await Promise.all(
+          state.myTicketCodes.slice(-5).map((c) => api(`/api/support?code=${encodeURIComponent(c)}`).then((r) => r.tickets || []).catch(() => []))
+        );
+        tickets = all.flat();
+      }
+      $('resultCount').textContent = `${tickets.length} ticket${tickets.length === 1 ? '' : 's'}`;
+      const list = $('supportTicketsList');
+      list.innerHTML = '';
+      if (tickets.length === 0) {
+        list.innerHTML = '<div class="muted-text">Submit a ticket on the left or enter your Ticket Code (e.g. SV-1234) above to check status.</div>';
+        return;
+      }
+      const badgeMap = {
+        open: ['🟢 Open', 'status-to_read'],
+        in_progress: ['🟡 In Progress', 'status-reading'],
+        resolved: ['✅ Resolved', 'status-revised']
+      };
+      for (const t of tickets) {
+        const card = document.createElement('div');
+        card.className = 'review-card';
+        const [stLabel, stClass] = badgeMap[t.status] || badgeMap.open;
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>🎫 ${escapeHtml(t.ticket_code)} — ${escapeHtml(t.subject)}</strong>
+            <span class="status-pill ${stClass}">${stLabel}</span>
+          </div>
+          <div class="muted-text">${escapeHtml(t.student_name)} • ${escapeHtml(t.category)}${t.contact ? ` • ${escapeHtml(t.contact)}` : ''}</div>
+          <div style="font-size:0.9rem">${escapeHtml(t.message)}</div>
+          ${t.admin_reply ? `<div class="admin-reply-box"><strong>Support Reply:</strong> ${escapeHtml(t.admin_reply)}</div>` : ''}
+          ${state.isAdmin ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+              <button class="btn btn-ghost btn-sm" data-supreply>💬 Reply / Update</button>
+              <button class="btn btn-ghost btn-sm" data-supresolve>✅ Mark Resolved</button>
+              <button class="btn btn-ghost btn-sm" data-supdel>🗑</button>
+            </div>
+          ` : ''}
+        `;
+        if (state.isAdmin) {
+          card.querySelector('[data-supreply]').addEventListener('click', async () => {
+            const reply = prompt('Support Reply to student:', t.admin_reply || '');
+            if (reply === null) return;
+            await api(`/api/support/${t.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'in_progress', admin_reply: reply })
+            });
+            showToast('Ticket updated');
+            loadSupportTickets(searchCode);
+          });
+          card.querySelector('[data-supresolve]').addEventListener('click', async () => {
+            await api(`/api/support/${t.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'resolved' })
+            });
+            showToast('Ticket marked resolved');
+            loadSupportTickets(searchCode);
+          });
+          card.querySelector('[data-supdel]').addEventListener('click', async () => {
+            if (!confirm('Delete this ticket?')) return;
+            await api(`/api/support/${t.id}`, { method: 'DELETE' });
+            loadSupportTickets(searchCode);
+          });
+        }
+        list.appendChild(card);
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleSupportSubmit(e) {
+    e.preventDefault();
+    const student_name = $('supName').value.trim();
+    const subject = $('supSubject').value.trim();
+    const message = $('supMessage').value.trim();
+    if (!student_name || !subject || !message) return;
+    localStorage.setItem('sv_student_name', student_name);
+    try {
+      const { ticket } = await api('/api/support', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_name,
+          contact: $('supContact').value.trim(),
+          category: $('supCategory').value,
+          subject,
+          message
+        })
+      });
+      state.myTicketCodes.push(ticket.ticket_code);
+      localStorage.setItem('sv_my_tickets', JSON.stringify(state.myTicketCodes.slice(-20)));
+      $('supSubject').value = '';
+      $('supMessage').value = '';
+      showToast(`Ticket created! Code: ${ticket.ticket_code}`);
+      await loadSupportTickets();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   function bindEvents() {
     if (state.darkMode) document.body.classList.add('dark');
     $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
@@ -2135,6 +2471,45 @@
     $('deleteLiveBtn').addEventListener('click', handleDeleteLive);
     $('videoForm').addEventListener('submit', handleVideoSubmit);
     $('deleteVideoBtn').addEventListener('click', handleDeleteVideo);
+
+    // Chat, AI Teacher, Feedback & Support events
+    document.querySelectorAll('#chatRoomChips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.chatRoom = chip.dataset.room;
+        document.querySelectorAll('#chatRoomChips .chip').forEach((c) => c.classList.toggle('active', c === chip));
+        $('resultCount').textContent = `Room: ${state.chatRoom}`;
+        loadChatMessages();
+      });
+    });
+    $('chatForm').addEventListener('submit', handleChatSubmit);
+
+    $('aiForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = $('aiQuestionInput').value.trim();
+      if (!q) return;
+      $('aiQuestionInput').value = '';
+      askAiQuestion(q);
+    });
+    document.querySelectorAll('#aiQuickChips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => askAiQuestion(chip.dataset.aiprompt));
+    });
+    $('aiConfigKeyBtn').addEventListener('click', async () => {
+      const key = prompt('Optional: Paste a free Google Gemini API Key (leave empty to use built-in AI Guru solver):', '');
+      if (key === null) return;
+      await api('/api/admin/ai-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gemini_api_key: key.trim() })
+      });
+      showToast(key.trim() ? 'Live Gemini AI key saved!' : 'Switched to built-in AI Guru solver');
+    });
+
+    $('feedbackForm').addEventListener('submit', handleFeedbackSubmit);
+    $('supportForm').addEventListener('submit', handleSupportSubmit);
+    $('supportTrackForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      loadSupportTickets($('supTrackInput').value.trim());
+    });
 
     document.querySelectorAll('.close-modal').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));

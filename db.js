@@ -115,12 +115,48 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room TEXT NOT NULL DEFAULT 'general',
+    sender_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student', 'admin')),
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_name TEXT NOT NULL,
+    section TEXT NOT NULL DEFAULT 'general',
+    rating INTEGER NOT NULL DEFAULT 5 CHECK(rating BETWEEN 1 AND 5),
+    category TEXT NOT NULL DEFAULT 'General',
+    message TEXT NOT NULL,
+    admin_reply TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS support_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_code TEXT NOT NULL UNIQUE,
+    student_name TEXT NOT NULL,
+    contact TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Study Doubt',
+    subject TEXT NOT NULL,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'in_progress', 'resolved')),
+    admin_reply TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_materials_subject ON materials(subject_id);
   CREATE INDEX IF NOT EXISTS idx_materials_type ON materials(type);
   CREATE INDEX IF NOT EXISTS idx_materials_status ON materials(status);
   CREATE INDEX IF NOT EXISTS idx_materials_pinned ON materials(pinned);
   CREATE INDEX IF NOT EXISTS idx_videos_category ON video_courses(category);
   CREATE INDEX IF NOT EXISTS idx_videos_language ON video_courses(language);
+  CREATE INDEX IF NOT EXISTS idx_chat_room ON chat_messages(room, id);
+  CREATE INDEX IF NOT EXISTS idx_support_code ON support_tickets(ticket_code);
 `);
 
 // Safe migrations for existing databases
@@ -1356,8 +1392,151 @@ function listPublicForSitemap() {
   ).all();
 }
 
+// Student Chat
+function listChatMessages(room = 'general', limit = 80) {
+  const safeRoom = String(room || 'general').toLowerCase();
+  const rows = db.prepare(`
+    SELECT id, room, sender_name, role, message, created_at
+    FROM chat_messages
+    WHERE LOWER(room) = ?
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(safeRoom, Math.min(Math.max(Number(limit) || 80, 1), 200));
+  return rows.reverse();
+}
+
+function createChatMessage({ room = 'general', sender_name, role = 'student', message }) {
+  const safeRole = role === 'admin' ? 'admin' : 'student';
+  const safeRoom = String(room || 'general').toLowerCase().slice(0, 32) || 'general';
+  const res = db.prepare(`
+    INSERT INTO chat_messages (room, sender_name, role, message)
+    VALUES (?, ?, ?, ?)
+  `).run(safeRoom, sender_name, safeRole, message);
+  return db.prepare('SELECT id, room, sender_name, role, message, created_at FROM chat_messages WHERE id = ?').get(res.lastInsertRowid);
+}
+
+function deleteChatMessage(id) {
+  return db.prepare('DELETE FROM chat_messages WHERE id = ?').run(id).changes > 0;
+}
+
+// Feedback
+function listFeedback() {
+  const items = db.prepare('SELECT * FROM feedback ORDER BY id DESC LIMIT 100').all();
+  const summary = db.prepare('SELECT COUNT(*) AS count, COALESCE(AVG(rating), 0) AS avg_rating FROM feedback').get();
+  return { items, summary };
+}
+
+function createFeedback({ student_name, section = 'general', rating = 5, category = 'General', message }) {
+  const safeRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
+  const res = db.prepare(`
+    INSERT INTO feedback (student_name, section, rating, category, message)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(student_name, section || 'general', safeRating, category || 'General', message);
+  return db.prepare('SELECT * FROM feedback WHERE id = ?').get(res.lastInsertRowid);
+}
+
+function replyFeedback(id, admin_reply) {
+  const res = db.prepare('UPDATE feedback SET admin_reply = ? WHERE id = ?').run(admin_reply || '', id);
+  if (res.changes === 0) return null;
+  return db.prepare('SELECT * FROM feedback WHERE id = ?').get(id);
+}
+
+function deleteFeedback(id) {
+  return db.prepare('DELETE FROM feedback WHERE id = ?').run(id).changes > 0;
+}
+
+// Student Support Tickets
+function generateTicketCode() {
+  const rand = crypto.randomInt(1000, 9999);
+  return `SV-${rand}`;
+}
+
+function listSupportTickets({ code } = {}) {
+  if (code) {
+    return db.prepare('SELECT * FROM support_tickets WHERE UPPER(ticket_code) = UPPER(?) ORDER BY id DESC').all(String(code).trim());
+  }
+  return db.prepare('SELECT * FROM support_tickets ORDER BY CASE status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END, id DESC LIMIT 100').all();
+}
+
+function createSupportTicket({ student_name, contact = '', category = 'Study Doubt', subject, message }) {
+  let code = generateTicketCode();
+  for (let i = 0; i < 5; i++) {
+    const exists = db.prepare('SELECT id FROM support_tickets WHERE ticket_code = ?').get(code);
+    if (!exists) break;
+    code = generateTicketCode();
+  }
+  const res = db.prepare(`
+    INSERT INTO support_tickets (ticket_code, student_name, contact, category, subject, message)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(code, student_name, contact, category, subject, message);
+  return db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(res.lastInsertRowid);
+}
+
+function updateSupportTicket(id, { status, admin_reply }) {
+  const existing = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id);
+  if (!existing) return null;
+  const nextStatus = ['open', 'in_progress', 'resolved'].includes(status) ? status : existing.status;
+  const nextReply = admin_reply !== undefined ? admin_reply : existing.admin_reply;
+  db.prepare(`
+    UPDATE support_tickets
+    SET status = ?, admin_reply = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(nextStatus, nextReply, id);
+  return db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id);
+}
+
+function deleteSupportTicket(id) {
+  return db.prepare('DELETE FROM support_tickets WHERE id = ?').run(id).changes > 0;
+}
+
+function searchCatalogForAi(query) {
+  const tokens = String(query || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s]/gi, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !['what', 'how', 'why', 'when', 'who', 'the', 'and', 'for', 'with', 'hai', 'kya', 'kaise', 'kaun', 'mein', 'please', 'solve', 'explain', 'give', 'tell'].includes(w))
+    .slice(0, 6);
+
+  if (tokens.length === 0) return { teachers: [], videos: [], materials: [] };
+
+  const allTeachers = db.prepare('SELECT id, name, subject, section, language, contact_url FROM teachers').all();
+  const allVideos = db.prepare('SELECT id, title, category, branch, language, video_url, tags FROM video_courses').all();
+  const allMats = db.prepare('SELECT id, title, type, url, tags FROM materials WHERE is_public = 1').all();
+
+  const scoreItem = (text) => {
+    const lower = String(text || '').toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (lower.includes(tok)) score++;
+    }
+    return score;
+  };
+
+  const teachers = allTeachers
+    .map((t) => ({ ...t, _s: scoreItem(`${t.name} ${t.subject} ${t.section} ${t.language}`) }))
+    .filter((t) => t._s > 0)
+    .sort((a, b) => b._s - a._s)
+    .slice(0, 4);
+
+  const videos = allVideos
+    .map((v) => ({ ...v, _s: scoreItem(`${v.title} ${v.category} ${v.branch} ${v.tags}`) }))
+    .filter((v) => v._s > 0)
+    .sort((a, b) => b._s - a._s)
+    .slice(0, 3);
+
+  const materials = allMats
+    .map((m) => ({ ...m, _s: scoreItem(`${m.title} ${m.tags}`) }))
+    .filter((m) => m._s > 0)
+    .sort((a, b) => b._s - a._s)
+    .slice(0, 3);
+
+  return { teachers, videos, materials };
+}
+
 module.exports = {
   DATA_DIR,
+  getSetting,
+  setSetting,
   verifyAdminPassword,
   updateAdminPassword,
   getRecoveryKey,
@@ -1396,5 +1575,17 @@ module.exports = {
   bulkActionMaterials,
   importBackup,
   getStats,
-  listPublicForSitemap
+  listPublicForSitemap,
+  listChatMessages,
+  createChatMessage,
+  deleteChatMessage,
+  listFeedback,
+  createFeedback,
+  replyFeedback,
+  deleteFeedback,
+  listSupportTickets,
+  createSupportTicket,
+  updateSupportTicket,
+  deleteSupportTicket,
+  searchCatalogForAi
 };
