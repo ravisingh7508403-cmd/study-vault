@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>StudyVault — Free Study Notes, PDFs &amp; Learning Hub</title>
-  <meta name="description" content="StudyVault (study-vault): Free, organized student study hub with lecture notes, PDFs, revision sheets, and curated learning links in a distraction-free reader.">
-  <meta name="keywords" content="study-vault, StudyVault, free study notes, student study material, PDF notes, revision hub">
+  <title>StudyVault — Free Study Notes, PDFs, Teachers &amp; Live Classes</title>
+  <meta name="description" content="StudyVault (study-vault): Free, organized student study hub with lecture notes, PDFs, teachers directory, live classes, and distraction-free reader.">
+  <meta name="keywords" content="study-vault, StudyVault, free study notes, student study material, teachers, live classes, PDF notes">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="StudyVault">
-  <meta property="og:title" content="StudyVault — Free Study Notes, PDFs &amp; Learning Hub">
-  <meta property="og:description" content="Read free study notes, PDFs, and curated links organized by subject in a clean, distraction-free reader.">
+  <meta property="og:title" content="StudyVault — Free Study Notes, PDFs, Teachers &amp; Live Classes">
+  <meta property="og:description" content="Read free study notes, PDFs, browse teachers, and join live classes in a clean, distraction-free student hub.">
   <meta name="theme-color" content="#4f46e5">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -17,7 +17,6 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Mobile Sidebar Backdrop -->
     <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
 
     <!-- Sidebar -->
@@ -26,22 +25,34 @@
         <div class="brand">
           <span class="brand-logo">🎓</span>
           <div>
-            <h1>StudyVault</h1>
-            <p class="brand-sub">Open Study Hub</p>
+            <h1 id="brandTitle">StudyVault</h1>
+            <p class="brand-sub" id="modeBadge">Free Student Library</p>
           </div>
         </div>
         <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close menu">✕</button>
       </div>
 
-      <button id="openAddModalBtn" class="btn btn-primary btn-block">
+      <button id="openAddModalBtn" class="btn btn-primary btn-block admin-only hidden">
         <span>＋</span> Add Study Material
       </button>
 
+      <button id="openAdminPanelBtn" class="btn btn-ghost btn-block admin-only hidden">
+        <span>⚙️</span> Admin Panel
+      </button>
+
       <nav class="nav-section">
-        <div class="nav-label">Library</div>
+        <div class="nav-label">Explore</div>
         <button class="nav-item active" data-view="all">
           <span>📚</span><span>All Materials</span>
           <span class="badge" id="statTotal">0</span>
+        </button>
+        <button class="nav-item" data-view="live">
+          <span>🔴</span><span>Live Classes</span>
+          <span class="badge" id="statLive">0</span>
+        </button>
+        <button class="nav-item" data-view="teachers">
+          <span>👩‍🏫</span><span>Teachers</span>
+          <span class="badge" id="statTeachers">0</span>
         </button>
         <button class="nav-item" data-view="pinned">
           <span>📌</span><span>Pinned</span>
@@ -59,7 +70,7 @@
       <div class="nav-section subjects-section">
         <div class="nav-header-row">
           <span class="nav-label">Subjects</span>
-          <button id="openSubjectModalBtn" class="text-btn" title="Add Subject">＋ New</button>
+          <button id="openSubjectModalBtn" class="text-btn admin-only hidden" title="Add Subject">＋ New</button>
         </div>
         <div id="subjectsList" class="subjects-list"></div>
       </div>
@@ -75,9 +86,19 @@
           </div>
         </div>
 
-        <a href="/api/export" class="btn btn-ghost btn-block btn-sm" download>
+        <a id="exportBackupBtn" href="/api/export" class="btn btn-ghost btn-block btn-sm admin-only hidden" download>
           ⬇ Export Backup (JSON)
         </a>
+
+        <div id="adminControls" class="admin-panel">
+          <button id="openLoginModalBtn" class="btn btn-ghost btn-block btn-sm">
+            🔐 Admin Login
+          </button>
+          <div id="loggedInActions" class="hidden" style="display:flex;gap:6px">
+            <button id="openQuickAdminBtn" class="btn btn-ghost btn-sm" style="flex:1">⚙️ Manage</button>
+            <button id="logoutBtn" class="btn btn-ghost btn-sm" style="flex:1">🚪 Logout</button>
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -91,7 +112,7 @@
             <input
               id="searchInput"
               type="search"
-              placeholder="Search notes, PDFs, links, tags... (press /)"
+              placeholder="Search notes, PDFs, links, teachers... (press /)"
               autocomplete="off"
             >
             <button id="clearSearchBtn" class="clear-search hidden" aria-label="Clear search">✕</button>
@@ -104,13 +125,27 @@
         </div>
       </header>
 
+      <!-- Live Now Alert Banner -->
+      <div id="liveNowBanner" class="live-now-banner hidden">
+        <span class="live-dot"></span>
+        <span id="liveNowText">A live class is active right now!</span>
+        <button id="jumpToLiveBtn" class="btn btn-primary btn-sm" style="margin-left:auto">Join Live →</button>
+      </div>
+
+      <!-- Announcement Banner -->
+      <div id="announcementBanner" class="announcement-banner hidden">
+        <span class="ann-icon">📢</span>
+        <span id="announcementText"></span>
+      </div>
+
+      <!-- Toolbar -->
       <section class="toolbar">
         <div class="view-heading">
           <h2 id="currentViewTitle">All Materials</h2>
           <span id="resultCount" class="muted-text">0 items</span>
         </div>
 
-        <div class="filter-groups">
+        <div id="libraryFilters" class="filter-groups">
           <div class="chip-group" id="typeFilters">
             <button class="chip active" data-type="all">All</button>
             <button class="chip" data-type="note">📝 Notes</button>
@@ -125,17 +160,220 @@
             <option value="revised">Revised</option>
           </select>
         </div>
+
+        <div id="teacherActionsBar" class="hidden">
+          <button id="addTeacherBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Teacher</button>
+        </div>
+
+        <div id="liveActionsBar" class="hidden">
+          <button id="addLiveBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Live Session</button>
+        </div>
       </section>
 
+      <!-- Materials View -->
       <section id="materialsContainer" class="materials-grid"></section>
 
+      <!-- Teachers Section -->
+      <section id="teachersContainer" class="teachers-grid hidden"></section>
+
+      <!-- Live Classes Section -->
+      <section id="liveContainer" class="live-grid hidden"></section>
+
+      <!-- Empty State -->
       <section id="emptyState" class="empty-state hidden">
         <div class="empty-emoji">🗂️</div>
-        <h3>No study material found here yet</h3>
-        <p>Add lecture notes, upload PDFs/images, or save helpful links so everything stays in one place.</p>
-        <button id="emptyAddBtn" class="btn btn-primary">＋ Add Your First Material</button>
+        <h3 id="emptyStateTitle">No study material found here yet</h3>
+        <p id="emptyStateText">Try clearing your search or choosing another subject.</p>
+        <button id="emptyAddBtn" class="btn btn-primary admin-only hidden">＋ Add Study Material</button>
       </section>
     </main>
+  </div>
+
+  <!-- Admin Login + Forgot Password Modal -->
+  <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="loginModalTitle">🔐 Admin Login</h3>
+        <button class="icon-btn close-modal" data-close="loginModal">✕</button>
+      </div>
+
+      <form id="loginForm" class="form-body">
+        <p class="muted-text" style="margin:0">
+          Students can read, browse teachers, and join live classes freely. Sign in as Admin to manage everything.
+        </p>
+        <label class="field">
+          <span>Admin Password</span>
+          <input id="loginPassword" type="password" required placeholder="Enter admin password">
+        </label>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="button" id="showForgotBtn" class="text-btn">Forgot Password?</button>
+        </div>
+        <div id="loginError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="loginModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </div>
+      </form>
+
+      <form id="recoverForm" class="form-body hidden">
+        <p class="muted-text" style="margin:0">
+          Enter your <strong>Admin Key</strong> to reset the admin password and sign in immediately.
+        </p>
+        <label class="field">
+          <span>Admin Key *</span>
+          <input id="recoverKeyInput" type="password" required placeholder="Enter your Admin Key">
+        </label>
+        <label class="field">
+          <span>New Admin Password (min 6 chars) *</span>
+          <input id="recoverNewPassInput" type="password" minlength="6" required placeholder="Enter new password">
+        </label>
+        <div id="recoverError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="backToLoginBtn" class="btn btn-ghost">← Back to Login</button>
+          <button type="submit" class="btn btn-primary">Reset Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Full Admin Panel Modal -->
+  <div id="adminPanelModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <h3>⚙️ StudyVault Admin Panel</h3>
+        <button class="icon-btn close-modal" data-close="adminPanelModal">✕</button>
+      </div>
+
+      <div class="tabs admin-tabs" id="adminPanelTabs">
+        <button type="button" class="tab active" data-atab="overview">📊 Overview</button>
+        <button type="button" class="tab" data-atab="content">🗂️ Materials</button>
+        <button type="button" class="tab" data-atab="settings">🎨 Site &amp; Backup</button>
+        <button type="button" class="tab" data-atab="security">🔐 Security</button>
+      </div>
+
+      <div class="admin-tab-body">
+        <div id="atab-overview" class="atab-pane">
+          <div id="adminStatsGrid" class="stats-grid"></div>
+          <div class="admin-quick-actions">
+            <button type="button" id="apQuickAddMat" class="btn btn-primary">＋ Add Material</button>
+            <button type="button" id="apQuickAddSub" class="btn btn-ghost">📚 Add Subject</button>
+            <button type="button" id="apQuickAddTeacher" class="btn btn-ghost">👩‍🏫 Add Teacher</button>
+            <button type="button" id="apQuickAddLive" class="btn btn-ghost">🔴 Add Live Session</button>
+            <a href="/api/export" class="btn btn-ghost" download>⬇ Export Backup</a>
+          </div>
+        </div>
+
+        <div id="atab-content" class="atab-pane hidden">
+          <div class="admin-toolbar">
+            <input id="apSearchInput" type="search" class="ap-search" placeholder="Filter materials by title, subject, or teacher...">
+            <div class="bulk-controls">
+              <select id="apBulkAction" class="select-compact">
+                <option value="">Bulk Action...</option>
+                <option value="make_public">🌍 Make Public</option>
+                <option value="make_private">🔒 Make Private</option>
+                <option value="mark_revised">✅ Mark Revised</option>
+                <option value="pin">📌 Pin Selected</option>
+                <option value="unpin">Unpin Selected</option>
+                <option value="delete">🗑 Delete Selected</option>
+              </select>
+              <button type="button" id="apApplyBulkBtn" class="btn btn-primary btn-sm">Apply</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="apSelectAll" title="Select all"></th>
+                  <th>Title</th>
+                  <th>Subject / Teacher</th>
+                  <th>Visibility</th>
+                  <th>Views</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="apMaterialsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="atab-settings" class="atab-pane hidden">
+          <form id="siteSettingsForm" class="admin-section-card">
+            <h4>🎨 Website Branding &amp; Student Options</h4>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Website Name</span>
+                <input id="setSiteTitle" type="text" maxlength="60" required>
+              </label>
+              <label class="field">
+                <span>Subtitle / Tagline</span>
+                <input id="setSiteTagline" type="text" maxlength="90">
+              </label>
+            </div>
+            <label class="field">
+              <span>Announcement Banner (shown to all students; leave empty to hide)</span>
+              <input id="setAnnouncement" type="text" maxlength="300" placeholder="e.g., Unit 3 Physics & Calculus PDFs uploaded!">
+            </label>
+            <label class="checkbox-row">
+              <input id="setAllowDownloads" type="checkbox" checked>
+              <span>⬇ Allow public students to download uploaded files</span>
+            </label>
+            <div style="display:flex;justify-content:flex-end">
+              <button type="submit" class="btn btn-primary">Save Site Settings</button>
+            </div>
+          </form>
+
+          <div class="admin-section-card">
+            <h4>💾 Backup &amp; Restore</h4>
+            <p class="muted-text" style="margin:0">
+              Download a JSON backup of all subjects, teachers, live sessions, notes, links, and settings, or restore from a saved backup.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+              <a href="/api/export" class="btn btn-ghost" download>⬇ Export Backup (JSON)</a>
+              <label class="btn btn-primary" style="cursor:pointer">
+                ⬆ Import / Restore Backup
+                <input id="importBackupInput" type="file" accept=".json,application/json" hidden>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="atab-security" class="atab-pane hidden">
+          <div class="admin-section-card">
+            <h4>🛟 Admin Key (For Forgot Password)</h4>
+            <p class="muted-text" style="margin:0">
+              Keep this Admin Key safe. If you ever forget your Admin Password, click <strong>Forgot Password?</strong> on the login modal and enter this key.
+            </p>
+            <div class="recovery-box">
+              <code id="apRecoveryKey">...</code>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="copyRecoveryBtn" class="btn btn-ghost btn-sm">📋 Copy</button>
+                <button type="button" id="regenRecoveryBtn" class="btn btn-ghost btn-sm">↻ Regenerate</button>
+              </div>
+            </div>
+          </div>
+
+          <form id="passwordForm" class="admin-section-card">
+            <h4>🔑 Change Admin Password</h4>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Current Password</span>
+                <input id="currentPassInput" type="password" required>
+              </label>
+              <label class="field">
+                <span>New Password (min 6 chars)</span>
+                <input id="newPassInput" type="password" minlength="6" required>
+              </label>
+            </div>
+            <div id="passError" class="form-error hidden"></div>
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">
+              <button type="button" id="logoutAllBtn" class="btn btn-danger btn-sm">🚪 Log Out All Devices</button>
+              <button type="submit" class="btn btn-primary">Update Password</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Add / Edit Material Modal -->
@@ -156,14 +394,19 @@
         <input type="hidden" id="editMaterialId">
         <input type="hidden" id="materialType" value="note">
 
+        <label class="field">
+          <span>Title *</span>
+          <input id="matTitle" type="text" required placeholder="e.g., Chapter 4: Thermochemistry Notes">
+        </label>
+
         <div class="form-row two-col">
-          <label class="field">
-            <span>Title *</span>
-            <input id="matTitle" type="text" required placeholder="e.g., Chapter 4: Thermochemistry Notes">
-          </label>
           <label class="field">
             <span>Subject</span>
             <select id="matSubject"></select>
+          </label>
+          <label class="field">
+            <span>Teacher</span>
+            <select id="matTeacher"></select>
           </label>
         </div>
 
@@ -192,7 +435,7 @@
           </div>
           <textarea
             id="matContent"
-            rows="9"
+            rows="8"
             placeholder="Write your notes here...&#10;&#10;# Headings&#10;- Bullet points&#10;- [ ] Checklist items&#10;**Bold**, *Italic*, `code`"
           ></textarea>
           <div id="noteLivePreview" class="markdown-body preview-box hidden"></div>
@@ -204,7 +447,7 @@
             <input id="matTags" type="text" placeholder="e.g., exam, unit-2, formulas">
           </label>
           <label class="field">
-            <span>Study Status</span>
+            <span>Default Status</span>
             <select id="matStatus">
               <option value="to_read">📖 To Read</option>
               <option value="reading">✍️ Reading</option>
@@ -213,10 +456,16 @@
           </label>
         </div>
 
-        <label class="checkbox-row">
-          <input id="matPinned" type="checkbox">
-          <span>📌 Pin this material for quick exam revision</span>
-        </label>
+        <div class="form-row two-col">
+          <label class="checkbox-row">
+            <input id="matPinned" type="checkbox">
+            <span>📌 Pin at top for exam revision</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="matPublic" type="checkbox" checked>
+            <span>🌍 Public (visible to all students)</span>
+          </label>
+        </div>
 
         <div id="formError" class="form-error hidden"></div>
 
@@ -262,6 +511,110 @@
     </div>
   </div>
 
+  <!-- Add / Edit Teacher Modal -->
+  <div id="teacherModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="teacherModalTitle">Add Teacher</h3>
+        <button class="icon-btn close-modal" data-close="teacherModal">✕</button>
+      </div>
+      <form id="teacherForm" class="form-body">
+        <input type="hidden" id="editTeacherId">
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Teacher Name *</span>
+            <input id="teachName" type="text" required placeholder="e.g., Prof. Ajay Singh">
+          </label>
+          <label class="field">
+            <span>Avatar Emoji</span>
+            <input id="teachAvatar" type="text" value="👨‍🏫" maxlength="4">
+          </label>
+        </div>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Subject / Department</span>
+            <input id="teachSubject" type="text" placeholder="e.g., Physics & Math">
+          </label>
+          <label class="field">
+            <span>Qualification / Role</span>
+            <input id="teachQual" type="text" placeholder="e.g., M.Sc, 8 yrs exp">
+          </label>
+        </div>
+        <label class="field">
+          <span>Bio / About</span>
+          <textarea id="teachBio" rows="3" placeholder="Short intro, teaching focus, or office hours..."></textarea>
+        </label>
+        <label class="field">
+          <span>YouTube / Contact Link (optional)</span>
+          <input id="teachUrl" type="url" placeholder="https://youtube.com/@channel">
+        </label>
+        <div id="teacherError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="deleteTeacherBtn" class="btn btn-danger hidden">Delete</button>
+          <div style="flex:1"></div>
+          <button type="button" class="btn btn-ghost close-modal" data-close="teacherModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Teacher</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Live Session Modal -->
+  <div id="liveModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="liveModalTitle">Add Live Class / Session</h3>
+        <button class="icon-btn close-modal" data-close="liveModal">✕</button>
+      </div>
+      <form id="liveForm" class="form-body">
+        <input type="hidden" id="editLiveId">
+        <label class="field">
+          <span>Session Title *</span>
+          <input id="liveTitle" type="text" required placeholder="e.g., Live Doubt Session: Organic Chemistry">
+        </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Subject</span>
+            <select id="liveSubject"></select>
+          </label>
+          <label class="field">
+            <span>Teacher</span>
+            <select id="liveTeacher"></select>
+          </label>
+        </div>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Status</span>
+            <select id="liveStatus">
+              <option value="live">🔴 Live Now</option>
+              <option value="upcoming">🕒 Upcoming</option>
+              <option value="recorded">📼 Recorded</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Schedule / Time</span>
+            <input id="liveSchedule" type="text" placeholder="e.g., Today, 7:30 PM IST">
+          </label>
+        </div>
+        <label class="field">
+          <span>Live Stream / Meet / Zoom URL</span>
+          <input id="liveUrl" type="url" placeholder="https://www.youtube.com/watch?v=... or https://meet.google.com/...">
+        </label>
+        <label class="field">
+          <span>Description / Topics Covered</span>
+          <textarea id="liveDesc" rows="3" placeholder="What will be taught in this live class?"></textarea>
+        </label>
+        <div id="liveError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="deleteLiveBtn" class="btn btn-danger hidden">Delete</button>
+          <div style="flex:1"></div>
+          <button type="button" class="btn btn-ghost close-modal" data-close="liveModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Live Session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Distraction-Free Reader Overlay -->
   <div id="readerOverlay" class="reader-overlay hidden" data-reader-theme="light">
     <header class="reader-topbar">
@@ -289,9 +642,9 @@
         </div>
 
         <button id="readerShareBtn" class="icon-btn" title="Copy direct link">🔗</button>
-        <button id="readerPinBtn" class="icon-btn" title="Pin / Unpin">📌</button>
-        <button id="readerEditBtn" class="btn btn-ghost btn-sm">✎ Edit</button>
-        <button id="readerDeleteBtn" class="icon-btn danger-text" title="Delete material">🗑</button>
+        <button id="readerPinBtn" class="icon-btn admin-only hidden" title="Pin / Unpin">📌</button>
+        <button id="readerEditBtn" class="btn btn-ghost btn-sm admin-only hidden">✎ Edit</button>
+        <button id="readerDeleteBtn" class="icon-btn danger-text admin-only hidden" title="Delete material">🗑</button>
       </div>
     </header>
 
