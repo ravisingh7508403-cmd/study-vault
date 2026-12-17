@@ -589,35 +589,74 @@
     </main>
   </div>
 
-  <!-- Student Branch Mobile Login Modal -->
+  <!-- Student Branch Mobile Login Modal (OTP + Password) -->
   <div id="studentLoginModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-sm">
       <div class="modal-header">
         <h3 id="studentModalTitle">📱 Student Branch Login</h3>
         <button class="icon-btn close-modal" data-close="studentLoginModal">✕</button>
       </div>
-      <form id="studentLoginForm" class="form-body">
+
+      <div class="tabs" id="studentAuthTabs" style="margin:0 18px">
+        <button type="button" class="tab active" data-sauth="otp">📲 OTP Login</button>
+        <button type="button" class="tab" data-sauth="password">🔑 Password Login</button>
+      </div>
+
+      <!-- OTP Login Form -->
+      <form id="studentOtpForm" class="form-body">
         <input type="hidden" id="stuStreamInput">
         <div id="stuStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
+        <label class="field">
+          <span>Mobile Number (10 digits) *</span>
+          <div style="display:flex;gap:8px">
+            <input id="stuOtpMobileInput" type="tel" inputmode="numeric" maxlength="15" required placeholder="e.g., 9876543210" style="flex:1">
+            <button type="button" id="sendOtpBtn" class="btn btn-primary btn-sm">Send OTP</button>
+          </div>
+        </label>
+        <div id="otpStatusBox" class="admin-reply-box hidden" style="font-weight:700"></div>
+        <label class="field">
+          <span>Your Full Name *</span>
+          <input id="stuOtpNameInput" type="text" maxlength="50" required placeholder="e.g., Rahul Sharma">
+        </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Enter 6-Digit OTP *</span>
+            <input id="stuOtpCodeInput" type="text" inputmode="numeric" maxlength="6" required placeholder="6-digit OTP">
+          </label>
+          <label class="field">
+            <span>Set Password (optional)</span>
+            <input id="stuOtpSetPassInput" type="password" minlength="4" maxlength="32" placeholder="4+ chars">
+          </label>
+        </div>
+        <div id="studentOtpError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="studentLoginModal">Cancel</button>
+          <button type="submit" id="verifyOtpBtn" class="btn btn-primary">Verify OTP &amp; Login →</button>
+        </div>
+      </form>
+
+      <!-- Password Login Form -->
+      <form id="studentLoginForm" class="form-body hidden">
+        <div id="stuPassStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
         <label class="field">
           <span>Mobile Number (10 digits) *</span>
           <input id="stuMobileInput" type="tel" inputmode="numeric" maxlength="15" required placeholder="e.g., 9876543210">
         </label>
         <label class="field">
-          <span>Your Full Name *</span>
-          <input id="stuNameInput" type="text" maxlength="50" required placeholder="e.g., Rahul Sharma">
+          <span>Your Full Name (for new account)</span>
+          <input id="stuNameInput" type="text" maxlength="50" placeholder="e.g., Rahul Sharma">
         </label>
         <label class="field">
-          <span>4-Digit PIN / Password *</span>
-          <input id="stuPinInput" type="password" minlength="4" maxlength="32" required placeholder="Create or enter your 4+ digit PIN">
+          <span>Password / PIN *</span>
+          <input id="stuPinInput" type="password" minlength="4" maxlength="32" required placeholder="Enter 4+ char password">
         </label>
         <p class="muted-text" style="margin:0">
-          Naye student ke liye account automatic ban jayega; dubara login par wahi Mobile No + PIN dalna hoga.
+          Password bhool gaye ho toh upar <strong>📲 OTP Login</strong> tab se turant login &amp; password reset kar sakte hain.
         </p>
         <div id="studentLoginError" class="form-error hidden"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost close-modal" data-close="studentLoginModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Login to Branch →</button>
+          <button type="submit" class="btn btn-primary">Login with Password →</button>
         </div>
       </form>
     </div>

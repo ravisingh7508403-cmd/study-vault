@@ -342,6 +342,8 @@ async function handleApi(req, res, urlObj) {
   const pathname = urlObj.pathname;
   const method = req.method;
   const isAdmin = isAdminRequest(req);
+  const studentSession = !isAdmin ? getStudentRequest(req) : null;
+  const lockedStream = studentSession ? studentSession.stream : undefined;
 
   if (pathname === '/api/settings' && method === 'GET') {
     sendJson(res, 200, { settings: db.getSiteSettings() });
@@ -514,7 +516,7 @@ async function handleApi(req, res, urlObj) {
 
   // Subjects
   if (pathname === '/api/subjects' && method === 'GET') {
-    sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin }) });
+    sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin, stream: lockedStream }) });
     return true;
   }
 
@@ -579,7 +581,7 @@ async function handleApi(req, res, urlObj) {
   // Teachers
   if (pathname === '/api/teachers' && method === 'GET') {
     const language = urlObj.searchParams.get('language') || undefined;
-    const section = urlObj.searchParams.get('section') || undefined;
+    const section = lockedStream || urlObj.searchParams.get('section') || undefined;
     sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language, section }) });
     return true;
   }
@@ -672,7 +674,7 @@ async function handleApi(req, res, urlObj) {
 
   // Live Sessions
   if (pathname === '/api/live' && method === 'GET') {
-    sendJson(res, 200, { liveSessions: db.listLiveSessions() });
+    sendJson(res, 200, { liveSessions: db.listLiveSessions({ stream: lockedStream }) });
     return true;
   }
 
@@ -742,7 +744,7 @@ async function handleApi(req, res, urlObj) {
   // Video Courses & Marathons
   if (pathname === '/api/videos' && method === 'GET') {
     const filters = {
-      category: urlObj.searchParams.get('category') || undefined,
+      category: lockedStream || urlObj.searchParams.get('category') || undefined,
       language: urlObj.searchParams.get('language') || undefined,
       branch: urlObj.searchParams.get('branch') || undefined,
       teacher_id: urlObj.searchParams.get('teacher_id') || undefined,
@@ -819,9 +821,80 @@ async function handleApi(req, res, urlObj) {
     }
   }
 
-  // Student Stream Auth (Mobile Number + Branch)
+  // Student Stream Auth (Mobile Number + OTP + Password + Branch)
   if (pathname === '/api/student/me' && method === 'GET') {
     sendJson(res, 200, { student: getStudentRequest(req) });
+    return true;
+  }
+
+  if (pathname === '/api/student/send-otp' && method === 'POST') {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      sendError(res, 429, `Too many OTP requests. Try again in ${rate.retryAfterSec}s.`);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const { otp, mobile, stream, expiresInSec } = db.createStudentOtp({
+        mobile: body.mobile,
+        stream: body.stream
+      });
+      let smsSent = false;
+      const smsKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key');
+      if (smsKey) {
+        try {
+          const smsRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+            method: 'POST',
+            headers: { authorization: smsKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ route: 'otp', variables_values: otp, numbers: mobile })
+          });
+          if (smsRes.ok) smsSent = true;
+        } catch {
+          smsSent = false;
+        }
+      }
+      sendJson(res, 200, {
+        sent: true,
+        smsSent,
+        expiresInSec,
+        demoOtp: smsSent ? undefined : otp
+      });
+    } catch (err) {
+      recordFailedAuth(ip);
+      sendError(res, err.status || 400, err.message);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/student/verify-otp' && method === 'POST') {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      sendError(res, 429, `Too many attempts. Try again in ${rate.retryAfterSec}s.`);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const { student, isNew } = db.verifyStudentOtpAndLogin({
+        mobile: body.mobile,
+        stream: body.stream,
+        otp: body.otp,
+        name: body.name,
+        password: body.password
+      });
+      authAttempts.delete(ip);
+      const token = createStudentToken(student);
+      sendJson(
+        res,
+        200,
+        { student, isNew },
+        { 'Set-Cookie': cookieHeader(req, token, Math.floor(STUDENT_SESSION_TTL_MS / 1000), STUDENT_COOKIE_NAME) }
+      );
+    } catch (err) {
+      recordFailedAuth(ip);
+      sendError(res, err.status || 400, err.message);
+    }
     return true;
   }
 
@@ -1099,6 +1172,7 @@ async function handleApi(req, res, urlObj) {
   if (pathname === '/api/materials' && method === 'GET') {
     const filters = {
       publicOnly: !isAdmin,
+      stream: lockedStream,
       subject_id: urlObj.searchParams.get('subject_id') || undefined,
       teacher_id: urlObj.searchParams.get('teacher_id') || undefined,
       type: urlObj.searchParams.get('type') || undefined,
@@ -1109,7 +1183,7 @@ async function handleApi(req, res, urlObj) {
     };
     sendJson(res, 200, {
       materials: db.listMaterials(filters),
-      stats: db.getStats({ publicOnly: !isAdmin })
+      stats: db.getStats({ publicOnly: !isAdmin, stream: lockedStream })
     });
     return true;
   }

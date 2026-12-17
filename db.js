@@ -44,6 +44,20 @@ const VALID_VIDEO_CATEGORIES = [
 
 const VALID_STREAMS = VALID_VIDEO_CATEGORIES.filter((c) => c !== 'general');
 
+const STREAM_SUBJECT_NAME = {
+  medical: 'Medical Science',
+  bpharm: 'B.Pharm (All 4 Years)',
+  'merchant-navy': 'Merchant Navy (IMU CET)',
+  neet: 'NEET UG',
+  jee: 'JEE (Mains & Adv)',
+  boards: 'Board Classes (9–12)',
+  arts: 'Arts & Humanities',
+  class1to8: 'Class 1 to 8',
+  ssc: 'SSC Exams',
+  uppp: 'UP Police (UPPP)',
+  railway: 'Railway NTPC'
+};
+
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, 'data');
@@ -145,6 +159,16 @@ db.exec(`
     last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(mobile, stream)
+  );
+
+  CREATE TABLE IF NOT EXISTS student_otps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mobile TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
   CREATE TABLE IF NOT EXISTS chat_messages (
@@ -691,19 +715,23 @@ ensureAuthSettings();
 seedInitialData();
 
 // Subjects
-function listSubjects({ publicOnly = false } = {}) {
+function listSubjects({ publicOnly = false, stream } = {}) {
   const joinCond = publicOnly
     ? 'm.subject_id = s.id AND m.is_public = 1'
     : 'm.subject_id = s.id';
+  const subName = stream && STREAM_SUBJECT_NAME[stream] ? STREAM_SUBJECT_NAME[stream] : null;
+  const where = subName ? 'WHERE s.name = ?' : '';
+  const params = subName ? [subName] : [];
   return db.prepare(`
     SELECT
       s.*,
       COUNT(m.id) AS material_count
     FROM subjects s
     LEFT JOIN materials m ON ${joinCond}
+    ${where}
     GROUP BY s.id
     ORDER BY s.name COLLATE NOCASE ASC
-  `).all();
+  `).all(...params);
 }
 
 function getSubjectById(id) {
@@ -820,7 +848,14 @@ function deleteTeacher(id) {
 }
 
 // Live Sessions
-function listLiveSessions() {
+function listLiveSessions({ stream } = {}) {
+  const clauses = [];
+  const params = [];
+  if (stream && STREAM_SUBJECT_NAME[stream]) {
+    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
+    params.push(STREAM_SUBJECT_NAME[stream], stream);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   return db.prepare(`
     SELECT
       l.*,
@@ -832,10 +867,11 @@ function listLiveSessions() {
     FROM live_sessions l
     LEFT JOIN subjects s ON s.id = l.subject_id
     LEFT JOIN teachers t ON t.id = l.teacher_id
+    ${where}
     ORDER BY
       CASE l.status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END,
       l.id DESC
-  `).all();
+  `).all(...params);
 }
 
 function getLiveSessionById(id) {
@@ -1065,6 +1101,10 @@ function listMaterials(filters = {}) {
 
   if (filters.publicOnly) {
     clauses.push('m.is_public = 1');
+  }
+  if (filters.stream && STREAM_SUBJECT_NAME[filters.stream]) {
+    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
+    params.push(STREAM_SUBJECT_NAME[filters.stream], filters.stream);
   }
 
   if (filters.subject_id !== undefined && filters.subject_id !== '' && filters.subject_id !== 'all') {
@@ -1412,31 +1452,55 @@ function importBackup(backup) {
   return { addedSubjects, addedTeachers, addedMaterials, addedLive, addedVideos };
 }
 
-function getStats({ publicOnly = false } = {}) {
-  const where = publicOnly ? 'WHERE is_public = 1' : '';
+function getStats({ publicOnly = false, stream } = {}) {
+  const clauses = [];
+  const params = [];
+  if (publicOnly) clauses.push('m.is_public = 1');
+  if (stream && STREAM_SUBJECT_NAME[stream]) {
+    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
+    params.push(STREAM_SUBJECT_NAME[stream], stream);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const matStats = db.prepare(`
     SELECT
       COUNT(*) AS total,
-      SUM(CASE WHEN type = 'note' THEN 1 ELSE 0 END) AS notes,
-      SUM(CASE WHEN type = 'file' THEN 1 ELSE 0 END) AS files,
-      SUM(CASE WHEN type = 'link' THEN 1 ELSE 0 END) AS links,
-      SUM(CASE WHEN status = 'to_read' THEN 1 ELSE 0 END) AS to_read,
-      SUM(CASE WHEN status = 'reading' THEN 1 ELSE 0 END) AS reading,
-      SUM(CASE WHEN status = 'revised' THEN 1 ELSE 0 END) AS revised,
-      SUM(CASE WHEN pinned = 1 THEN 1 ELSE 0 END) AS pinned,
-      SUM(CASE WHEN is_public = 1 THEN 1 ELSE 0 END) AS public_count,
-      SUM(CASE WHEN is_public = 0 THEN 1 ELSE 0 END) AS private_count,
-      COALESCE(SUM(read_count), 0) AS total_views,
-      COALESCE(SUM(file_size), 0) AS total_storage_bytes
-    FROM materials
+      SUM(CASE WHEN m.type = 'note' THEN 1 ELSE 0 END) AS notes,
+      SUM(CASE WHEN m.type = 'file' THEN 1 ELSE 0 END) AS files,
+      SUM(CASE WHEN m.type = 'link' THEN 1 ELSE 0 END) AS links,
+      SUM(CASE WHEN m.status = 'to_read' THEN 1 ELSE 0 END) AS to_read,
+      SUM(CASE WHEN m.status = 'reading' THEN 1 ELSE 0 END) AS reading,
+      SUM(CASE WHEN m.status = 'revised' THEN 1 ELSE 0 END) AS revised,
+      SUM(CASE WHEN m.pinned = 1 THEN 1 ELSE 0 END) AS pinned,
+      SUM(CASE WHEN m.is_public = 1 THEN 1 ELSE 0 END) AS public_count,
+      SUM(CASE WHEN m.is_public = 0 THEN 1 ELSE 0 END) AS private_count,
+      COALESCE(SUM(m.read_count), 0) AS total_views,
+      COALESCE(SUM(m.file_size), 0) AS total_storage_bytes
+    FROM materials m
+    LEFT JOIN subjects s ON s.id = m.subject_id
+    LEFT JOIN teachers t ON t.id = m.teacher_id
     ${where}
-  `).get();
+  `).get(...params);
 
-  const { subject_count } = db.prepare('SELECT COUNT(*) AS subject_count FROM subjects').get();
-  const { teacher_count } = db.prepare('SELECT COUNT(*) AS teacher_count FROM teachers').get();
-  const { live_now_count } = db.prepare("SELECT COUNT(*) AS live_now_count FROM live_sessions WHERE status = 'live'").get();
-  const { video_count } = db.prepare('SELECT COUNT(*) AS video_count FROM video_courses').get();
-  return { ...matStats, subject_count, teacher_count, live_now_count, video_count };
+  const subCount = stream && STREAM_SUBJECT_NAME[stream]
+    ? db.prepare('SELECT COUNT(*) AS c FROM subjects WHERE name = ?').get(STREAM_SUBJECT_NAME[stream]).c
+    : db.prepare('SELECT COUNT(*) AS c FROM subjects').get().c;
+  const teachCount = stream && VALID_STREAMS.includes(stream)
+    ? db.prepare('SELECT COUNT(*) AS c FROM teachers WHERE LOWER(section) = LOWER(?)').get(stream).c
+    : db.prepare('SELECT COUNT(*) AS c FROM teachers').get().c;
+  const liveCount = stream && STREAM_SUBJECT_NAME[stream]
+    ? db.prepare("SELECT COUNT(*) AS c FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name = ? OR LOWER(t.section) = LOWER(?))").get(STREAM_SUBJECT_NAME[stream], stream).c
+    : db.prepare("SELECT COUNT(*) AS c FROM live_sessions WHERE status = 'live'").get().c;
+  const vidCount = stream && VALID_STREAMS.includes(stream)
+    ? db.prepare('SELECT COUNT(*) AS c FROM video_courses WHERE LOWER(category) = LOWER(?)').get(stream).c
+    : db.prepare('SELECT COUNT(*) AS c FROM video_courses').get().c;
+
+  return {
+    ...matStats,
+    subject_count: subCount,
+    teacher_count: teachCount,
+    live_now_count: liveCount,
+    video_count: vidCount
+  };
 }
 
 function listPublicForSitemap() {
@@ -1478,6 +1542,97 @@ function getStudentById(id) {
   return sanitizeStudent(row);
 }
 
+function createStudentOtp({ mobile, stream }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Please choose a valid branch / stream.');
+  }
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const otpHash = hashPassword(otp);
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  db.prepare('DELETE FROM student_otps WHERE mobile = ? AND stream = ?').run(normMobile, safeStream);
+  db.prepare(`
+    INSERT INTO student_otps (mobile, stream, otp_hash, expires_at)
+    VALUES (?, ?, ?, ?)
+  `).run(normMobile, safeStream, otpHash, expiresAt);
+  return { otp, mobile: normMobile, stream: safeStream, expiresInSec: 300 };
+}
+
+function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  const cleanOtp = String(otp || '').trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Please choose a valid branch / stream.');
+  }
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    throw new Error('Please enter the 6-digit OTP.');
+  }
+
+  const otpRow = db.prepare(
+    'SELECT * FROM student_otps WHERE mobile = ? AND stream = ? ORDER BY id DESC LIMIT 1'
+  ).get(normMobile, safeStream);
+
+  if (!otpRow) {
+    const err = new Error('No active OTP found. Please click Send OTP first.');
+    err.status = 400;
+    throw err;
+  }
+  if (Date.now() > otpRow.expires_at) {
+    db.prepare('DELETE FROM student_otps WHERE id = ?').run(otpRow.id);
+    const err = new Error('OTP expired. Please request a new OTP.');
+    err.status = 401;
+    throw err;
+  }
+  if (otpRow.attempts >= 5) {
+    db.prepare('DELETE FROM student_otps WHERE id = ?').run(otpRow.id);
+    const err = new Error('Too many wrong OTP attempts. Request a new OTP.');
+    err.status = 429;
+    throw err;
+  }
+  if (!verifyPassword(cleanOtp, otpRow.otp_hash)) {
+    db.prepare('UPDATE student_otps SET attempts = attempts + 1 WHERE id = ?').run(otpRow.id);
+    const err = new Error('Invalid OTP. Please check and try again.');
+    err.status = 401;
+    throw err;
+  }
+
+  db.prepare('DELETE FROM student_otps WHERE mobile = ? AND stream = ?').run(normMobile, safeStream);
+
+  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  const cleanPass = String(password || '').trim();
+  if (cleanPass && cleanPass.length < 4) {
+    throw new Error('Password must be at least 4 characters if provided.');
+  }
+
+  if (existing) {
+    const nextName = String(name || '').trim() || existing.name;
+    if (cleanPass) {
+      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), hashPassword(cleanPass), existing.id);
+    } else {
+      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), existing.id);
+    }
+    return { student: getStudentById(existing.id), isNew: false };
+  }
+
+  const cleanName = String(name || '').trim() || `Student ${normMobile.slice(-4)}`;
+  const initialHash = cleanPass ? hashPassword(cleanPass) : 'otp_only';
+  const res = db.prepare(`
+    INSERT INTO students (mobile, stream, name, pin_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(normMobile, safeStream, cleanName.slice(0, 50), initialHash);
+  return { student: getStudentById(res.lastInsertRowid), isNew: true };
+}
+
 function loginOrRegisterStudent({ mobile, stream, name, pin }) {
   const normMobile = normalizeMobile(mobile);
   const safeStream = String(stream || '').toLowerCase().trim();
@@ -1489,13 +1644,18 @@ function loginOrRegisterStudent({ mobile, stream, name, pin }) {
   }
   const cleanPin = String(pin || '').trim();
   if (cleanPin.length < 4 || cleanPin.length > 32) {
-    throw new Error('Please enter a 4+ digit PIN / password.');
+    throw new Error('Please enter a 4+ character password / PIN.');
   }
 
   const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
   if (existing) {
+    if (existing.pin_hash === 'otp_only') {
+      const err = new Error('This account was created via OTP. Login with OTP and optionally set a password.');
+      err.status = 401;
+      throw err;
+    }
     if (!verifyPassword(cleanPin, existing.pin_hash)) {
-      const err = new Error('Incorrect PIN for this mobile number & branch.');
+      const err = new Error('Incorrect password for this mobile number & branch.');
       err.status = 401;
       throw err;
     }
@@ -1717,6 +1877,8 @@ module.exports = {
   getStats,
   listPublicForSitemap,
   VALID_STREAMS,
+  createStudentOtp,
+  verifyStudentOtpAndLogin,
   loginOrRegisterStudent,
   getStudentById,
   touchStudentActivity,

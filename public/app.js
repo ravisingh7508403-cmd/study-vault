@@ -1727,8 +1727,9 @@
       $('loginModal').classList.add('hidden');
       state.isAdmin = true;
       updateAuthUI();
+      updateStudentUI();
       showToast('Signed in as Admin');
-      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadMaterials()]);
+      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -1753,8 +1754,9 @@
       $('loginModal').classList.add('hidden');
       state.isAdmin = true;
       updateAuthUI();
+      updateStudentUI();
       showToast('Password reset! Signed in as Admin.');
-      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadMaterials()]);
+      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -1766,8 +1768,9 @@
     state.isAdmin = false;
     $('adminPanelModal').classList.add('hidden');
     updateAuthUI();
+    updateStudentUI();
     showToast('Switched to Student Public View');
-    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadMaterials()]);
+    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
   }
 
   // Full Admin Panel
@@ -2020,13 +2023,34 @@
       $('studentStreamBanner').classList.add('hidden');
     }
 
-    // Highlight or separate stream nav items when student is logged in
+    // Highlight or strictly isolate stream UI when student is logged in
     document.querySelectorAll('.sidebar .nav-item[data-view^="videos:"]').forEach((btn) => {
       const sec = btn.dataset.view.slice('videos:'.length);
       if (loggedIn && !state.isAdmin) {
         btn.classList.toggle('hidden', sec !== state.student.stream);
       } else {
         btn.classList.remove('hidden');
+      }
+    });
+
+    document.querySelectorAll('#videoCategoryChips .chip').forEach((chip) => {
+      const cat = chip.dataset.vcat;
+      if (loggedIn && !state.isAdmin) {
+        chip.classList.toggle('hidden', cat !== state.student.stream);
+      } else {
+        chip.classList.remove('hidden');
+      }
+    });
+    if (loggedIn && !state.isAdmin) {
+      state.videoCatFilter = state.student.stream;
+    }
+
+    document.querySelectorAll('#teacherSectionChips .chip').forEach((chip) => {
+      const sec = chip.dataset.tsec;
+      if (loggedIn && !state.isAdmin) {
+        chip.classList.toggle('hidden', sec !== state.student.stream);
+      } else {
+        chip.classList.remove('hidden');
       }
     });
 
@@ -2065,18 +2089,112 @@
     }
   }
 
+  function switchStudentAuthTab(tabName) {
+    document.querySelectorAll('#studentAuthTabs .tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.sauth === tabName);
+    });
+    $('studentOtpForm').classList.toggle('hidden', tabName !== 'otp');
+    $('studentLoginForm').classList.toggle('hidden', tabName !== 'password');
+    $('studentOtpError').classList.add('hidden');
+    $('studentLoginError').classList.add('hidden');
+  }
+
   function openStudentBranchLogin(streamId) {
     const meta = STREAM_LIST.find((s) => s.id === streamId) || STREAM_LIST[0];
+    $('studentOtpError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
+    $('otpStatusBox').classList.add('hidden');
     $('stuStreamInput').value = meta.id;
     $('studentModalTitle').textContent = `${meta.icon} ${meta.name} — Mobile Login`;
-    $('stuStreamBanner').textContent = `Branch: ${meta.icon} ${meta.name} (Sirf isi branch ke students ke saath chat access)`;
-    $('stuMobileInput').value = localStorage.getItem('sv_student_mobile') || '';
-    $('stuNameInput').value = (state.student && state.student.name) || localStorage.getItem('sv_student_name') || '';
+    const bannerTxt = `Branch: ${meta.icon} ${meta.name} — Sirf is branch ke videos, marathons & chat access`;
+    $('stuStreamBanner').textContent = bannerTxt;
+    $('stuPassStreamBanner').textContent = bannerTxt;
+
+    const savedMob = localStorage.getItem('sv_student_mobile') || '';
+    const savedName = (state.student && state.student.name) || localStorage.getItem('sv_student_name') || '';
+    $('stuOtpMobileInput').value = savedMob;
+    $('stuMobileInput').value = savedMob;
+    $('stuOtpNameInput').value = savedName;
+    $('stuNameInput').value = savedName;
+    $('stuOtpCodeInput').value = '';
+    $('stuOtpSetPassInput').value = '';
     $('stuPinInput').value = '';
+
+    switchStudentAuthTab('otp');
     $('studentLoginModal').classList.remove('hidden');
-    if (!$('stuMobileInput').value) $('stuMobileInput').focus();
-    else $('stuPinInput').focus();
+    if (!savedMob) $('stuOtpMobileInput').focus();
+    else $('stuOtpCodeInput').focus();
+  }
+
+  async function handleSendOtp() {
+    const errEl = $('studentOtpError');
+    const statusBox = $('otpStatusBox');
+    errEl.classList.add('hidden');
+    statusBox.classList.add('hidden');
+    const mobile = $('stuOtpMobileInput').value.trim();
+    const stream = $('stuStreamInput').value;
+    const btn = $('sendOtpBtn');
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    try {
+      const res = await api('/api/student/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, stream })
+      });
+      statusBox.textContent = res.smsSent
+        ? '📲 OTP aapke mobile number par SMS se bhej diya gaya hai (5 min valid).'
+        : `📲 Verification OTP: ${res.demoOtp} (5 min valid) — Neeche yahi OTP dalein.`;
+      statusBox.classList.remove('hidden');
+      $('stuOtpCodeInput').focus();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Resend OTP';
+    }
+  }
+
+  async function finishStudentLogin(student, isNew, mobileUsed) {
+    localStorage.setItem('sv_student_mobile', mobileUsed);
+    localStorage.setItem('sv_student_name', student.name);
+    state.student = student;
+    state.chatRoom = student.stream;
+    state.videoCatFilter = student.stream;
+    state.videoBranchFilter = 'all';
+    state.teacherSectionFilter = student.stream;
+    $('studentLoginModal').classList.add('hidden');
+    updateStudentUI();
+
+    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+
+    const meta = STREAM_LIST.find((s) => s.id === student.stream);
+    showToast(`${isNew ? 'Account created & logged in' : 'Logged in'} (${meta ? meta.name : student.stream})!`);
+    selectView(`videos:${student.stream}`);
+  }
+
+  async function handleStudentOtpSubmit(e) {
+    e.preventDefault();
+    const errEl = $('studentOtpError');
+    errEl.classList.add('hidden');
+    const mobile = $('stuOtpMobileInput').value.trim();
+    const name = $('stuOtpNameInput').value.trim();
+    const otp = $('stuOtpCodeInput').value.trim();
+    const password = $('stuOtpSetPassInput').value;
+    const stream = $('stuStreamInput').value;
+
+    try {
+      const { student, isNew } = await api('/api/student/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, stream, otp, name, password })
+      });
+      await finishStudentLogin(student, isNew, mobile);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
   }
 
   async function handleStudentLoginSubmit(e) {
@@ -2094,19 +2212,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mobile, stream, name, pin })
       });
-      localStorage.setItem('sv_student_mobile', mobile);
-      localStorage.setItem('sv_student_name', student.name);
-      state.student = student;
-      state.chatRoom = student.stream;
-      $('studentLoginModal').classList.add('hidden');
-      updateStudentUI();
-
-      const meta = STREAM_LIST.find((s) => s.id === student.stream);
-      showToast(`${isNew ? 'Account created & logged in' : 'Welcome back'} in ${meta ? meta.name : student.stream}!`);
-
-      if (state.view === 'chat' || state.view === 'stream-login') {
-        selectView('chat');
-      }
+      await finishStudentLogin(student, isNew, mobile);
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -2116,9 +2222,12 @@
   async function handleStudentLogout() {
     await api('/api/student/logout', { method: 'POST' });
     state.student = null;
+    state.videoCatFilter = 'all';
+    state.teacherSectionFilter = 'all';
     updateStudentUI();
+    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
     showToast('Student logged out');
-    if (state.view === 'chat') loadChatMessages();
+    selectView('stream-login');
   }
 
   async function loadChatMessages(silent = false) {
@@ -2729,6 +2838,11 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     $('bannerMyChatBtn').addEventListener('click', () => selectView('chat'));
     $('bannerSwitchBtn').addEventListener('click', () => selectView('stream-login'));
     $('studentLogoutBtn').addEventListener('click', handleStudentLogout);
+    document.querySelectorAll('#studentAuthTabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchStudentAuthTab(tab.dataset.sauth));
+    });
+    $('sendOtpBtn').addEventListener('click', handleSendOtp);
+    $('studentOtpForm').addEventListener('submit', handleStudentOtpSubmit);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
 
     // Chat, AI Teacher, Feedback & Support events
@@ -2874,6 +2988,10 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     const deepId = new URLSearchParams(window.location.search).get('material');
     if (deepId && /^\d+$/.test(deepId)) {
       openReader(Number(deepId));
+    } else if (state.student && !state.isAdmin) {
+      selectView(`videos:${state.student.stream}`);
+    } else if (!state.student && !state.isAdmin) {
+      selectView('stream-login');
     }
   }
 
