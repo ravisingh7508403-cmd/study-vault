@@ -29,6 +29,7 @@
     videoCatFilter: 'all',
     videoLangFilter: 'all',
     videoBranchFilter: 'all',
+    videoDurationFilter: 'all',
     videoTeacherFilter: 'all',
     teacherSectionFilter: 'all',
     teacherLangFilter: 'all',
@@ -631,6 +632,7 @@
       if (state.videoCatFilter !== 'all' && v.category !== state.videoCatFilter) return false;
       if (state.videoLangFilter !== 'all' && (v.language || '').toLowerCase() !== state.videoLangFilter.toLowerCase()) return false;
       if (state.videoBranchFilter !== 'all' && v.branch !== state.videoBranchFilter) return false;
+      if (state.videoDurationFilter !== 'all' && v.duration_type !== state.videoDurationFilter) return false;
       if (state.videoTeacherFilter !== 'all' && String(v.teacher_id) !== String(state.videoTeacherFilter)) return false;
       if (q) {
         return (
@@ -2553,6 +2555,11 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
 
     $('videoBranchSelect').addEventListener('change', (e) => {
       state.videoBranchFilter = e.target.value;
+      renderVideosView();
+    });
+
+    $('videoDurationSelect').addEventListener('change', (e) => {
+      state.videoDurationFilter = e.target.value;
       renderVideosView();
     });
 

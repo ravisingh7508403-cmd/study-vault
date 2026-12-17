@@ -180,7 +180,44 @@ const SUBJECT_LIST = [
     'bpharm, gpat, niper, pharmacist, marathon']
 ];
 
-const BPHARM_VIDEOS = [];
+const BPHARM_VIDEOS = [
+  // Complete Year-Wise B.Pharm 1-3 Hour Classes & Full Year Marathons (1st, 2nd, 3rd & 4th Year)
+  ['B.Pharm (All 4 Years)', 'Carewell Pharma', 'bpharm', '1st Year (All Subjects)', 'Hindi', 'long_class', '2h 30m Class (1–3 Hr)',
+    'B.Pharm 1st Year (Sem 1 & 2) — 1–3 Hour Combined Concept & Revision Class',
+    '1–3 Hr Long Class covering HAP-I & II, Pharmaceutics-I, Analysis-I, Inorganic Chemistry, POC-I, Biochemistry & Pathophysiology.',
+    'https://www.youtube.com/@carewellpharma/playlists', 'bpharm, 1st-year, 1-3-hour-class, all-subjects'],
+  ['B.Pharm (All 4 Years)', 'Carewell Pharma', 'bpharm', '1st Year (All Subjects)', 'Hindi', 'marathon', '7h 30m Full Year Marathon',
+    'B.Pharm 1st Year Complete All-Subjects Mega Marathon (Sem 1 & Sem 2)',
+    'Full 1st Year B.Pharm Marathon covering all 8 subjects chapter-wise for university exams.',
+    'https://www.youtube.com/@carewellpharma/streams', 'bpharm, 1st-year, marathon, all-subjects'],
+
+  ['B.Pharm (All 4 Years)', 'Solution Pharmacy (Dr. Puspendra)', 'bpharm', '2nd Year (All Subjects)', 'Hindi', 'long_class', '2h 45m Class (1–3 Hr)',
+    'B.Pharm 2nd Year (Sem 3 & 4) — 1–3 Hour Combined Concept & Revision Class',
+    '1–3 Hr Long Class covering POC-II & III, Physical Pharmaceutics-I & II, Microbiology, Engineering, Med Chem-I, Pharmacology-I & Pharmacognosy-I.',
+    'https://www.youtube.com/@SolutionPharmacy/playlists', 'bpharm, 2nd-year, 1-3-hour-class, all-subjects'],
+  ['B.Pharm (All 4 Years)', 'KCL Tutorials (Anurag Jaiswal)', 'bpharm', '2nd Year (All Subjects)', 'Hindi', 'marathon', '8h 00m Full Year Marathon',
+    'B.Pharm 2nd Year Complete All-Subjects Mega Marathon (Sem 3 & Sem 4)',
+    'Full 2nd Year B.Pharm Marathon covering all 9 subjects chapter-wise including Pharmacology-I & Med Chem-I.',
+    'https://www.youtube.com/@KclTutorials/playlists', 'bpharm, 2nd-year, marathon, all-subjects'],
+
+  ['B.Pharm (All 4 Years)', 'Solution Pharmacy (Dr. Puspendra)', 'bpharm', '3rd Year (All Subjects)', 'Hindi', 'long_class', '2h 45m Class (1–3 Hr)',
+    'B.Pharm 3rd Year (Sem 5 & 6) — 1–3 Hour Combined Concept & Revision Class',
+    '1–3 Hr Long Class covering Med Chem-II & III, Pharmacology-II & III, Industrial Pharmacy-I, Jurisprudence, Biopharmaceutics, Biotech & QA.',
+    'https://www.youtube.com/@SolutionPharmacy/playlists', 'bpharm, 3rd-year, 1-3-hour-class, all-subjects'],
+  ['B.Pharm (All 4 Years)', 'Carewell Pharma', 'bpharm', '3rd Year (All Subjects)', 'Hindi', 'marathon', '8h 30m Full Year Marathon',
+    'B.Pharm 3rd Year Complete All-Subjects Mega Marathon (Sem 5 & Sem 6)',
+    'Full 3rd Year B.Pharm Marathon covering all 11 subjects chapter-wise for university & GPAT prep.',
+    'https://www.youtube.com/@carewellpharma/streams', 'bpharm, 3rd-year, marathon, all-subjects'],
+
+  ['B.Pharm (All 4 Years)', 'Pharmacy Wala', 'bpharm', '4th Year (All Subjects)', 'Hindi', 'long_class', '2h 30m Class (1–3 Hr)',
+    'B.Pharm 4th Year (Sem 7 & 8) — 1–3 Hour Combined Concept & Revision Class',
+    '1–3 Hr Long Class covering Instrumental Analysis (HPLC/UV/IR), Industrial Pharmacy-II, Pharmacy Practice, NDDS, Biostatistics & Pharmacovigilance.',
+    'https://www.youtube.com/@pharmacywala/playlists', 'bpharm, 4th-year, 1-3-hour-class, all-subjects'],
+  ['B.Pharm (All 4 Years)', 'GPAT Discussion Center (GDC)', 'bpharm', '4th Year (All Subjects)', 'Hindi', 'marathon', '7h 00m Full Year Marathon',
+    'B.Pharm 4th Year Complete All-Subjects & GPAT Mega Marathon (Sem 7 & Sem 8)',
+    'Full 4th Year B.Pharm Marathon covering NDDS, Instrumental Analysis, Regulatory Science, Biostatistics & GPAT PYQs.',
+    'https://www.youtube.com/@GPATDISCUSSIONCENTER/streams', 'bpharm, 4th-year, marathon, gpat, all-subjects']
+];
 for (const [semBranch, subjTitle, teacherName, url, durClass, durMarathon, desc, tags] of SUBJECT_LIST) {
   // 1) 1-2 Hour Unit/Chapter Long Class
   BPHARM_VIDEOS.push([
