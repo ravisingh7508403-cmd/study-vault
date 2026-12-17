@@ -408,6 +408,7 @@ async function handleApi(req, res, urlObj) {
       subjects: db.listSubjects({ publicOnly: false }),
       teachers: db.listTeachers({ publicOnly: false }),
       liveSessions: db.listLiveSessions(),
+      videoCourses: db.listVideos({}),
       materials: db.listMaterials({ publicOnly: false })
     });
     return true;
@@ -531,7 +532,8 @@ async function handleApi(req, res, urlObj) {
 
   // Teachers
   if (pathname === '/api/teachers' && method === 'GET') {
-    sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin }) });
+    const language = urlObj.searchParams.get('language') || undefined;
+    sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language }) });
     return true;
   }
 
@@ -552,6 +554,7 @@ async function handleApi(req, res, urlObj) {
       name,
       subject: String(body.subject || '').trim(),
       qualification: String(body.qualification || '').trim(),
+      language: String(body.language || 'English').trim() || 'English',
       bio: String(body.bio || '').trim(),
       avatar: String(body.avatar || '👩‍🏫').trim() || '👩‍🏫',
       contact_url: contactUrl
@@ -659,6 +662,86 @@ async function handleApi(req, res, urlObj) {
       const ok = db.deleteLiveSession(id);
       if (!ok) {
         sendError(res, 404, 'Live session not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
+  // Video Courses & Marathons
+  if (pathname === '/api/videos' && method === 'GET') {
+    const filters = {
+      category: urlObj.searchParams.get('category') || undefined,
+      language: urlObj.searchParams.get('language') || undefined,
+      branch: urlObj.searchParams.get('branch') || undefined,
+      teacher_id: urlObj.searchParams.get('teacher_id') || undefined,
+      q: urlObj.searchParams.get('q') || undefined
+    };
+    sendJson(res, 200, { videos: db.listVideos(filters) });
+    return true;
+  }
+
+  if (pathname === '/api/videos' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const title = String(body.title || '').trim();
+    if (!title) {
+      sendError(res, 400, 'Video title is required.');
+      return true;
+    }
+    const videoUrl = String(body.video_url || '').trim();
+    if (videoUrl && !isValidHttpUrl(videoUrl)) {
+      sendError(res, 400, 'Video URL must start with http:// or https://');
+      return true;
+    }
+    const video = db.createVideo({
+      subject_id: body.subject_id || null,
+      teacher_id: body.teacher_id || null,
+      category: body.category || 'medical',
+      branch: String(body.branch || '').trim(),
+      language: String(body.language || 'English').trim() || 'English',
+      duration_type: body.duration_type || 'marathon',
+      duration_label: String(body.duration_label || '').trim(),
+      title,
+      description: String(body.description || '').trim(),
+      video_url: videoUrl,
+      tags: String(body.tags || '').trim()
+    });
+    sendJson(res, 201, { video });
+    return true;
+  }
+
+  const videoMatch = pathname.match(/^\/api\/videos\/(\d+)$/);
+  if (videoMatch) {
+    if (!requireAdmin(req, res)) return true;
+    const id = Number(videoMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      if (body.title !== undefined && !String(body.title).trim()) {
+        sendError(res, 400, 'Video title cannot be empty.');
+        return true;
+      }
+      if (body.video_url !== undefined && body.video_url !== '' && !isValidHttpUrl(String(body.video_url).trim())) {
+        sendError(res, 400, 'Video URL must start with http:// or https://');
+        return true;
+      }
+      const video = db.updateVideo(id, {
+        ...body,
+        title: body.title !== undefined ? String(body.title).trim() : undefined,
+        video_url: body.video_url !== undefined ? String(body.video_url).trim() : undefined
+      });
+      if (!video) {
+        sendError(res, 404, 'Video course not found.');
+        return true;
+      }
+      sendJson(res, 200, { video });
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteVideo(id);
+      if (!ok) {
+        sendError(res, 404, 'Video course not found.');
         return true;
       }
       sendJson(res, 200, { deleted: true });
@@ -799,6 +882,7 @@ async function handleApi(req, res, urlObj) {
       subjects: db.listSubjects(),
       teachers: db.listTeachers(),
       live_sessions: db.listLiveSessions(),
+      video_courses: db.listVideos({}),
       materials: db.listMaterials({})
     }, null, 2);
     res.writeHead(200, {

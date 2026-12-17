@@ -46,6 +46,16 @@
           <span>📚</span><span>All Materials</span>
           <span class="badge" id="statTotal">0</span>
         </button>
+        <button class="nav-item" data-view="videos">
+          <span>🎬</span><span>Long Videos &amp; Marathons</span>
+          <span class="badge" id="statVideos">0</span>
+        </button>
+        <button class="nav-item" data-view="videos:medical">
+          <span>🩺</span><span>Medical Marathons</span>
+        </button>
+        <button class="nav-item" data-view="videos:boards">
+          <span>🏫</span><span>Board Long Classes (9–12)</span>
+        </button>
         <button class="nav-item" data-view="live">
           <span>🔴</span><span>Live Classes</span>
           <span class="badge" id="statLive">0</span>
@@ -161,7 +171,37 @@
           </select>
         </div>
 
-        <div id="teacherActionsBar" class="hidden">
+        <div id="videoFiltersBar" class="filter-groups hidden">
+          <div class="chip-group" id="videoCategoryChips">
+            <button class="chip active" data-vcat="all">All</button>
+            <button class="chip" data-vcat="medical">🩺 Medical Science</button>
+            <button class="chip" data-vcat="boards">🏫 Under Boards (9–12)</button>
+          </div>
+          <select id="videoBranchSelect" class="select-compact" aria-label="Filter by branch or class">
+            <option value="all">All Branches / Classes</option>
+          </select>
+          <select id="videoLangSelect" class="select-compact" aria-label="Filter by language">
+            <option value="all">All Languages</option>
+            <option value="English">English</option>
+            <option value="Hindi">Hindi</option>
+            <option value="Tamil">Tamil</option>
+            <option value="Malayalam">Malayalam</option>
+            <option value="Gujarati">Gujarati</option>
+            <option value="Marathi">Marathi</option>
+          </select>
+          <button id="addVideoBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Marathon / Video</button>
+        </div>
+
+        <div id="teacherActionsBar" class="filter-groups hidden">
+          <div class="chip-group" id="teacherLangChips">
+            <button class="chip active" data-tlang="all">All Languages</button>
+            <button class="chip" data-tlang="English">English</button>
+            <button class="chip" data-tlang="Hindi">Hindi</button>
+            <button class="chip" data-tlang="Tamil">Tamil</button>
+            <button class="chip" data-tlang="Malayalam">Malayalam</button>
+            <button class="chip" data-tlang="Gujarati">Gujarati</button>
+            <button class="chip" data-tlang="Marathi">Marathi</button>
+          </div>
           <button id="addTeacherBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Teacher</button>
         </div>
 
@@ -172,6 +212,9 @@
 
       <!-- Materials View -->
       <section id="materialsContainer" class="materials-grid"></section>
+
+      <!-- Long Videos & Marathons Section -->
+      <section id="videosContainer" class="live-grid hidden"></section>
 
       <!-- Teachers Section -->
       <section id="teachersContainer" class="teachers-grid hidden"></section>
@@ -256,6 +299,7 @@
           <div id="adminStatsGrid" class="stats-grid"></div>
           <div class="admin-quick-actions">
             <button type="button" id="apQuickAddMat" class="btn btn-primary">＋ Add Material</button>
+            <button type="button" id="apQuickAddVideo" class="btn btn-ghost">🎬 Add Marathon / Video</button>
             <button type="button" id="apQuickAddSub" class="btn btn-ghost">📚 Add Subject</button>
             <button type="button" id="apQuickAddTeacher" class="btn btn-ghost">👩‍🏫 Add Teacher</button>
             <button type="button" id="apQuickAddLive" class="btn btn-ghost">🔴 Add Live Session</button>
@@ -533,13 +577,28 @@
         <div class="form-row two-col">
           <label class="field">
             <span>Subject / Department</span>
-            <input id="teachSubject" type="text" placeholder="e.g., Physics & Math">
+            <input id="teachSubject" type="text" placeholder="e.g., Anatomy &amp; Physiology">
           </label>
           <label class="field">
-            <span>Qualification / Role</span>
-            <input id="teachQual" type="text" placeholder="e.g., M.Sc, 8 yrs exp">
+            <span>Teaching Language</span>
+            <select id="teachLanguage">
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Tamil">Tamil</option>
+              <option value="Malayalam">Malayalam</option>
+              <option value="Gujarati">Gujarati</option>
+              <option value="Marathi">Marathi</option>
+              <option value="Telugu">Telugu</option>
+              <option value="Kannada">Kannada</option>
+              <option value="Bengali">Bengali</option>
+              <option value="Other">Other</option>
+            </select>
           </label>
         </div>
+        <label class="field">
+          <span>Qualification / Role</span>
+          <input id="teachQual" type="text" placeholder="e.g., MBBS, MD or M.Sc, 8 yrs exp">
+        </label>
         <label class="field">
           <span>Bio / About</span>
           <textarea id="teachBio" rows="3" placeholder="Short intro, teaching focus, or office hours..."></textarea>
@@ -610,6 +669,98 @@
           <div style="flex:1"></div>
           <button type="button" class="btn btn-ghost close-modal" data-close="liveModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Live Session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Long Video / Marathon Modal -->
+  <div id="videoModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="videoModalTitle">Add Long Video / Marathon</h3>
+        <button class="icon-btn close-modal" data-close="videoModal">✕</button>
+      </div>
+      <form id="videoForm" class="form-body">
+        <input type="hidden" id="editVideoId">
+        <label class="field">
+          <span>Video / Marathon Title *</span>
+          <input id="vidTitle" type="text" required placeholder="e.g., Complete Human Anatomy Marathon (8 Hours)">
+        </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Category</span>
+            <select id="vidCategory">
+              <option value="medical">🩺 Medical Science</option>
+              <option value="boards">🏫 Under Boards (Class 9–12)</option>
+              <option value="general">📖 General</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Branch / Class (e.g., Anatomy, Pathology, Class 12 Physics)</span>
+            <input id="vidBranch" type="text" placeholder="e.g., Pharmacology or Class 10 Science">
+          </label>
+        </div>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Language</span>
+            <select id="vidLanguage">
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Tamil">Tamil</option>
+              <option value="Malayalam">Malayalam</option>
+              <option value="Gujarati">Gujarati</option>
+              <option value="Marathi">Marathi</option>
+              <option value="Telugu">Telugu</option>
+              <option value="Kannada">Kannada</option>
+              <option value="Bengali">Bengali</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Teacher</span>
+            <select id="vidTeacher"></select>
+          </label>
+        </div>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Format Type</span>
+            <select id="vidDurationType">
+              <option value="marathon">🏃 Full Marathon (4+ hrs)</option>
+              <option value="long_class">🎬 Long Class (1–4 hrs)</option>
+              <option value="one_shot">⚡ One-Shot Revision</option>
+              <option value="playlist">📺 Full Playlist</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Duration Label</span>
+            <input id="vidDurationLabel" type="text" placeholder="e.g., 7h 30m Marathon">
+          </label>
+        </div>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Subject</span>
+            <select id="vidSubject"></select>
+          </label>
+          <label class="field">
+            <span>Tags</span>
+            <input id="vidTags" type="text" placeholder="e.g., mbbs, anatomy, boards">
+          </label>
+        </div>
+        <label class="field">
+          <span>YouTube / Video URL *</span>
+          <input id="vidUrl" type="url" required placeholder="https://www.youtube.com/watch?v=... or playlist URL">
+        </label>
+        <label class="field">
+          <span>Description / Topics Covered</span>
+          <textarea id="vidDesc" rows="3" placeholder="Chapters, topics, or exam focus covered in this marathon..."></textarea>
+        </label>
+        <div id="videoError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" id="deleteVideoBtn" class="btn btn-danger hidden">Delete</button>
+          <div style="flex:1"></div>
+          <button type="button" class="btn btn-ghost close-modal" data-close="videoModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Video</button>
         </div>
       </form>
     </div>

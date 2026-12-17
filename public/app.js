@@ -20,10 +20,16 @@
     subjects: [],
     teachers: [],
     liveSessions: [],
+    videos: [],
     materials: [],
     adminOverview: null,
-    stats: { total: 0, pinned: 0, to_read: 0, revised: 0, teacher_count: 0, live_now_count: 0 },
-    view: 'all', // all | live | teachers | pinned | recent | to_read | subject:<id> | teacher:<id>
+    stats: { total: 0, pinned: 0, to_read: 0, revised: 0, teacher_count: 0, live_now_count: 0, video_count: 0 },
+    view: 'all', // all | videos | videos:medical | videos:boards | live | teachers | pinned | recent | to_read | subject:<id> | teacher:<id>
+    videoCatFilter: 'all',
+    videoLangFilter: 'all',
+    videoBranchFilter: 'all',
+    videoTeacherFilter: 'all',
+    teacherLangFilter: 'all',
     typeFilter: 'all',
     statusFilter: 'all',
     searchQuery: '',
@@ -219,14 +225,20 @@
     return `~${mins} min read`;
   }
 
-  function extractYouTubeId(url) {
+  function extractYouTubeEmbed(url) {
     try {
       const u = new URL(url);
-      if (u.hostname.includes('youtu.be')) return u.pathname.slice(1).split('/')[0];
+      if (u.hostname.includes('youtu.be')) {
+        const id = u.pathname.slice(1).split('/')[0];
+        return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}` : null;
+      }
       if (u.hostname.includes('youtube.com')) {
-        if (u.pathname.startsWith('/shorts/')) return u.pathname.split('/')[2];
-        if (u.pathname.startsWith('/live/')) return u.pathname.split('/')[2];
-        return u.searchParams.get('v');
+        const listId = u.searchParams.get('list');
+        const vidId = u.searchParams.get('v')
+          || (u.pathname.startsWith('/shorts/') ? u.pathname.split('/')[2] : null)
+          || (u.pathname.startsWith('/live/') ? u.pathname.split('/')[2] : null);
+        if (vidId) return `https://www.youtube.com/embed/${encodeURIComponent(vidId)}`;
+        if (listId) return `https://www.youtube.com/embed?listType=playlist&list=${encodeURIComponent(listId)}`;
       }
     } catch {
       return null;
@@ -302,6 +314,35 @@
     }
 
     if (state.view === 'live') renderLiveView();
+  }
+
+  async function loadVideos() {
+    const { videos } = await api('/api/videos');
+    state.videos = videos;
+    $('statVideos').textContent = videos.length;
+    populateVideoBranchOptions();
+    if (state.view.startsWith('videos')) renderVideosView();
+  }
+
+  function populateVideoBranchOptions() {
+    const sel = $('videoBranchSelect');
+    if (!sel) return;
+    const prev = state.videoBranchFilter;
+    const branches = Array.from(new Set(
+      state.videos
+        .filter((v) => state.videoCatFilter === 'all' || v.category === state.videoCatFilter)
+        .map((v) => v.branch)
+        .filter(Boolean)
+    ));
+    sel.innerHTML = '<option value="all">All Branches / Classes</option>';
+    for (const b of branches) {
+      const opt = document.createElement('option');
+      opt.value = b;
+      opt.textContent = b;
+      sel.appendChild(opt);
+    }
+    sel.value = branches.includes(prev) ? prev : 'all';
+    state.videoBranchFilter = sel.value;
   }
 
   async function loadMaterials() {
@@ -406,7 +447,7 @@
   }
 
   function populateSelects() {
-    const subjectSelects = ['matSubject', 'liveSubject'];
+    const subjectSelects = ['matSubject', 'liveSubject', 'vidSubject'];
     for (const id of subjectSelects) {
       const el = $(id);
       if (!el) continue;
@@ -421,7 +462,7 @@
       if (cur) el.value = cur;
     }
 
-    const teacherSelects = ['matTeacher', 'liveTeacher'];
+    const teacherSelects = ['matTeacher', 'liveTeacher', 'vidTeacher'];
     for (const id of teacherSelects) {
       const el = $(id);
       if (!el) continue;
@@ -430,7 +471,7 @@
       for (const t of state.teachers) {
         const opt = document.createElement('option');
         opt.value = String(t.id);
-        opt.textContent = `${t.avatar || '👩‍🏫'} ${t.name}`;
+        opt.textContent = `${t.avatar || '👩‍🏫'} ${t.name} (${t.language || 'English'})`;
         el.appendChild(opt);
       }
       if (cur) el.value = cur;
@@ -446,6 +487,9 @@
 
     const titles = {
       all: 'All Materials',
+      videos: '🎬 Long Videos & Marathons',
+      'videos:medical': '🩺 Medical Science Marathons (All Branches)',
+      'videos:boards': '🏫 Board Exam Long Classes (Class 9–12)',
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Teachers Directory',
       pinned: 'Pinned for Revision',
@@ -454,22 +498,37 @@
     };
     $('currentViewTitle').textContent = title || titles[viewKey] || 'Materials';
 
+    const isVideos = viewKey === 'videos' || viewKey.startsWith('videos:');
     const isTeachers = viewKey === 'teachers';
     const isLive = viewKey === 'live';
-    const isLibrary = !isTeachers && !isLive;
+    const isLibrary = !isTeachers && !isLive && !isVideos;
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
+    $('videoFiltersBar').classList.toggle('hidden', !isVideos);
     $('teacherActionsBar').classList.toggle('hidden', !isTeachers);
     $('liveActionsBar').classList.toggle('hidden', !isLive);
 
     $('materialsContainer').classList.toggle('hidden', !isLibrary);
+    $('videosContainer').classList.toggle('hidden', !isVideos);
     $('teachersContainer').classList.toggle('hidden', !isTeachers);
     $('liveContainer').classList.toggle('hidden', !isLive);
     $('emptyState').classList.add('hidden');
 
     closeSidebarMobile();
 
-    if (isTeachers) {
+    if (isVideos) {
+      if (viewKey === 'videos:medical') state.videoCatFilter = 'medical';
+      else if (viewKey === 'videos:boards') state.videoCatFilter = 'boards';
+      else if (viewKey === 'videos') {
+        state.videoCatFilter = 'all';
+        state.videoTeacherFilter = 'all';
+      }
+      document.querySelectorAll('#videoCategoryChips .chip').forEach((c) => {
+        c.classList.toggle('active', c.dataset.vcat === state.videoCatFilter);
+      });
+      populateVideoBranchOptions();
+      renderVideosView();
+    } else if (isTeachers) {
       renderTeachersView();
     } else if (isLive) {
       loadLiveSessions();
@@ -479,15 +538,102 @@
     }
   }
 
+  function renderVideosView() {
+    const container = $('videosContainer');
+    const empty = $('emptyState');
+    const q = state.searchQuery.trim().toLowerCase();
+
+    const list = state.videos.filter((v) => {
+      if (state.videoCatFilter !== 'all' && v.category !== state.videoCatFilter) return false;
+      if (state.videoLangFilter !== 'all' && (v.language || '').toLowerCase() !== state.videoLangFilter.toLowerCase()) return false;
+      if (state.videoBranchFilter !== 'all' && v.branch !== state.videoBranchFilter) return false;
+      if (state.videoTeacherFilter !== 'all' && String(v.teacher_id) !== String(state.videoTeacherFilter)) return false;
+      if (q) {
+        return (
+          v.title.toLowerCase().includes(q) ||
+          (v.description || '').toLowerCase().includes(q) ||
+          (v.branch || '').toLowerCase().includes(q) ||
+          (v.language || '').toLowerCase().includes(q) ||
+          (v.teacher_name || '').toLowerCase().includes(q) ||
+          (v.tags || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    $('resultCount').textContent = `${list.length} video${list.length === 1 ? '' : 's'}`;
+    container.innerHTML = '';
+
+    if (list.length === 0) {
+      empty.classList.remove('hidden');
+      $('emptyStateTitle').textContent = 'No marathon or video found for these filters';
+      $('emptyStateText').textContent = state.isAdmin
+        ? 'Try resetting filters or click "+ Add Marathon / Video".'
+        : 'Try switching language, branch, or clearing your search.';
+      return;
+    }
+    empty.classList.add('hidden');
+
+    for (const v of list) {
+      const card = document.createElement('article');
+      card.className = 'live-card';
+      const catLabel = v.category === 'medical' ? '🩺 Medical Science' : (v.category === 'boards' ? '🏫 Under Boards' : '📖 General');
+      const cleanUrl = safeUrl(v.video_url || '');
+      const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
+
+      card.innerHTML = `
+        <div class="card-top">
+          <div class="card-badges">
+            <span class="subject-pill">${catLabel}</span>
+            ${v.branch ? `<span class="type-badge">${escapeHtml(v.branch)}</span>` : ''}
+            <span class="type-badge">🌐 ${escapeHtml(v.language || 'English')}</span>
+          </div>
+          ${v.duration_label ? `<span class="status-pill status-reading">${escapeHtml(v.duration_label)}</span>` : ''}
+        </div>
+        <h3 class="card-title">${escapeHtml(v.title)}</h3>
+        ${v.teacher_name ? `<div class="muted-text">${escapeHtml(v.teacher_avatar || '👩‍🏫')} ${escapeHtml(v.teacher_name)}</div>` : ''}
+        <p class="card-snippet">${escapeHtml(v.description || '')}</p>
+        ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
+        <div class="card-footer">
+          <div>
+            ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Marathon / Class ↗</a>` : '<span class="muted-text">Video link coming soon</span>'}
+          </div>
+          ${state.isAdmin ? `
+            <div class="card-actions">
+              <button class="mini-btn" data-vedit title="Edit video">✎</button>
+              <button class="mini-btn" data-vdel title="Delete video">🗑</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      if (state.isAdmin) {
+        card.querySelector('[data-vedit]').addEventListener('click', () => openVideoModal(v));
+        card.querySelector('[data-vdel]').addEventListener('click', async () => {
+          if (!confirm(`Delete "${v.title}"?`)) return;
+          await api(`/api/videos/${v.id}`, { method: 'DELETE' });
+          showToast('Video removed');
+          await Promise.all([loadTeachers(), loadVideos()]);
+        });
+      }
+
+      container.appendChild(card);
+    }
+  }
+
   function renderTeachersView() {
     const container = $('teachersContainer');
     const empty = $('emptyState');
     const q = state.searchQuery.trim().toLowerCase();
     const list = state.teachers.filter((t) => {
+      if (state.teacherLangFilter !== 'all' && (t.language || '').toLowerCase() !== state.teacherLangFilter.toLowerCase()) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
         (t.subject || '').toLowerCase().includes(q) ||
+        (t.language || '').toLowerCase().includes(q) ||
         (t.bio || '').toLowerCase().includes(q)
       );
     });
@@ -499,8 +645,8 @@
       empty.classList.remove('hidden');
       $('emptyStateTitle').textContent = 'No teachers found';
       $('emptyStateText').textContent = state.isAdmin
-        ? 'Click "+ Add Teacher" to add teacher profiles.'
-        : 'Try clearing your search.';
+        ? 'Click "+ Add Teacher" or switch language filter.'
+        : 'Try switching language filter or clearing your search.';
       return;
     }
     empty.classList.add('hidden');
@@ -514,7 +660,10 @@
         <div class="teacher-head">
           <div class="teacher-avatar">${escapeHtml(t.avatar || '👩‍🏫')}</div>
           <div style="min-width:0;flex:1">
-            <h3 class="teacher-name">${escapeHtml(t.name)}</h3>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <h3 class="teacher-name">${escapeHtml(t.name)}</h3>
+              <span class="type-badge">🌐 ${escapeHtml(t.language || 'English')}</span>
+            </div>
             <div class="teacher-sub">${escapeHtml(t.subject || 'Faculty')}</div>
             ${t.qualification ? `<div class="muted-text">${escapeHtml(t.qualification)}</div>` : ''}
           </div>
@@ -523,14 +672,25 @@
         <p class="teacher-bio">${escapeHtml(t.bio || 'Sharing study materials and guidance.')}</p>
         <div class="teacher-footer">
           <button class="btn btn-primary btn-sm" data-tview>
-            📚 View Materials (${t.material_count || 0})
+            📚 Notes (${t.material_count || 0})
           </button>
-          ${cleanUrl ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">Channel / Link ↗</a>` : ''}
+          <button class="btn btn-ghost btn-sm" data-tvideos>
+            🎬 Videos (${t.video_count || 0})
+          </button>
+          ${cleanUrl ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">Channel ↗</a>` : ''}
         </div>
       `;
 
       card.querySelector('[data-tview]').addEventListener('click', () => {
-        selectView(`teacher:${t.id}`, `${t.avatar || '👩‍🏫'} ${t.name}'s Materials`);
+        selectView(`teacher:${t.id}`, `${t.avatar || '👩‍🏫'} ${t.name}'s Notes`);
+      });
+
+      card.querySelector('[data-tvideos]').addEventListener('click', () => {
+        state.videoTeacherFilter = String(t.id);
+        state.videoCatFilter = 'all';
+        state.videoLangFilter = 'all';
+        $('videoLangSelect').value = 'all';
+        selectView('videos:teacher', `🎬 ${t.name}'s Videos (${t.language || 'English'})`);
       });
 
       const editBtn = card.querySelector('[data-tedit]');
@@ -580,7 +740,7 @@
         : (l.status === 'upcoming' ? '🕒 Upcoming' : '📼 Recorded');
 
       const cleanUrl = safeUrl(l.stream_url || '');
-      const ytId = cleanUrl ? extractYouTubeId(cleanUrl) : null;
+      const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
 
       const metaBadges = [
         l.subject_name ? `<span class="subject-pill">${escapeHtml(l.subject_icon || '📚')} ${escapeHtml(l.subject_name)}</span>` : '',
@@ -595,7 +755,7 @@
         <h3 class="card-title">${escapeHtml(l.title)}</h3>
         ${metaBadges ? `<div class="card-badges">${metaBadges}</div>` : ''}
         <p class="card-snippet">${escapeHtml(l.description || '')}</p>
-        ${ytId ? `<iframe class="live-embed" src="https://www.youtube.com/embed/${encodeURIComponent(ytId)}" allowfullscreen></iframe>` : ''}
+        ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
         <div class="card-footer">
           <div>
             ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${l.status === 'live' ? '🔴 Join Live Class ↗' : 'Open Class Link ↗'}</a>` : '<span class="muted-text">Link coming soon</span>'}
@@ -908,11 +1068,11 @@
         `;
         media.appendChild(banner);
 
-        const ytId = extractYouTubeId(clean);
-        if (ytId) {
+        const embedUrl = extractYouTubeEmbed(clean);
+        if (embedUrl) {
           const iframe = document.createElement('iframe');
           iframe.className = 'video-embed';
-          iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}`;
+          iframe.src = embedUrl;
           iframe.allowFullscreen = true;
           media.appendChild(iframe);
         }
@@ -1166,6 +1326,7 @@
       $('teachName').value = existing.name;
       $('teachAvatar').value = existing.avatar || '👨‍🏫';
       $('teachSubject').value = existing.subject || '';
+      $('teachLanguage').value = existing.language || 'English';
       $('teachQual').value = existing.qualification || '';
       $('teachBio').value = existing.bio || '';
       $('teachUrl').value = existing.contact_url || '';
@@ -1176,6 +1337,7 @@
       $('teachName').value = '';
       $('teachAvatar').value = '👨‍🏫';
       $('teachSubject').value = '';
+      $('teachLanguage').value = 'English';
       $('teachQual').value = '';
       $('teachBio').value = '';
       $('teachUrl').value = '';
@@ -1194,6 +1356,7 @@
       name: $('teachName').value.trim(),
       avatar: $('teachAvatar').value.trim() || '👩‍🏫',
       subject: $('teachSubject').value.trim(),
+      language: $('teachLanguage').value,
       qualification: $('teachQual').value.trim(),
       bio: $('teachBio').value.trim(),
       contact_url: $('teachUrl').value.trim()
@@ -1327,6 +1490,104 @@
     }
   }
 
+  // Video / Marathon Modal
+  function openVideoModal(existing = null) {
+    if (!state.isAdmin) return;
+    $('videoError').classList.add('hidden');
+    populateSelects();
+    if (existing) {
+      $('videoModalTitle').textContent = 'Edit Long Video / Marathon';
+      $('editVideoId').value = String(existing.id);
+      $('vidTitle').value = existing.title;
+      $('vidCategory').value = existing.category || 'medical';
+      $('vidBranch').value = existing.branch || '';
+      $('vidLanguage').value = existing.language || 'English';
+      $('vidTeacher').value = existing.teacher_id ? String(existing.teacher_id) : '';
+      $('vidDurationType').value = existing.duration_type || 'marathon';
+      $('vidDurationLabel').value = existing.duration_label || '';
+      $('vidSubject').value = existing.subject_id ? String(existing.subject_id) : '';
+      $('vidTags').value = existing.tags || '';
+      $('vidUrl').value = existing.video_url || '';
+      $('vidDesc').value = existing.description || '';
+      $('deleteVideoBtn').classList.remove('hidden');
+    } else {
+      $('videoModalTitle').textContent = 'Add Long Video / Marathon';
+      $('editVideoId').value = '';
+      $('vidTitle').value = '';
+      $('vidCategory').value = state.videoCatFilter !== 'all' ? state.videoCatFilter : 'medical';
+      $('vidBranch').value = '';
+      $('vidLanguage').value = state.videoLangFilter !== 'all' ? state.videoLangFilter : 'English';
+      $('vidTeacher').value = '';
+      $('vidDurationType').value = 'marathon';
+      $('vidDurationLabel').value = '';
+      $('vidSubject').value = '';
+      $('vidTags').value = '';
+      $('vidUrl').value = '';
+      $('vidDesc').value = '';
+      $('deleteVideoBtn').classList.add('hidden');
+    }
+    $('videoModal').classList.remove('hidden');
+    $('vidTitle').focus();
+  }
+
+  async function handleVideoSubmit(e) {
+    e.preventDefault();
+    const errEl = $('videoError');
+    errEl.classList.add('hidden');
+    const editId = $('editVideoId').value;
+    const payload = {
+      title: $('vidTitle').value.trim(),
+      category: $('vidCategory').value,
+      branch: $('vidBranch').value.trim(),
+      language: $('vidLanguage').value,
+      teacher_id: $('vidTeacher').value || null,
+      duration_type: $('vidDurationType').value,
+      duration_label: $('vidDurationLabel').value.trim(),
+      subject_id: $('vidSubject').value || null,
+      tags: $('vidTags').value.trim(),
+      video_url: $('vidUrl').value.trim(),
+      description: $('vidDesc').value.trim()
+    };
+    try {
+      if (editId) {
+        await api(`/api/videos/${editId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        showToast('Video updated');
+      } else {
+        await api('/api/videos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        showToast('Marathon / Video added!');
+      }
+      $('videoModal').classList.add('hidden');
+      await Promise.all([loadTeachers(), loadVideos()]);
+      if (!$('adminPanelModal').classList.contains('hidden')) await loadAdminOverview();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function handleDeleteVideo() {
+    const id = $('editVideoId').value;
+    if (!id) return;
+    if (!confirm('Delete this marathon / video?')) return;
+    try {
+      await api(`/api/videos/${id}`, { method: 'DELETE' });
+      $('videoModal').classList.add('hidden');
+      showToast('Video deleted');
+      await Promise.all([loadTeachers(), loadVideos()]);
+    } catch (err) {
+      $('videoError').textContent = err.message;
+      $('videoError').classList.remove('hidden');
+    }
+  }
+
   // Auth + Forgot Password
   function showLoginView(showRecover = false) {
     $('loginError').classList.add('hidden');
@@ -1425,8 +1686,8 @@
     const st = d.stats || {};
     const cards = [
       { label: 'Total Materials', value: st.total || 0 },
+      { label: 'Long Videos & Marathons', value: st.video_count || 0 },
       { label: 'Public Materials', value: st.public_count || 0 },
-      { label: 'Private Materials', value: st.private_count || 0 },
       { label: 'Teachers', value: st.teacher_count || 0 },
       { label: 'Live Now', value: st.live_now_count || 0 },
       { label: 'Total Views', value: st.total_views || 0 }
@@ -1658,6 +1919,7 @@
       searchTimer = setTimeout(() => {
         if (state.view === 'teachers') renderTeachersView();
         else if (state.view === 'live') renderLiveView();
+        else if (state.view.startsWith('videos')) renderVideosView();
         else loadMaterials();
       }, 180);
     });
@@ -1668,7 +1930,39 @@
       $('clearSearchBtn').classList.add('hidden');
       if (state.view === 'teachers') renderTeachersView();
       else if (state.view === 'live') renderLiveView();
+      else if (state.view.startsWith('videos')) renderVideosView();
       else loadMaterials();
+    });
+
+    document.querySelectorAll('#videoCategoryChips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.videoCatFilter = chip.dataset.vcat;
+        document.querySelectorAll('#videoCategoryChips .chip').forEach((c) => {
+          c.classList.toggle('active', c === chip);
+        });
+        populateVideoBranchOptions();
+        renderVideosView();
+      });
+    });
+
+    $('videoBranchSelect').addEventListener('change', (e) => {
+      state.videoBranchFilter = e.target.value;
+      renderVideosView();
+    });
+
+    $('videoLangSelect').addEventListener('change', (e) => {
+      state.videoLangFilter = e.target.value;
+      renderVideosView();
+    });
+
+    document.querySelectorAll('#teacherLangChips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.teacherLangFilter = chip.dataset.tlang;
+        document.querySelectorAll('#teacherLangChips .chip').forEach((c) => {
+          c.classList.toggle('active', c === chip);
+        });
+        renderTeachersView();
+      });
     });
 
     $('openAddModalBtn').addEventListener('click', () => openMaterialModal());
@@ -1676,6 +1970,7 @@
     $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
     $('addTeacherBtn').addEventListener('click', () => openTeacherModal());
     $('addLiveBtn').addEventListener('click', () => openLiveModal());
+    $('addVideoBtn').addEventListener('click', () => openVideoModal());
     $('openAdminPanelBtn').addEventListener('click', () => openAdminPanel('overview'));
     $('openQuickAdminBtn').addEventListener('click', () => openAdminPanel('content'));
 
@@ -1695,6 +1990,7 @@
       tab.addEventListener('click', () => switchAdminTab(tab.dataset.atab));
     });
     $('apQuickAddMat').addEventListener('click', () => openMaterialModal());
+    $('apQuickAddVideo').addEventListener('click', () => openVideoModal());
     $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
     $('apQuickAddTeacher').addEventListener('click', () => openTeacherModal());
     $('apQuickAddLive').addEventListener('click', () => openLiveModal());
@@ -1789,6 +2085,8 @@
     $('deleteTeacherBtn').addEventListener('click', handleDeleteTeacher);
     $('liveForm').addEventListener('submit', handleLiveSubmit);
     $('deleteLiveBtn').addEventListener('click', handleDeleteLive);
+    $('videoForm').addEventListener('submit', handleVideoSubmit);
+    $('deleteVideoBtn').addEventListener('click', handleDeleteVideo);
 
     document.querySelectorAll('.close-modal').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
@@ -1879,7 +2177,7 @@
         e.preventDefault();
         $('searchInput').focus();
       } else if (e.key === 'Escape') {
-        ['materialModal', 'subjectModal', 'teacherModal', 'liveModal', 'loginModal', 'adminPanelModal'].forEach((id) => {
+        ['materialModal', 'subjectModal', 'teacherModal', 'liveModal', 'videoModal', 'loginModal', 'adminPanelModal'].forEach((id) => {
           $(id).classList.add('hidden');
         });
         if (!$('readerOverlay').classList.contains('hidden')) closeReader();
@@ -1890,7 +2188,7 @@
   async function init() {
     bindEvents();
     await Promise.all([loadSettings(), loadAuth()]);
-    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadMaterials()]);
+    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
 
     const deepId = new URLSearchParams(window.location.search).get('material');
     if (deepId && /^\d+$/.test(deepId)) {
