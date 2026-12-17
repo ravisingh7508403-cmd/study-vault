@@ -18,6 +18,7 @@ const {
   BPHARM_SYLLABUS,
   BPHARM_LIVE
 } = require('./bpharm-seeds');
+const { CHAPTER_MARATHON_SEEDS } = require('./chapter-marathon-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
@@ -644,7 +645,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
     }
   }
 
-  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS]) {
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS]) {
     const key = `${category}::${title.toLowerCase()}`;
     if (!existingVideoKeys.has(key)) {
       insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);

@@ -210,6 +210,27 @@ for (const [semBranch, subjTitle, teacherName, url, durClass, durMarathon, desc,
     url,
     `${tags}, marathon`
   ]);
+  // 3) Individual Unit / Chapter-Wise Marathon Classes (Unit 1 to Unit 5)
+  const unitParts = desc.split(/\s*\|\s*/).filter((u) => /^Unit\s+\d+:/i.test(u));
+  for (const unitText of unitParts) {
+    const unitNumMatch = unitText.match(/^(Unit\s+\d+):\s*(.+)$/i);
+    if (!unitNumMatch) continue;
+    const unitLabel = unitNumMatch[1];
+    const unitTopics = unitNumMatch[2].replace(/\.$/, '');
+    BPHARM_VIDEOS.push([
+      'B.Pharm (All 4 Years)',
+      teacherName,
+      'bpharm',
+      semBranch,
+      'Hindi',
+      'marathon',
+      '1h 30m Chapter Marathon',
+      `${subjTitle} (${unitLabel}) — Chapter-Wise Marathon`,
+      `${semBranch} • ${unitLabel} Marathon Class: ${unitTopics}.`,
+      url,
+      `${tags}, chapter-wise, ${unitLabel.toLowerCase().replace(/\s+/g, '-')}, marathon`
+    ]);
+  }
 }
 
 const BPHARM_SYLLABUS = [
