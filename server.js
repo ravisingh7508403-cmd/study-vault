@@ -537,7 +537,8 @@ async function handleApi(req, res, urlObj) {
   // Teachers
   if (pathname === '/api/teachers' && method === 'GET') {
     const language = urlObj.searchParams.get('language') || undefined;
-    sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language }) });
+    const section = urlObj.searchParams.get('section') || undefined;
+    sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language, section }) });
     return true;
   }
 
@@ -550,18 +551,31 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const contactUrl = String(body.contact_url || '').trim();
+    const telegramUrl = String(body.telegram_url || '').trim();
+    const twitterUrl = String(body.twitter_url || '').trim();
     if (contactUrl && !isValidHttpUrl(contactUrl)) {
       sendError(res, 400, 'Contact / Channel URL must start with http:// or https://');
+      return true;
+    }
+    if (telegramUrl && !isValidHttpUrl(telegramUrl)) {
+      sendError(res, 400, 'Telegram URL must start with http:// or https://');
+      return true;
+    }
+    if (twitterUrl && !isValidHttpUrl(twitterUrl)) {
+      sendError(res, 400, 'Twitter / X URL must start with http:// or https://');
       return true;
     }
     const teacher = db.createTeacher({
       name,
       subject: String(body.subject || '').trim(),
+      section: String(body.section || 'general').trim() || 'general',
       qualification: String(body.qualification || '').trim(),
       language: String(body.language || 'English').trim() || 'English',
       bio: String(body.bio || '').trim(),
       avatar: String(body.avatar || '👩‍🏫').trim() || '👩‍🏫',
-      contact_url: contactUrl
+      contact_url: contactUrl,
+      telegram_url: telegramUrl,
+      twitter_url: twitterUrl
     });
     sendJson(res, 201, { teacher });
     return true;
@@ -581,10 +595,20 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 400, 'Contact / Channel URL must start with http:// or https://');
         return true;
       }
+      if (body.telegram_url !== undefined && body.telegram_url !== '' && !isValidHttpUrl(String(body.telegram_url).trim())) {
+        sendError(res, 400, 'Telegram URL must start with http:// or https://');
+        return true;
+      }
+      if (body.twitter_url !== undefined && body.twitter_url !== '' && !isValidHttpUrl(String(body.twitter_url).trim())) {
+        sendError(res, 400, 'Twitter / X URL must start with http:// or https://');
+        return true;
+      }
       const teacher = db.updateTeacher(id, {
         ...body,
         name: body.name !== undefined ? String(body.name).trim() : undefined,
-        contact_url: body.contact_url !== undefined ? String(body.contact_url).trim() : undefined
+        contact_url: body.contact_url !== undefined ? String(body.contact_url).trim() : undefined,
+        telegram_url: body.telegram_url !== undefined ? String(body.telegram_url).trim() : undefined,
+        twitter_url: body.twitter_url !== undefined ? String(body.twitter_url).trim() : undefined
       });
       if (!teacher) {
         sendError(res, 404, 'Teacher not found.');
@@ -904,6 +928,11 @@ async function handleApi(req, res, urlObj) {
 const server = http.createServer(async (req, res) => {
   try {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+    if (urlObj.pathname === '/health' || urlObj.pathname === '/api/health') {
+      sendJson(res, 200, { ok: true, service: 'study-vault', uptime: Math.round(process.uptime()) });
+      return;
+    }
 
     if (urlObj.pathname.startsWith('/api/')) {
       const handled = await handleApi(req, res, urlObj);

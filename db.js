@@ -2,6 +2,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const {
+  SUBJECT_SEEDS,
+  TEACHER_SEEDS,
+  VIDEO_SEEDS,
+  MATERIAL_SEEDS,
+  LIVE_SEEDS
+} = require('./seed-data');
+
+const VALID_VIDEO_CATEGORIES = [
+  'medical',
+  'neet',
+  'jee',
+  'boards',
+  'arts',
+  'class1to8',
+  'ssc',
+  'uppp',
+  'railway',
+  'general'
+];
 
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -82,7 +102,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
     teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'boards', 'general')),
+    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
     branch TEXT NOT NULL DEFAULT '',
     language TEXT NOT NULL DEFAULT 'English',
     duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -117,6 +137,47 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_materials_teacher ON materials(teacher_i
 const teacherColumns = db.prepare('PRAGMA table_info(teachers)').all();
 if (!teacherColumns.some((c) => c.name === 'language')) {
   db.exec("ALTER TABLE teachers ADD COLUMN language TEXT NOT NULL DEFAULT 'English'");
+}
+if (!teacherColumns.some((c) => c.name === 'section')) {
+  db.exec("ALTER TABLE teachers ADD COLUMN section TEXT NOT NULL DEFAULT 'general'");
+}
+if (!teacherColumns.some((c) => c.name === 'telegram_url')) {
+  db.exec("ALTER TABLE teachers ADD COLUMN telegram_url TEXT NOT NULL DEFAULT ''");
+}
+if (!teacherColumns.some((c) => c.name === 'twitter_url')) {
+  db.exec("ALTER TABLE teachers ADD COLUMN twitter_url TEXT NOT NULL DEFAULT ''");
+}
+
+// Expand video_courses category CHECK constraint if migrating an older DB
+const videoSchemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'video_courses'").get();
+if (videoSchemaRow && videoSchemaRow.sql && !videoSchemaRow.sql.includes("'railway'")) {
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    BEGIN TRANSACTION;
+    CREATE TABLE video_courses_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+      teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+      branch TEXT NOT NULL DEFAULT '',
+      language TEXT NOT NULL DEFAULT 'English',
+      duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
+      duration_label TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      video_url TEXT NOT NULL DEFAULT '',
+      tags TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO video_courses_new SELECT * FROM video_courses;
+    DROP TABLE video_courses;
+    ALTER TABLE video_courses_new RENAME TO video_courses;
+    CREATE INDEX IF NOT EXISTS idx_videos_category ON video_courses(category);
+    CREATE INDEX IF NOT EXISTS idx_videos_language ON video_courses(language);
+    COMMIT;
+    PRAGMA foreign_keys = ON;
+  `);
 }
 
 function getSetting(key) {
@@ -248,12 +309,9 @@ function seedInitialData() {
   const ensureSubject = db.prepare(
     'INSERT OR IGNORE INTO subjects (name, color, icon) VALUES (?, ?, ?)'
   );
-  ensureSubject.run('Computer Science', '#4f46e5', '💻');
-  ensureSubject.run('Mathematics', '#0891b2', '📐');
-  ensureSubject.run('Science', '#059669', '🔬');
-  ensureSubject.run('Medical Science', '#e11d48', '🩺');
-  ensureSubject.run('Board Classes (9–12)', '#7c3aed', '🏫');
-  ensureSubject.run('General & Revision', '#d97706', '📝');
+  for (const [name, color, icon] of SUBJECT_SEEDS) {
+    ensureSubject.run(name, color, icon);
+  }
 
   const getSubId = (name) => {
     const row = db.prepare('SELECT id FROM subjects WHERE name = ?').get(name);
@@ -265,34 +323,29 @@ function seedInitialData() {
   const medId = getSubId('Medical Science');
   const boardId = getSubId('Board Classes (9–12)');
 
-  // Seed multilingual teachers (English, Hindi, Tamil, Malayalam, Gujarati, Marathi)
-  const { teacherCount } = db.prepare('SELECT COUNT(*) AS teacherCount FROM teachers').get();
-  if (teacherCount <= 1) {
-    const existingNames = new Set(
-      db.prepare('SELECT name FROM teachers').all().map((t) => t.name.toLowerCase())
-    );
-    const insTeacher = db.prepare(`
-      INSERT INTO teachers (name, subject, qualification, language, bio, avatar, contact_url)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
+  // Idempotently seed all Indian & multilingual teachers
+  const existingTeachers = new Map(
+    db.prepare('SELECT id, name, section FROM teachers').all().map((t) => [t.name.toLowerCase(), t])
+  );
+  const insTeacher = db.prepare(`
+    INSERT INTO teachers (name, subject, section, qualification, language, bio, avatar, contact_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const updTeacherSection = db.prepare('UPDATE teachers SET section = ? WHERE id = ?');
 
-    const starterTeachers = [
-      ['Ravi Singh', 'Core Subjects & Revision', 'StudyVault Mentor', 'Hindi', 'Sharing organized study notes, PDFs, and exam revision guides freely for students.', '👨‍🏫', ''],
-      ['Dr. Ananya Rao', 'Anatomy, Physiology, Pathology & Surgery', 'MBBS, MD • Medical Science', 'English', 'Long-form medical science marathon lectures covering pre-clinical, para-clinical, and clinical branches.', '👩‍⚕️', 'https://www.youtube.com/results?search_query=medical+anatomy+physiology+marathon+lecture'],
-      ['Dr. Vivek Verma', 'Pharmacology, Medicine, FMT & PSM', 'MBBS, MD • Medical Science', 'Hindi', 'Hindi-medium medical marathon classes, high-yield clinical tables, and rapid revision sessions.', '🩺', 'https://www.youtube.com/results?search_query=mbbs+pharmacology+medicine+marathon+hindi'],
-      ['Prof. Karthik Subramanian', 'Pediatrics & Class 12 Board Biology', 'M.Sc, Medical & NEET Educator', 'Tamil', 'Tamil-medium long classes for Board Biology (Class 10–12) and core medical foundation topics.', '👨‍🏫', 'https://www.youtube.com/results?search_query=class+12+biology+one+shot+tamil'],
-      ['Dr. Meera Nair', 'Biochemistry, Microbiology & Class 11 Bio', 'MBBS, PhD • Medical Educator', 'Malayalam', 'Malayalam-medium concept marathons for Biochemistry, Microbiology, and Board Biology.', '👩‍⚕️', 'https://www.youtube.com/results?search_query=biochemistry+microbiology+malayalam+lecture'],
-      ['Prof. Parth Patel', 'Ophthalmology, ENT & Class 10 Maths', 'M.Sc • Medical & Board Educator', 'Gujarati', 'Gujarati-medium long classes for Class 9–12 Board Maths/Science and medical revision.', '👨‍🏫', 'https://www.youtube.com/results?search_query=class+10+maths+gujarati+one+shot'],
-      ['Prof. Sneha Deshmukh', 'Dermatology, Psychiatry & Class 10 Science', 'M.Sc, B.Ed • Board & Medical Mentor', 'Marathi', 'Marathi-medium full chapter long classes for SSC/HSC Board students and allied medical sciences.', '👩‍🏫', 'https://www.youtube.com/results?search_query=class+10+science+marathi+one+shot']
-    ];
-
-    for (const row of starterTeachers) {
-      if (!existingNames.has(row[0].toLowerCase())) {
-        insTeacher.run(...row);
-      }
+  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of TEACHER_SEEDS) {
+    const existing = existingTeachers.get(name.toLowerCase());
+    if (!existing) {
+      insTeacher.run(name, subject, section, qualification, language, bio, avatar, contactUrl);
+    } else if ((!existing.section || existing.section === 'general') && section !== 'general') {
+      updTeacherSection.run(section, existing.id);
     }
   }
 
+  const getTeacherByName = (name) => {
+    const row = db.prepare('SELECT id FROM teachers WHERE LOWER(name) = LOWER(?) LIMIT 1').get(name);
+    return row ? row.id : null;
+  };
   const getTeacherId = (lang) => {
     const row = db.prepare('SELECT id FROM teachers WHERE language = ? ORDER BY id ASC LIMIT 1').get(lang);
     return row ? row.id : null;
@@ -306,12 +359,11 @@ function seedInitialData() {
 
   // Seed starter notes/links if materials table is empty
   const { matCount } = db.prepare('SELECT COUNT(*) AS matCount FROM materials').get();
+  const insertMaterial = db.prepare(`
+    INSERT INTO materials (subject_id, teacher_id, type, title, content, url, tags, status, pinned, is_public)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
   if (matCount === 0) {
-    const insertMaterial = db.prepare(`
-      INSERT INTO materials (subject_id, teacher_id, type, title, content, url, tags, status, pinned, is_public)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `);
-
     insertMaterial.run(
       csId,
       hiTeacher,
@@ -319,16 +371,13 @@ function seedInitialData() {
       'Welcome to StudyVault — Free Study Notes, Marathons & Learning Hub',
       `# Welcome to StudyVault
 
-Your single place to **read, watch marathons, and revise** study materials whenever you need them.
+Your single place to **read, watch marathons, and revise** study materials across Medical, NEET, JEE, Boards (9–12), Arts, Class 1–8, SSC, UP Police & Railway NTPC.
 
 ## What You Can Explore
-- **Library**: Browse Notes, PDFs, and Links by Subject or Teacher.
-- **🎬 Long Videos & Marathons**: Full marathons across **all branches of Medical Science**, **Board Classes (Class 9–12)**, and **local languages** (English, Hindi, Tamil, Malayalam, Gujarati, Marathi).
-- **👩‍🏫 Teachers**: Filter faculty by language and open all materials taught by them.
-- **🔴 Live Classes**: Join live doubt sessions or watch upcoming/recorded streams.
-
-## For Admin
-- Click **🔐 Admin Login** in the sidebar to add/edit materials, upload PDFs, add new long marathon videos, and manage teachers.`,
+- **Library**: Browse Notes, PDFs, and Exam Roadmaps by Subject or Teacher.
+- **🎬 Sections & Marathons**: Dedicated icons & playlists for **Medical**, **NEET**, **JEE**, **Boards**, **Arts**, **Class 1–8**, **SSC**, **UP Police**, and **Railway NTPC**.
+- **👩‍🏫 Indian Teachers**: 40+ verified free Indian teachers on YouTube & local languages.
+- **🔴 Live Classes**: Join live doubt sessions or watch upcoming/recorded streams.`,
       '',
       'guide, study-tips',
       'reading',
@@ -371,13 +420,26 @@ Your single place to **read, watch marathons, and revise** study materials whene
     );
   }
 
-  // Seed Live Sessions if empty
-  const { liveCount } = db.prepare('SELECT COUNT(*) AS liveCount FROM live_sessions').get();
-  if (liveCount === 0) {
-    db.prepare(`
-      INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, scheduled_at, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
+  // Idempotently add section roadmap notes
+  const existingMatTitles = new Set(
+    db.prepare('SELECT title FROM materials').all().map((m) => m.title.toLowerCase())
+  );
+  for (const [subName, tName, type, title, content, url, tags, status, pinned] of MATERIAL_SEEDS) {
+    if (!existingMatTitles.has(title.toLowerCase())) {
+      insertMaterial.run(getSubId(subName), getTeacherByName(tName), type, title, content, url, tags, status, pinned);
+    }
+  }
+
+  // Idempotently seed Live Sessions
+  const existingLiveTitles = new Set(
+    db.prepare('SELECT title FROM live_sessions').all().map((l) => l.title.toLowerCase())
+  );
+  const insLive = db.prepare(`
+    INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, scheduled_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  if (existingLiveTitles.size === 0) {
+    insLive.run(
       medId || csId,
       hiTeacher,
       'Exam Doubt Solving & Quick Revision Session',
@@ -387,140 +449,153 @@ Your single place to **read, watch marathons, and revise** study materials whene
       'upcoming'
     );
   }
+  for (const [subName, tName, title, desc, streamUrl, sched, status] of LIVE_SEEDS) {
+    if (!existingLiveTitles.has(title.toLowerCase())) {
+      insLive.run(getSubId(subName), getTeacherByName(tName), title, desc, streamUrl, sched, status);
+    }
+  }
 
-  // Seed Long Videos & Marathons (All Medical Science Branches + Under-Boards Long Classes + Local Languages)
-  const { videoCount } = db.prepare('SELECT COUNT(*) AS videoCount FROM video_courses').get();
-  if (videoCount === 0) {
-    const insVideo = db.prepare(`
-      INSERT INTO video_courses (
-        subject_id, teacher_id, category, branch, language,
-        duration_type, duration_label, title, description, video_url, tags
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+  // Idempotently seed Video Courses & Marathons across all sections
+  const existingVideoKeys = new Set(
+    db.prepare('SELECT category, title FROM video_courses').all().map((v) => `${v.category}::${v.title.toLowerCase()}`)
+  );
+  const insVideo = db.prepare(`
+    INSERT INTO video_courses (
+      subject_id, teacher_id, category, branch, language,
+      duration_type, duration_label, title, description, video_url, tags
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
-    const seedVideos = [
-      // Medical Science - All Major Branches
-      [medId, enTeacher, 'medical', 'Anatomy', 'English', 'marathon', '8h 30m Marathon',
-        'Complete Human Anatomy Marathon (Upper/Lower Limb, Thorax, Abdomen & Neuroanatomy)',
-        'High-yield osteology, brachial plexus, cranial nerves, blood supply, and clinical correlations across all regions.',
-        'https://www.youtube.com/results?search_query=complete+human+anatomy+marathon+mbbs',
-        'anatomy, medical, pre-clinical'],
-      [medId, enTeacher, 'medical', 'Physiology', 'English', 'marathon', '7h 15m Marathon',
-        'Complete Medical Physiology Marathon (CVS, Respiratory, Renal, Endocrine & CNS)',
-        'Full conceptual coverage of action potentials, ECG, respiratory mechanics, GFR, and neurophysiology.',
-        'https://www.youtube.com/results?search_query=complete+medical+physiology+marathon+mbbs',
-        'physiology, medical, pre-clinical'],
-      [medId, mlTeacher, 'medical', 'Biochemistry', 'Malayalam', 'marathon', '6h 00m Marathon',
-        'Biochemistry Full Marathon (Metabolism, Enzymes, Genetics & Clinical Correlations)',
-        'Glycolysis, TCA cycle, urea cycle, lipid metabolism, and metabolic disorders explained clearly in Malayalam.',
-        'https://www.youtube.com/results?search_query=biochemistry+mbbs+marathon+lecture',
-        'biochemistry, medical, malayalam'],
-      [medId, enTeacher, 'medical', 'Pathology', 'English', 'marathon', '9h 00m Marathon',
-        'General & Systemic Pathology Mega Marathon (Cell Injury, Inflammation, Neoplasia & Hematology)',
-        'Complete pathology slides, Robbins high-yield mechanisms, anemias, leukemias, and organ pathology.',
-        'https://www.youtube.com/results?search_query=complete+pathology+marathon+mbbs',
-        'pathology, medical, para-clinical'],
-      [medId, hiTeacher, 'medical', 'Pharmacology', 'Hindi', 'marathon', '7h 45m Marathon',
-        'Complete Pharmacology Marathon (ANS, CVS, Antimicrobials, CNS & Chemotherapy)',
-        'Drug classifications, mechanisms of action, side effects, and clinical uses explained in Hindi.',
-        'https://www.youtube.com/results?search_query=complete+pharmacology+marathon+hindi',
-        'pharmacology, medical, hindi'],
-      [medId, mlTeacher, 'medical', 'Microbiology', 'Malayalam', 'marathon', '6h 30m Marathon',
-        'Microbiology Full Marathon (Bacteriology, Virology, Mycology, Parasitology & Immunology)',
-        'Lab diagnosis, staining, culture media, and infectious disease syndromes covered in one marathon.',
-        'https://www.youtube.com/results?search_query=microbiology+complete+marathon+mbbs',
-        'microbiology, medical, malayalam'],
-      [medId, hiTeacher, 'medical', 'Forensic Medicine (FMT)', 'Hindi', 'long_class', '4h 20m Long Class',
-        'Forensic Medicine & Toxicology (FMT) Complete Revision Marathon',
-        'IPC/BNS sections, autopsy, asphyxia, firearm injuries, and clinical toxicology in Hindi.',
-        'https://www.youtube.com/results?search_query=forensic+medicine+fmt+marathon+hindi',
-        'fmt, forensic, medical, hindi'],
-      [medId, hiTeacher, 'medical', 'Community Medicine (PSM)', 'Hindi', 'marathon', '6h 15m Marathon',
-        'Community Medicine (PSM) Full Marathon (Epidemiology, Biostatistics & Health Programs)',
-        'Study designs, screening tests, immunization schedules, and national health programs in Hindi.',
-        'https://www.youtube.com/results?search_query=community+medicine+psm+marathon+hindi',
-        'psm, community-medicine, medical, hindi'],
-      [medId, hiTeacher, 'medical', 'General Medicine', 'Hindi', 'marathon', '10h 00m Marathon',
-        'General Medicine Clinical Marathon (Cardiology, Pulmonology, Nephrology, GI & Neurology)',
-        'Bedside clinical signs, ECG/ABG interpretation, and management protocols in Hindi.',
-        'https://www.youtube.com/results?search_query=general+medicine+marathon+mbbs+hindi',
-        'medicine, clinical, medical, hindi'],
-      [medId, enTeacher, 'medical', 'General Surgery', 'English', 'marathon', '8h 00m Marathon',
-        'General Surgery Complete Marathon (Trauma, GI, Hepatobiliary, Thyroid & Urology)',
-        'Surgical emergencies, TNM staging, shock management, and operative principles.',
-        'https://www.youtube.com/results?search_query=general+surgery+marathon+mbbs',
-        'surgery, clinical, medical'],
-      [medId, enTeacher, 'medical', 'Obstetrics & Gynaecology (OBG)', 'English', 'marathon', '7h 30m Marathon',
-        'Obstetrics & Gynaecology (OBG) Complete Marathon',
-        'Antenatal care, labor stages, high-risk pregnancy, PCOS, and gynecologic oncology.',
-        'https://www.youtube.com/results?search_query=obg+obstetrics+gynaecology+marathon+mbbs',
-        'obg, clinical, medical'],
-      [medId, taTeacher, 'medical', 'Pediatrics', 'Tamil', 'long_class', '4h 50m Long Class',
-        'Pediatrics Complete Revision Class (Neonatology, Growth Milestones & Immunization)',
-        'Neonatal resuscitation, congenital heart diseases, and pediatric emergencies explained in Tamil.',
-        'https://www.youtube.com/results?search_query=pediatrics+mbbs+revision+lecture',
-        'pediatrics, medical, tamil'],
-      [medId, enTeacher, 'medical', 'Orthopaedics', 'English', 'long_class', '3h 40m Long Class',
-        'Orthopaedics High-Yield Long Class (Fractures, Nerve Injuries, Bone Tumors & Spine)',
-        'Named fractures, splints, osteomyelitis, and trauma management.',
-        'https://www.youtube.com/results?search_query=orthopaedics+mbbs+marathon+lecture',
-        'orthopaedics, medical'],
-      [medId, guTeacher, 'medical', 'Ophthalmology & ENT', 'Gujarati', 'long_class', '4h 10m Long Class',
-        'Ophthalmology & ENT Combined Long Revision Class',
-        'Glaucoma, cataract, retinal disorders, ear anatomy, audiometry, and sinusitis explained in Gujarati.',
-        'https://www.youtube.com/results?search_query=ophthalmology+ent+mbbs+marathon',
-        'ophthalmology, ent, medical, gujarati'],
-      [medId, mrTeacher, 'medical', 'Dermatology & Psychiatry', 'Marathi', 'long_class', '3h 30m Long Class',
-        'Dermatology & Psychiatry Complete Revision Class',
-        'Skin lesions, leprosy, fungal infections, mood disorders, and psychopharmacology in Marathi.',
-        'https://www.youtube.com/results?search_query=dermatology+psychiatry+mbbs+marathon',
-        'dermatology, psychiatry, medical, marathi'],
-      [medId, enTeacher, 'medical', 'Radiology & Anaesthesia', 'English', 'long_class', '3h 15m Long Class',
-        'Radiology & Anaesthesia High-Yield Long Class',
-        'Chest X-ray signs, CT/MRI basics, airway management, spinal anaesthesia, and inhalational agents.',
-        'https://www.youtube.com/results?search_query=radiology+anaesthesia+mbbs+marathon',
-        'radiology, anaesthesia, medical'],
+  const legacyVideos = [
+    [medId, enTeacher, 'medical', 'Anatomy', 'English', 'marathon', '8h 30m Marathon',
+      'Complete Human Anatomy Marathon (Upper/Lower Limb, Thorax, Abdomen & Neuroanatomy)',
+      'High-yield osteology, brachial plexus, cranial nerves, blood supply, and clinical correlations across all regions.',
+      'https://www.youtube.com/results?search_query=complete+human+anatomy+marathon+mbbs',
+      'anatomy, medical, pre-clinical'],
+    [medId, enTeacher, 'medical', 'Physiology', 'English', 'marathon', '7h 15m Marathon',
+      'Complete Medical Physiology Marathon (CVS, Respiratory, Renal, Endocrine & CNS)',
+      'Full conceptual coverage of action potentials, ECG, respiratory mechanics, GFR, and neurophysiology.',
+      'https://www.youtube.com/results?search_query=complete+medical+physiology+marathon+mbbs',
+      'physiology, medical, pre-clinical'],
+    [medId, mlTeacher, 'medical', 'Biochemistry', 'Malayalam', 'marathon', '6h 00m Marathon',
+      'Biochemistry Full Marathon (Metabolism, Enzymes, Genetics & Clinical Correlations)',
+      'Glycolysis, TCA cycle, urea cycle, lipid metabolism, and metabolic disorders explained clearly in Malayalam.',
+      'https://www.youtube.com/results?search_query=biochemistry+mbbs+marathon+lecture',
+      'biochemistry, medical, malayalam'],
+    [medId, enTeacher, 'medical', 'Pathology', 'English', 'marathon', '9h 00m Marathon',
+      'General & Systemic Pathology Mega Marathon (Cell Injury, Inflammation, Neoplasia & Hematology)',
+      'Complete pathology slides, Robbins high-yield mechanisms, anemias, leukemias, and organ pathology.',
+      'https://www.youtube.com/results?search_query=complete+pathology+marathon+mbbs',
+      'pathology, medical, para-clinical'],
+    [medId, hiTeacher, 'medical', 'Pharmacology', 'Hindi', 'marathon', '7h 45m Marathon',
+      'Complete Pharmacology Marathon (ANS, CVS, Antimicrobials, CNS & Chemotherapy)',
+      'Drug classifications, mechanisms of action, side effects, and clinical uses explained in Hindi.',
+      'https://www.youtube.com/results?search_query=complete+pharmacology+marathon+hindi',
+      'pharmacology, medical, hindi'],
+    [medId, mlTeacher, 'medical', 'Microbiology', 'Malayalam', 'marathon', '6h 30m Marathon',
+      'Microbiology Full Marathon (Bacteriology, Virology, Mycology, Parasitology & Immunology)',
+      'Lab diagnosis, staining, culture media, and infectious disease syndromes covered in one marathon.',
+      'https://www.youtube.com/results?search_query=microbiology+complete+marathon+mbbs',
+      'microbiology, medical, malayalam'],
+    [medId, hiTeacher, 'medical', 'Forensic Medicine (FMT)', 'Hindi', 'long_class', '4h 20m Long Class',
+      'Forensic Medicine & Toxicology (FMT) Complete Revision Marathon',
+      'IPC/BNS sections, autopsy, asphyxia, firearm injuries, and clinical toxicology in Hindi.',
+      'https://www.youtube.com/results?search_query=forensic+medicine+fmt+marathon+hindi',
+      'fmt, forensic, medical, hindi'],
+    [medId, hiTeacher, 'medical', 'Community Medicine (PSM)', 'Hindi', 'marathon', '6h 15m Marathon',
+      'Community Medicine (PSM) Full Marathon (Epidemiology, Biostatistics & Health Programs)',
+      'Study designs, screening tests, immunization schedules, and national health programs in Hindi.',
+      'https://www.youtube.com/results?search_query=community+medicine+psm+marathon+hindi',
+      'psm, community-medicine, medical, hindi'],
+    [medId, hiTeacher, 'medical', 'General Medicine', 'Hindi', 'marathon', '10h 00m Marathon',
+      'General Medicine Clinical Marathon (Cardiology, Pulmonology, Nephrology, GI & Neurology)',
+      'Bedside clinical signs, ECG/ABG interpretation, and management protocols in Hindi.',
+      'https://www.youtube.com/results?search_query=general+medicine+marathon+mbbs+hindi',
+      'medicine, clinical, medical, hindi'],
+    [medId, enTeacher, 'medical', 'General Surgery', 'English', 'marathon', '8h 00m Marathon',
+      'General Surgery Complete Marathon (Trauma, GI, Hepatobiliary, Thyroid & Urology)',
+      'Surgical emergencies, TNM staging, shock management, and operative principles.',
+      'https://www.youtube.com/results?search_query=general+surgery+marathon+mbbs',
+      'surgery, clinical, medical'],
+    [medId, enTeacher, 'medical', 'Obstetrics & Gynaecology (OBG)', 'English', 'marathon', '7h 30m Marathon',
+      'Obstetrics & Gynaecology (OBG) Complete Marathon',
+      'Antenatal care, labor stages, high-risk pregnancy, PCOS, and gynecologic oncology.',
+      'https://www.youtube.com/results?search_query=obg+obstetrics+gynaecology+marathon+mbbs',
+      'obg, clinical, medical'],
+    [medId, taTeacher, 'medical', 'Pediatrics', 'Tamil', 'long_class', '4h 50m Long Class',
+      'Pediatrics Complete Revision Class (Neonatology, Growth Milestones & Immunization)',
+      'Neonatal resuscitation, congenital heart diseases, and pediatric emergencies explained in Tamil.',
+      'https://www.youtube.com/results?search_query=pediatrics+mbbs+revision+lecture',
+      'pediatrics, medical, tamil'],
+    [medId, enTeacher, 'medical', 'Orthopaedics', 'English', 'long_class', '3h 40m Long Class',
+      'Orthopaedics High-Yield Long Class (Fractures, Nerve Injuries, Bone Tumors & Spine)',
+      'Named fractures, splints, osteomyelitis, and trauma management.',
+      'https://www.youtube.com/results?search_query=orthopaedics+mbbs+marathon+lecture',
+      'orthopaedics, medical'],
+    [medId, guTeacher, 'medical', 'Ophthalmology & ENT', 'Gujarati', 'long_class', '4h 10m Long Class',
+      'Ophthalmology & ENT Combined Long Revision Class',
+      'Glaucoma, cataract, retinal disorders, ear anatomy, audiometry, and sinusitis explained in Gujarati.',
+      'https://www.youtube.com/results?search_query=ophthalmology+ent+mbbs+marathon',
+      'ophthalmology, ent, medical, gujarati'],
+    [medId, mrTeacher, 'medical', 'Dermatology & Psychiatry', 'Marathi', 'long_class', '3h 30m Long Class',
+      'Dermatology & Psychiatry Complete Revision Class',
+      'Skin lesions, leprosy, fungal infections, mood disorders, and psychopharmacology in Marathi.',
+      'https://www.youtube.com/results?search_query=dermatology+psychiatry+mbbs+marathon',
+      'dermatology, psychiatry, medical, marathi'],
+    [medId, enTeacher, 'medical', 'Radiology & Anaesthesia', 'English', 'long_class', '3h 15m Long Class',
+      'Radiology & Anaesthesia High-Yield Long Class',
+      'Chest X-ray signs, CT/MRI basics, airway management, spinal anaesthesia, and inhalational agents.',
+      'https://www.youtube.com/results?search_query=radiology+anaesthesia+mbbs+marathon',
+      'radiology, anaesthesia, medical'],
+    [boardId, enTeacher, 'boards', 'Class 12 Physics', 'English', 'marathon', '6h 30m Marathon',
+      'Class 12 Physics Full Syllabus Board Exam Marathon',
+      'Electrostatics, Current Electricity, Magnetism, Optics, and Modern Physics complete derivations and numericals.',
+      'https://www.youtube.com/results?search_query=class+12+physics+full+syllabus+marathon',
+      'class-12, boards, physics, english'],
+    [boardId, hiTeacher, 'boards', 'Class 12 Chemistry', 'Hindi', 'marathon', '6h 00m Marathon',
+      'Class 12 Chemistry Complete NCERT Long Class (Physical, Organic & Inorganic)',
+      'Named organic reactions, coordination compounds, electrochemistry, and board numericals in Hindi.',
+      'https://www.youtube.com/results?search_query=class+12+chemistry+full+syllabus+marathon+hindi',
+      'class-12, boards, chemistry, hindi'],
+    [boardId, taTeacher, 'boards', 'Class 12 Biology', 'Tamil', 'long_class', '5h 15m Long Class',
+      'Class 12 Biology Full Board Marathon (Genetics, Biotechnology & Human Health)',
+      'Complete Tamil-medium long class covering diagrams, Mendelian genetics, and board exam questions.',
+      'https://www.youtube.com/results?search_query=class+12+biology+one+shot+tamil',
+      'class-12, boards, biology, tamil'],
+    [boardId, mlTeacher, 'boards', 'Class 11 Biology', 'Malayalam', 'long_class', '4h 40m Long Class',
+      'Class 11 Biology & Pre-Med Foundation Long Class (Cell Biology & Human Physiology)',
+      'Detailed Malayalam explanation of cell cycle, biomolecules, digestion, circulation, and neural control.',
+      'https://www.youtube.com/results?search_query=plus+one+biology+full+chapter+malayalam',
+      'class-11, boards, biology, malayalam'],
+    [boardId, guTeacher, 'boards', 'Class 10 Mathematics', 'Gujarati', 'marathon', '5h 30m Marathon',
+      'Class 10 Maths Complete Board Exam Marathon (Algebra, Geometry & Trigonometry)',
+      'Full Gujarati-medium board revision covering theorems, quadratic equations, triangles, and statistics.',
+      'https://www.youtube.com/results?search_query=std+10+maths+full+revision+gujarati',
+      'class-10, boards, maths, gujarati'],
+    [boardId, mrTeacher, 'boards', 'Class 10 Science', 'Marathi', 'long_class', '4h 50m Long Class',
+      'Class 10 Science Part 1 & 2 Complete Board Long Class',
+      'Full Marathi-medium marathon covering chemical reactions, electricity, heredity, and environmental management.',
+      'https://www.youtube.com/results?search_query=10th+science+full+revision+marathi',
+      'class-10, boards, science, marathi'],
+    [boardId, enTeacher, 'boards', 'Class 9–12 English', 'English', 'one_shot', '3h 20m Long Class',
+      'Class 9–12 Board English Grammar, Comprehension & Writing Skills Long Class',
+      'Complete letter/article writing formats, tenses, modals, active-passive, and reported speech.',
+      'https://www.youtube.com/results?search_query=class+10+12+english+grammar+marathon',
+      'class-9, class-10, class-12, boards, english']
+  ];
 
-      // Under Boards Students (Class 9–12) Long Classes across Local Languages
-      [boardId, enTeacher, 'boards', 'Class 12 Physics', 'English', 'marathon', '6h 30m Marathon',
-        'Class 12 Physics Full Syllabus Board Exam Marathon',
-        'Electrostatics, Current Electricity, Magnetism, Optics, and Modern Physics complete derivations and numericals.',
-        'https://www.youtube.com/results?search_query=class+12+physics+full+syllabus+marathon',
-        'class-12, boards, physics, english'],
-      [boardId, hiTeacher, 'boards', 'Class 12 Chemistry', 'Hindi', 'marathon', '6h 00m Marathon',
-        'Class 12 Chemistry Complete NCERT Long Class (Physical, Organic & Inorganic)',
-        'Named organic reactions, coordination compounds, electrochemistry, and board numericals in Hindi.',
-        'https://www.youtube.com/results?search_query=class+12+chemistry+full+syllabus+marathon+hindi',
-        'class-12, boards, chemistry, hindi'],
-      [boardId, taTeacher, 'boards', 'Class 12 Biology', 'Tamil', 'long_class', '5h 15m Long Class',
-        'Class 12 Biology Full Board Marathon (Genetics, Biotechnology & Human Health)',
-        'Complete Tamil-medium long class covering diagrams, Mendelian genetics, and board exam questions.',
-        'https://www.youtube.com/results?search_query=class+12+biology+one+shot+tamil',
-        'class-12, boards, biology, tamil'],
-      [boardId, mlTeacher, 'boards', 'Class 11 Biology', 'Malayalam', 'long_class', '4h 40m Long Class',
-        'Class 11 Biology & Pre-Med Foundation Long Class (Cell Biology & Human Physiology)',
-        'Detailed Malayalam explanation of cell cycle, biomolecules, digestion, circulation, and neural control.',
-        'https://www.youtube.com/results?search_query=plus+one+biology+full+chapter+malayalam',
-        'class-11, boards, biology, malayalam'],
-      [boardId, guTeacher, 'boards', 'Class 10 Mathematics', 'Gujarati', 'marathon', '5h 30m Marathon',
-        'Class 10 Maths Complete Board Exam Marathon (Algebra, Geometry & Trigonometry)',
-        'Full Gujarati-medium board revision covering theorems, quadratic equations, triangles, and statistics.',
-        'https://www.youtube.com/results?search_query=std+10+maths+full+revision+gujarati',
-        'class-10, boards, maths, gujarati'],
-      [boardId, mrTeacher, 'boards', 'Class 10 Science', 'Marathi', 'long_class', '4h 50m Long Class',
-        'Class 10 Science Part 1 & 2 Complete Board Long Class',
-        'Full Marathi-medium marathon covering chemical reactions, electricity, heredity, and environmental management.',
-        'https://www.youtube.com/results?search_query=10th+science+full+revision+marathi',
-        'class-10, boards, science, marathi'],
-      [boardId, enTeacher, 'boards', 'Class 9–12 English', 'English', 'one_shot', '3h 20m Long Class',
-        'Class 9–12 Board English Grammar, Comprehension & Writing Skills Long Class',
-        'Complete letter/article writing formats, tenses, modals, active-passive, and reported speech.',
-        'https://www.youtube.com/results?search_query=class+10+12+english+grammar+marathon',
-        'class-9, class-10, class-12, boards, english']
-    ];
-
-    for (const v of seedVideos) {
+  if (existingVideoKeys.size === 0) {
+    for (const v of legacyVideos) {
       insVideo.run(...v);
+      existingVideoKeys.add(`${v[2]}::${v[7].toLowerCase()}`);
+    }
+  }
+
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of VIDEO_SEEDS) {
+    const key = `${category}::${title.toLowerCase()}`;
+    if (!existingVideoKeys.has(key)) {
+      insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);
+      existingVideoKeys.add(key);
     }
   }
 }
@@ -577,7 +652,7 @@ function deleteSubject(id) {
 }
 
 // Teachers
-function listTeachers({ publicOnly = false, language } = {}) {
+function listTeachers({ publicOnly = false, language, section } = {}) {
   const joinCond = publicOnly
     ? 'm.teacher_id = t.id AND m.is_public = 1'
     : 'm.teacher_id = t.id';
@@ -586,6 +661,10 @@ function listTeachers({ publicOnly = false, language } = {}) {
   if (language && language !== 'all') {
     clauses.push('LOWER(t.language) = LOWER(?)');
     params.push(language);
+  }
+  if (section && section !== 'all') {
+    clauses.push('LOWER(t.section) = LOWER(?)');
+    params.push(section);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   return db.prepare(`
@@ -608,16 +687,19 @@ function getTeacherById(id) {
 
 function createTeacher(data) {
   const result = db.prepare(`
-    INSERT INTO teachers (name, subject, qualification, language, bio, avatar, contact_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO teachers (name, subject, section, qualification, language, bio, avatar, contact_url, telegram_url, twitter_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     data.name,
     data.subject || '',
+    data.section || 'general',
     data.qualification || '',
     data.language || 'English',
     data.bio || '',
     data.avatar || '👩‍🏫',
-    data.contact_url || ''
+    data.contact_url || '',
+    data.telegram_url || '',
+    data.twitter_url || ''
   );
   return getTeacherById(result.lastInsertRowid);
 }
@@ -627,16 +709,19 @@ function updateTeacher(id, data) {
   if (!existing) return null;
   db.prepare(`
     UPDATE teachers
-    SET name = ?, subject = ?, qualification = ?, language = ?, bio = ?, avatar = ?, contact_url = ?
+    SET name = ?, subject = ?, section = ?, qualification = ?, language = ?, bio = ?, avatar = ?, contact_url = ?, telegram_url = ?, twitter_url = ?
     WHERE id = ?
   `).run(
     data.name !== undefined ? data.name : existing.name,
     data.subject !== undefined ? data.subject : existing.subject,
+    data.section !== undefined ? data.section : (existing.section || 'general'),
     data.qualification !== undefined ? data.qualification : existing.qualification,
     data.language !== undefined ? data.language : existing.language,
     data.bio !== undefined ? data.bio : existing.bio,
     data.avatar !== undefined ? data.avatar : existing.avatar,
     data.contact_url !== undefined ? data.contact_url : existing.contact_url,
+    data.telegram_url !== undefined ? data.telegram_url : (existing.telegram_url || ''),
+    data.twitter_url !== undefined ? data.twitter_url : (existing.twitter_url || ''),
     id
   );
   return getTeacherById(id);
@@ -781,7 +866,18 @@ function listVideos(filters = {}) {
     LEFT JOIN teachers t ON t.id = v.teacher_id
     ${where}
     ORDER BY
-      CASE v.category WHEN 'medical' THEN 0 WHEN 'boards' THEN 1 ELSE 2 END,
+      CASE v.category
+        WHEN 'medical' THEN 0
+        WHEN 'neet' THEN 1
+        WHEN 'jee' THEN 2
+        WHEN 'boards' THEN 3
+        WHEN 'arts' THEN 4
+        WHEN 'class1to8' THEN 5
+        WHEN 'ssc' THEN 6
+        WHEN 'uppp' THEN 7
+        WHEN 'railway' THEN 8
+        ELSE 9
+      END,
       v.id ASC
   `).all(...params);
 }
@@ -803,7 +899,7 @@ function getVideoById(id) {
 }
 
 function createVideo(data) {
-  const category = ['medical', 'boards', 'general'].includes(data.category) ? data.category : 'medical';
+  const category = VALID_VIDEO_CATEGORIES.includes(data.category) ? data.category : 'medical';
   const durationType = ['marathon', 'long_class', 'one_shot', 'playlist'].includes(data.duration_type)
     ? data.duration_type
     : 'marathon';
@@ -838,7 +934,7 @@ function updateVideo(id, data) {
   const nextTeacher = data.teacher_id !== undefined
     ? (data.teacher_id === null || data.teacher_id === '' ? null : Number(data.teacher_id))
     : existing.teacher_id;
-  const nextCategory = data.category && ['medical', 'boards', 'general'].includes(data.category)
+  const nextCategory = data.category && VALID_VIDEO_CATEGORIES.includes(data.category)
     ? data.category
     : existing.category;
   const nextDurationType = data.duration_type && ['marathon', 'long_class', 'one_shot', 'playlist'].includes(data.duration_type)

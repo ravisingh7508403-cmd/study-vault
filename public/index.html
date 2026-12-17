@@ -41,27 +41,48 @@
       </button>
 
       <nav class="nav-section">
-        <div class="nav-label">Explore</div>
+        <div class="nav-label">Explore &amp; Exam Sections</div>
         <button class="nav-item active" data-view="all">
           <span>📚</span><span>All Materials</span>
           <span class="badge" id="statTotal">0</span>
         </button>
         <button class="nav-item" data-view="videos">
-          <span>🎬</span><span>Long Videos &amp; Marathons</span>
+          <span>🎬</span><span>All Videos &amp; Marathons</span>
           <span class="badge" id="statVideos">0</span>
         </button>
         <button class="nav-item" data-view="videos:medical">
-          <span>🩺</span><span>Medical Marathons</span>
+          <span>🩺</span><span>Medical (MBBS)</span>
+        </button>
+        <button class="nav-item" data-view="videos:neet">
+          <span>🧬</span><span>NEET UG</span>
+        </button>
+        <button class="nav-item" data-view="videos:jee">
+          <span>⚙️</span><span>JEE (Mains &amp; Adv)</span>
         </button>
         <button class="nav-item" data-view="videos:boards">
-          <span>🏫</span><span>Board Long Classes (9–12)</span>
+          <span>🏫</span><span>Boards (Class 9–12)</span>
+        </button>
+        <button class="nav-item" data-view="videos:arts">
+          <span>🎨</span><span>Arts &amp; Humanities</span>
+        </button>
+        <button class="nav-item" data-view="videos:class1to8">
+          <span>🎒</span><span>Class 1 to 8</span>
+        </button>
+        <button class="nav-item" data-view="videos:ssc">
+          <span>🏛️</span><span>SSC (CGL / CHSL / GD)</span>
+        </button>
+        <button class="nav-item" data-view="videos:uppp">
+          <span>👮</span><span>UP Police (UPPP)</span>
+        </button>
+        <button class="nav-item" data-view="videos:railway">
+          <span>🚆</span><span>Railway (NTPC / Group D)</span>
         </button>
         <button class="nav-item" data-view="live">
           <span>🔴</span><span>Live Classes</span>
           <span class="badge" id="statLive">0</span>
         </button>
         <button class="nav-item" data-view="teachers">
-          <span>👩‍🏫</span><span>Teachers</span>
+          <span>👩‍🏫</span><span>Indian Teachers</span>
           <span class="badge" id="statTeachers">0</span>
         </button>
         <button class="nav-item" data-view="pinned">
@@ -95,6 +116,10 @@
             <div id="revisedProgressBar" class="progress-fill" style="width: 0%"></div>
           </div>
         </div>
+
+        <a href="/StudyVault.apk" download="StudyVault.apk" class="btn btn-ghost btn-block btn-sm">
+          📱 Download Android App (APK)
+        </a>
 
         <a id="exportBackupBtn" href="/api/export" class="btn btn-ghost btn-block btn-sm admin-only hidden" download>
           ⬇ Export Backup (JSON)
@@ -173,9 +198,16 @@
 
         <div id="videoFiltersBar" class="filter-groups hidden">
           <div class="chip-group" id="videoCategoryChips">
-            <button class="chip active" data-vcat="all">All</button>
-            <button class="chip" data-vcat="medical">🩺 Medical Science</button>
-            <button class="chip" data-vcat="boards">🏫 Under Boards (9–12)</button>
+            <button class="chip active" data-vcat="all">📚 All</button>
+            <button class="chip" data-vcat="medical">🩺 Medical</button>
+            <button class="chip" data-vcat="neet">🧬 NEET</button>
+            <button class="chip" data-vcat="jee">⚙️ JEE</button>
+            <button class="chip" data-vcat="boards">🏫 Boards (9–12)</button>
+            <button class="chip" data-vcat="arts">🎨 Arts</button>
+            <button class="chip" data-vcat="class1to8">🎒 Class 1–8</button>
+            <button class="chip" data-vcat="ssc">🏛️ SSC</button>
+            <button class="chip" data-vcat="uppp">👮 UP Police</button>
+            <button class="chip" data-vcat="railway">🚆 Railway NTPC</button>
           </div>
           <select id="videoBranchSelect" class="select-compact" aria-label="Filter by branch or class">
             <option value="all">All Branches / Classes</option>
@@ -193,6 +225,18 @@
         </div>
 
         <div id="teacherActionsBar" class="filter-groups hidden">
+          <div class="chip-group" id="teacherSectionChips">
+            <button class="chip active" data-tsec="all">👩‍🏫 All Sections</button>
+            <button class="chip" data-tsec="medical">🩺 Medical</button>
+            <button class="chip" data-tsec="neet">🧬 NEET</button>
+            <button class="chip" data-tsec="jee">⚙️ JEE</button>
+            <button class="chip" data-tsec="boards">🏫 Boards</button>
+            <button class="chip" data-tsec="arts">🎨 Arts</button>
+            <button class="chip" data-tsec="class1to8">🎒 Class 1–8</button>
+            <button class="chip" data-tsec="ssc">🏛️ SSC</button>
+            <button class="chip" data-tsec="uppp">👮 UP Police</button>
+            <button class="chip" data-tsec="railway">🚆 Railway</button>
+          </div>
           <div class="chip-group" id="teacherLangChips">
             <button class="chip active" data-tlang="all">All Languages</button>
             <button class="chip" data-tlang="English">English</button>
@@ -595,18 +639,45 @@
             </select>
           </label>
         </div>
-        <label class="field">
-          <span>Qualification / Role</span>
-          <input id="teachQual" type="text" placeholder="e.g., MBBS, MD or M.Sc, 8 yrs exp">
-        </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Section / Exam</span>
+            <select id="teachSection">
+              <option value="general">📝 General</option>
+              <option value="medical">🩺 Medical (MBBS)</option>
+              <option value="neet">🧬 NEET UG</option>
+              <option value="jee">⚙️ JEE (Mains &amp; Adv)</option>
+              <option value="boards">🏫 Boards (Class 9–12)</option>
+              <option value="arts">🎨 Arts &amp; Humanities</option>
+              <option value="class1to8">🎒 Class 1 to 8</option>
+              <option value="ssc">🏛️ SSC Exams</option>
+              <option value="uppp">👮 UP Police (UPPP)</option>
+              <option value="railway">🚆 Railway NTPC</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Qualification / Role</span>
+            <input id="teachQual" type="text" placeholder="e.g., MBBS, MD or M.Sc, 8 yrs exp">
+          </label>
+        </div>
         <label class="field">
           <span>Bio / About</span>
           <textarea id="teachBio" rows="3" placeholder="Short intro, teaching focus, or office hours..."></textarea>
         </label>
         <label class="field">
-          <span>YouTube / Contact Link (optional)</span>
+          <span>YouTube / Channel Link (optional)</span>
           <input id="teachUrl" type="url" placeholder="https://youtube.com/@channel">
         </label>
+        <div class="form-row two-col">
+          <label class="field">
+            <span>Telegram Link (optional)</span>
+            <input id="teachTelegram" type="url" placeholder="https://t.me/channel">
+          </label>
+          <label class="field">
+            <span>Twitter / X Link (optional)</span>
+            <input id="teachTwitter" type="url" placeholder="https://x.com/handle">
+          </label>
+        </div>
         <div id="teacherError" class="form-error hidden"></div>
         <div class="modal-footer">
           <button type="button" id="deleteTeacherBtn" class="btn btn-danger hidden">Delete</button>
@@ -691,8 +762,15 @@
           <label class="field">
             <span>Category</span>
             <select id="vidCategory">
-              <option value="medical">🩺 Medical Science</option>
-              <option value="boards">🏫 Under Boards (Class 9–12)</option>
+              <option value="medical">🩺 Medical (MBBS)</option>
+              <option value="neet">🧬 NEET UG</option>
+              <option value="jee">⚙️ JEE (Mains &amp; Adv)</option>
+              <option value="boards">🏫 Boards (Class 9–12)</option>
+              <option value="arts">🎨 Arts &amp; Humanities</option>
+              <option value="class1to8">🎒 Class 1 to 8</option>
+              <option value="ssc">🏛️ SSC Exams</option>
+              <option value="uppp">👮 UP Police (UPPP)</option>
+              <option value="railway">🚆 Railway NTPC</option>
               <option value="general">📖 General</option>
             </select>
           </label>

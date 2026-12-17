@@ -29,6 +29,7 @@
     videoLangFilter: 'all',
     videoBranchFilter: 'all',
     videoTeacherFilter: 'all',
+    teacherSectionFilter: 'all',
     teacherLangFilter: 'all',
     typeFilter: 'all',
     statusFilter: 'all',
@@ -40,6 +41,19 @@
     readerFontSize: Number(localStorage.getItem('sv_reader_size') || 17),
     localStatuses: loadLocalStatuses(),
     activeMaterial: null
+  };
+
+  const SECTION_META = {
+    medical: { label: '🩺 Medical (MBBS)', title: '🩺 Medical Science Marathons & Lectures' },
+    neet: { label: '🧬 NEET UG', title: '🧬 NEET UG Free Classes & Marathons' },
+    jee: { label: '⚙️ JEE (Mains & Adv)', title: '⚙️ JEE Main & Advanced Free Lectures' },
+    boards: { label: '🏫 Boards (9–12)', title: '🏫 Board Classes (Class 9–12)' },
+    arts: { label: '🎨 Arts & Humanities', title: '🎨 Arts & Humanities (Class 11–12 / BA / CUET)' },
+    class1to8: { label: '🎒 Class 1 to 8', title: '🎒 Class 1 to 8 School Foundation' },
+    ssc: { label: '🏛️ SSC Exams', title: '🏛️ SSC (CGL / CHSL / MTS / GD) Free Prep' },
+    uppp: { label: '👮 UP Police (UPPP)', title: '👮 UP Police (Constable & SI) Free Prep' },
+    railway: { label: '🚆 Railway NTPC', title: '🚆 Railway (NTPC / Group D / ALP) Free Prep' },
+    general: { label: '📖 General', title: '📖 General Study Materials' }
   };
 
   const $ = (id) => document.getElementById(id);
@@ -487,15 +501,17 @@
 
     const titles = {
       all: 'All Materials',
-      videos: '🎬 Long Videos & Marathons',
-      'videos:medical': '🩺 Medical Science Marathons (All Branches)',
-      'videos:boards': '🏫 Board Exam Long Classes (Class 9–12)',
+      videos: '🎬 All Videos & Marathons',
       live: '🔴 Live Classes & Sessions',
-      teachers: '👩‍🏫 Teachers Directory',
+      teachers: '👩‍🏫 Indian Teachers Directory',
       pinned: 'Pinned for Revision',
       recent: 'Recently Read',
       to_read: 'To Read Queue'
     };
+    if (viewKey.startsWith('videos:') && viewKey !== 'videos:teacher') {
+      const cat = viewKey.slice('videos:'.length);
+      titles[viewKey] = (SECTION_META[cat] && SECTION_META[cat].title) || titles.videos;
+    }
     $('currentViewTitle').textContent = title || titles[viewKey] || 'Materials';
 
     const isVideos = viewKey === 'videos' || viewKey.startsWith('videos:');
@@ -517,10 +533,13 @@
     closeSidebarMobile();
 
     if (isVideos) {
-      if (viewKey === 'videos:medical') state.videoCatFilter = 'medical';
-      else if (viewKey === 'videos:boards') state.videoCatFilter = 'boards';
-      else if (viewKey === 'videos') {
+      if (viewKey.startsWith('videos:') && viewKey !== 'videos:teacher') {
+        state.videoCatFilter = viewKey.slice('videos:'.length);
+        state.videoBranchFilter = 'all';
+        state.videoTeacherFilter = 'all';
+      } else if (viewKey === 'videos') {
         state.videoCatFilter = 'all';
+        state.videoBranchFilter = 'all';
         state.videoTeacherFilter = 'all';
       }
       document.querySelectorAll('#videoCategoryChips .chip').forEach((c) => {
@@ -577,7 +596,7 @@
     for (const v of list) {
       const card = document.createElement('article');
       card.className = 'live-card';
-      const catLabel = v.category === 'medical' ? '🩺 Medical Science' : (v.category === 'boards' ? '🏫 Under Boards' : '📖 General');
+      const catLabel = (SECTION_META[v.category] && SECTION_META[v.category].label) || '📖 General';
       const cleanUrl = safeUrl(v.video_url || '');
       const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
 
@@ -626,6 +645,9 @@
     const empty = $('emptyState');
     const q = state.searchQuery.trim().toLowerCase();
     const list = state.teachers.filter((t) => {
+      if (state.teacherSectionFilter !== 'all' && (t.section || 'general').toLowerCase() !== state.teacherSectionFilter.toLowerCase()) {
+        return false;
+      }
       if (state.teacherLangFilter !== 'all' && (t.language || '').toLowerCase() !== state.teacherLangFilter.toLowerCase()) {
         return false;
       }
@@ -633,6 +655,7 @@
       return (
         t.name.toLowerCase().includes(q) ||
         (t.subject || '').toLowerCase().includes(q) ||
+        (t.section || '').toLowerCase().includes(q) ||
         (t.language || '').toLowerCase().includes(q) ||
         (t.bio || '').toLowerCase().includes(q)
       );
@@ -645,8 +668,8 @@
       empty.classList.remove('hidden');
       $('emptyStateTitle').textContent = 'No teachers found';
       $('emptyStateText').textContent = state.isAdmin
-        ? 'Click "+ Add Teacher" or switch language filter.'
-        : 'Try switching language filter or clearing your search.';
+        ? 'Click "+ Add Teacher" or switch section/language filter.'
+        : 'Try switching section, language filter, or clearing your search.';
       return;
     }
     empty.classList.add('hidden');
@@ -655,6 +678,9 @@
       const card = document.createElement('article');
       card.className = 'teacher-card';
       const cleanUrl = safeUrl(t.contact_url || '');
+      const cleanTg = safeUrl(t.telegram_url || '');
+      const cleanTw = safeUrl(t.twitter_url || '');
+      const secBadge = (SECTION_META[t.section] && SECTION_META[t.section].label) || '';
 
       card.innerHTML = `
         <div class="teacher-head">
@@ -662,6 +688,7 @@
           <div style="min-width:0;flex:1">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <h3 class="teacher-name">${escapeHtml(t.name)}</h3>
+              ${secBadge ? `<span class="subject-pill">${secBadge}</span>` : ''}
               <span class="type-badge">🌐 ${escapeHtml(t.language || 'English')}</span>
             </div>
             <div class="teacher-sub">${escapeHtml(t.subject || 'Faculty')}</div>
@@ -677,7 +704,9 @@
           <button class="btn btn-ghost btn-sm" data-tvideos>
             🎬 Videos (${t.video_count || 0})
           </button>
-          ${cleanUrl ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">Channel ↗</a>` : ''}
+          ${cleanUrl ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">▶ YouTube ↗</a>` : ''}
+          ${cleanTg ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanTg)}" target="_blank" rel="noopener noreferrer">✈ Telegram ↗</a>` : ''}
+          ${cleanTw ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(cleanTw)}" target="_blank" rel="noopener noreferrer">𝕏 Twitter ↗</a>` : ''}
         </div>
       `;
 
@@ -1326,10 +1355,13 @@
       $('teachName').value = existing.name;
       $('teachAvatar').value = existing.avatar || '👨‍🏫';
       $('teachSubject').value = existing.subject || '';
+      $('teachSection').value = existing.section || 'general';
       $('teachLanguage').value = existing.language || 'English';
       $('teachQual').value = existing.qualification || '';
       $('teachBio').value = existing.bio || '';
       $('teachUrl').value = existing.contact_url || '';
+      $('teachTelegram').value = existing.telegram_url || '';
+      $('teachTwitter').value = existing.twitter_url || '';
       $('deleteTeacherBtn').classList.remove('hidden');
     } else {
       $('teacherModalTitle').textContent = 'Add Teacher';
@@ -1337,10 +1369,13 @@
       $('teachName').value = '';
       $('teachAvatar').value = '👨‍🏫';
       $('teachSubject').value = '';
-      $('teachLanguage').value = 'English';
+      $('teachSection').value = state.teacherSectionFilter !== 'all' ? state.teacherSectionFilter : 'general';
+      $('teachLanguage').value = 'Hindi';
       $('teachQual').value = '';
       $('teachBio').value = '';
       $('teachUrl').value = '';
+      $('teachTelegram').value = '';
+      $('teachTwitter').value = '';
       $('deleteTeacherBtn').classList.add('hidden');
     }
     $('teacherModal').classList.remove('hidden');
@@ -1356,10 +1391,13 @@
       name: $('teachName').value.trim(),
       avatar: $('teachAvatar').value.trim() || '👩‍🏫',
       subject: $('teachSubject').value.trim(),
+      section: $('teachSection').value,
       language: $('teachLanguage').value,
       qualification: $('teachQual').value.trim(),
       bio: $('teachBio').value.trim(),
-      contact_url: $('teachUrl').value.trim()
+      contact_url: $('teachUrl').value.trim(),
+      telegram_url: $('teachTelegram').value.trim(),
+      twitter_url: $('teachTwitter').value.trim()
     };
     try {
       if (editId) {
@@ -1953,6 +1991,16 @@
     $('videoLangSelect').addEventListener('change', (e) => {
       state.videoLangFilter = e.target.value;
       renderVideosView();
+    });
+
+    document.querySelectorAll('#teacherSectionChips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.teacherSectionFilter = chip.dataset.tsec;
+        document.querySelectorAll('#teacherSectionChips .chip').forEach((c) => {
+          c.classList.toggle('active', c === chip);
+        });
+        renderTeachersView();
+      });
     });
 
     document.querySelectorAll('#teacherLangChips .chip').forEach((chip) => {
