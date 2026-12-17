@@ -41,7 +41,8 @@ const MIME_TYPES = {
   '.java': 'text/plain; charset=utf-8',
   '.mp4': 'video/mp4',
   '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav'
+  '.wav': 'audio/wav',
+  '.apk': 'application/vnd.android.package-archive'
 };
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -214,6 +215,9 @@ function serveFile(res, filePath, { downloadName, contentType } = {}) {
     };
     if (downloadName) {
       const safeDownload = sanitizeFilename(downloadName);
+      headers['Content-Disposition'] = `attachment; filename="${safeDownload}"`;
+    } else if (ext === '.apk') {
+      const safeDownload = sanitizeFilename(path.basename(filePath));
       headers['Content-Disposition'] = `attachment; filename="${safeDownload}"`;
     } else if (ext === '.pdf' || mime.startsWith('image/') || mime.startsWith('text/')) {
       headers['Content-Disposition'] = 'inline';
