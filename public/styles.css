@@ -564,11 +564,20 @@ html, body {
 }
 
 .tag-chip {
-  font-size: 0.73rem;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  padding: 2px 7px;
-  border-radius: 6px;
+  font-size: 0.74rem;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid transparent;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, transform 0.1s;
+}
+
+.tag-chip:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
 }
 
 .card-footer {

@@ -9,6 +9,7 @@ const {
   MATERIAL_SEEDS,
   LIVE_SEEDS
 } = require('./seed-data');
+const { SYLLABUS_SEEDS } = require('./syllabus-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
@@ -456,13 +457,20 @@ Your single place to **read, watch marathons, and revise** study materials acros
     );
   }
 
-  // Idempotently add section roadmap notes
+  // Idempotently add section roadmap notes & complete chapter-wise syllabi
   const existingMatTitles = new Set(
     db.prepare('SELECT title FROM materials').all().map((m) => m.title.toLowerCase())
   );
   for (const [subName, tName, type, title, content, url, tags, status, pinned] of MATERIAL_SEEDS) {
     if (!existingMatTitles.has(title.toLowerCase())) {
       insertMaterial.run(getSubId(subName), getTeacherByName(tName), type, title, content, url, tags, status, pinned);
+      existingMatTitles.add(title.toLowerCase());
+    }
+  }
+  for (const [subName, tName, title, content, tags, pinned] of SYLLABUS_SEEDS) {
+    if (!existingMatTitles.has(title.toLowerCase())) {
+      insertMaterial.run(getSubId(subName), getTeacherByName(tName), 'note', title, content, '', tags, 'to_read', pinned);
+      existingMatTitles.add(title.toLowerCase());
     }
   }
 

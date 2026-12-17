@@ -371,6 +371,8 @@
       params.set('sort', 'recent_read');
     } else if (state.view === 'to_read' && state.isAdmin) {
       params.set('status', 'to_read');
+    } else if (state.view === 'syllabus' && !state.searchQuery.trim()) {
+      params.set('q', 'syllabus');
     } else if (state.view.startsWith('subject:')) {
       params.set('subject_id', state.view.split(':')[1]);
     } else if (state.view.startsWith('teacher:')) {
@@ -505,6 +507,7 @@
 
     const titles = {
       all: 'All Materials',
+      syllabus: '📑 Chapter-wise Syllabus (All Sections & Hashtags)',
       videos: '🎬 All Videos & Marathons',
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Indian Teachers Directory',
@@ -529,9 +532,11 @@
     const isAi = viewKey === 'ai-teacher';
     const isFeedback = viewKey === 'feedback';
     const isSupport = viewKey === 'support';
+    const isSyllabus = viewKey === 'syllabus';
     const isLibrary = !isTeachers && !isLive && !isVideos && !isChat && !isAi && !isFeedback && !isSupport;
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
+    $('syllabusTagBar').classList.toggle('hidden', !isSyllabus);
     $('videoFiltersBar').classList.toggle('hidden', !isVideos);
     $('teacherActionsBar').classList.toggle('hidden', !isTeachers);
     $('liveActionsBar').classList.toggle('hidden', !isLive);
@@ -894,8 +899,8 @@
 
       const tagsHtml = mat.tags
         ? mat.tags.split(',').map((t) => t.trim()).filter(Boolean)
-            .slice(0, 4)
-            .map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`)
+            .slice(0, 6)
+            .map((t) => `<button type="button" class="tag-chip" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`)
             .join('')
         : '';
 
@@ -939,6 +944,12 @@
       `;
 
       card.addEventListener('click', (e) => {
+        const tagBtn = e.target.closest('[data-tag]');
+        if (tagBtn) {
+          e.stopPropagation();
+          filterByHashtag(tagBtn.dataset.tag);
+          return;
+        }
         const actionBtn = e.target.closest('[data-action]');
         if (actionBtn && state.isAdmin) {
           e.stopPropagation();
@@ -1059,8 +1070,11 @@
     const tagsEl = $('readerTags');
     tagsEl.innerHTML = mat.tags
       ? mat.tags.split(',').map((t) => t.trim()).filter(Boolean)
-          .map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')
+          .map((t) => `<button type="button" class="tag-chip" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join('')
       : '';
+    tagsEl.querySelectorAll('[data-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => filterByHashtag(btn.dataset.tag));
+    });
 
     updateReaderPinBtn();
 
@@ -2240,6 +2254,19 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     }
   }
 
+  function filterByHashtag(tag) {
+    const clean = String(tag || '').replace(/^#/, '').trim();
+    state.searchQuery = clean;
+    $('searchInput').value = clean;
+    $('clearSearchBtn').classList.toggle('hidden', !clean);
+    if (!$('readerOverlay').classList.contains('hidden')) closeReader();
+    if (state.view !== 'syllabus' && state.view !== 'all' && !state.view.startsWith('subject:')) {
+      selectView('all');
+    } else {
+      loadMaterials();
+    }
+  }
+
   function bindEvents() {
     if (state.darkMode) document.body.classList.add('dark');
     $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
@@ -2268,6 +2295,13 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     });
 
     $('jumpToLiveBtn').addEventListener('click', () => selectView('live'));
+
+    document.querySelectorAll('#syllabusTagBar .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#syllabusTagBar .chip').forEach((c) => c.classList.toggle('active', c === chip));
+        filterByHashtag(chip.dataset.stag || '');
+      });
+    });
 
     document.querySelectorAll('#typeFilters .chip').forEach((chip) => {
       chip.addEventListener('click', () => {
