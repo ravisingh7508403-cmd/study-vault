@@ -1,0 +1,191 @@
+// Semester / Term / Phase-Wise 1-3 Hour Classes & Full Marathons for ALL Sections
+// Format: [subjectName, teacherName, category, branch, language, duration_type, duration_label, title, description, video_url, tags]
+
+const SEMESTER_PLAN = [
+  // Medical (MBBS) - Semesters 1 to 9 (1st Prof to Final Prof)
+  ['Medical Science', 'Johari MBBS', 'medical', 'Sem 1–2 (1st Prof Pre-Clinical)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '7h 00m Sem 1–2 Marathon',
+    'https://www.youtube.com/@JohariMBBS/playlists',
+    'Covers 1st Year MBBS Pre-Clinical: Human Anatomy, Physiology & Biochemistry complete university syllabus.',
+    'medical, mbbs, sem-1, sem-2, 1st-prof'],
+  ['Medical Science', 'Dr. Priyanka Sachdev (MedLive)', 'medical', 'Sem 3–5 (2nd Prof Para-Clinical)', 'Hindi',
+    '2h 45m Class (1–3 Hr)', '8h 00m Sem 3–5 Marathon',
+    'https://www.youtube.com/@MedLiveByDrPriyanka/streams',
+    'Covers 2nd Year MBBS Para-Clinical: Pathology, Pharmacology, Microbiology & Forensic Medicine (FMT).',
+    'medical, mbbs, sem-3, sem-4, sem-5, 2nd-prof'],
+  ['Medical Science', 'Dr. Vivek Verma', 'medical', 'Sem 6–7 (3rd Prof Part-1)', 'Hindi',
+    '2h 15m Class (1–3 Hr)', '6h 00m Sem 6–7 Marathon',
+    'https://www.youtube.com/results?search_query=psm+ophthalmology+ent+mbbs+marathon+hindi',
+    'Covers 3rd Year MBBS Part-1: Community Medicine (PSM), Ophthalmology & ENT.',
+    'medical, mbbs, sem-6, sem-7, 3rd-prof'],
+  ['Medical Science', 'Brainless Medicos', 'medical', 'Sem 8–9 (Final Prof Clinical)', 'English',
+    '3h 00m Class (1–3 Hr)', '9h 00m Sem 8–9 Marathon',
+    'https://www.youtube.com/@BrainlessMedicos/playlists',
+    'Covers Final Year MBBS Clinical: General Medicine, General Surgery, OBG, Pediatrics, Orthopaedics, Dermatology, Psychiatry, Radiology & Anaesthesia.',
+    'medical, mbbs, sem-8, sem-9, final-prof'],
+
+  // Merchant Navy - Semesters & Phases
+  ['Merchant Navy (IMU CET)', 'Seafarer World', 'merchant-navy', 'Sem 1 (Pre-Sea DNS / Marine)', 'English',
+    '2h 15m Class (1–3 Hr)', '5h 00m Sem 1 Marathon',
+    'https://www.youtube.com/@SeafarerWorld/playlists',
+    'Covers Sem 1 Pre-Sea: Navigation Basics, General Ship Knowledge, Seamanship, Applied Maths & Workshop.',
+    'merchant-navy, sem-1, dns, pre-sea'],
+  ['Merchant Navy (IMU CET)', 'Marine Pedia', 'merchant-navy', 'Sem 2 (Ship Stability & Engines)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '5h 30m Sem 2 Marathon',
+    'https://www.youtube.com/@MarinePedia/playlists',
+    'Covers Sem 2 Maritime Core: Ship Stability, COLREGs, 2-Stroke/4-Stroke Diesel Engines, Boilers & Safety (STCW).',
+    'merchant-navy, sem-2, marine-engineering, nautical'],
+  ['Merchant Navy (IMU CET)', 'JMDi Academy', 'merchant-navy', 'Phase 1 (IMU CET Foundation)', 'Hindi',
+    '2h 00m Class (1–3 Hr)', '5h 00m Phase 1 Marathon',
+    'https://www.youtube.com/@JMDiAcademy/streams',
+    'Covers IMU CET Phase 1: Physics, Mathematics, Chemistry, English & Maritime Aptitude.',
+    'merchant-navy, phase-1, imu-cet'],
+  ['Merchant Navy (IMU CET)', 'Merchant Navy Decoded (Capt. Praneet)', 'merchant-navy', 'Phase 2 (Sponsorship & GP Rating)', 'Hindi',
+    '1h 45m Class (1–3 Hr)', '4h 30m Phase 2 Marathon',
+    'https://www.youtube.com/@MerchantNavyDecoded/playlists',
+    'Covers Phase 2: Anglo-Eastern, GEIMS, MSC, Synergy Sponsorship Written, Psychometric, Interview & GP Rating.',
+    'merchant-navy, phase-2, sponsorship, gp-rating'],
+
+  // NEET UG - Semester 1 (Class 11), Semester 2 (Class 12), Final Revision
+  ['NEET UG', 'Alakh Pandey (Physics Wallah)', 'neet', 'Sem 1 • Class 11 NEET', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '7h 30m Sem 1 Marathon',
+    'https://www.youtube.com/@PhysicsWallah/playlists',
+    'Covers NEET Sem 1 (Class 11): Mechanics, Thermodynamics, Mole/Bonding/GOC, Cell, Plant & Human Physiology.',
+    'neet, sem-1, class-11'],
+  ['NEET UG', 'PW NEET Wallah Team', 'neet', 'Sem 2 • Class 12 NEET', 'Hindi',
+    '2h 45m Class (1–3 Hr)', '8h 00m Sem 2 Marathon',
+    'https://www.youtube.com/@PW-NEETWallah/streams',
+    'Covers NEET Sem 2 (Class 12): Electrostatics, Optics, Modern Physics, Electrochemistry, Carbonyls, Genetics & Biotech.',
+    'neet, sem-2, class-12'],
+  ['NEET UG', 'Garima Goel', 'neet', 'Sem 3 • Final PYQ & NCERT Term', 'Hindi',
+    '2h 00m Class (1–3 Hr)', '6h 30m Final Marathon',
+    'https://www.youtube.com/@GarimaGoelBiology/streams',
+    'Covers Final Revision Term: NCERT Line-by-Line Biology, Formula Revision & 15-Year NEET PYQs.',
+    'neet, sem-3, pyq, ncert'],
+
+  // JEE (Mains & Adv) - Semesters
+  ['JEE (Mains & Adv)', 'Mohit Tyagi (Competishun)', 'jee', 'Sem 1 • Class 11 JEE', 'Hindi',
+    '2h 45m Class (1–3 Hr)', '8h 00m Sem 1 Marathon',
+    'https://www.youtube.com/@MohitTyagi/playlists',
+    'Covers JEE Sem 1 (Class 11): Mechanics, Rotation, Thermodynamics, Physical Chem, GOC, Algebra & Coordinate Geometry.',
+    'jee, sem-1, class-11'],
+  ['JEE (Mains & Adv)', 'PW JEE Wallah Faculty', 'jee', 'Sem 2 • Class 12 JEE', 'Hindi',
+    '3h 00m Class (1–3 Hr)', '8h 30m Sem 2 Marathon',
+    'https://www.youtube.com/@PW-JEEWallah/streams',
+    'Covers JEE Sem 2 (Class 12): Electrodynamics, Optics, Modern Physics, Organic/Inorganic, Calculus, Matrices & Vectors 3D.',
+    'jee, sem-2, class-12'],
+  ['JEE (Mains & Adv)', 'Ashish Arora (Physics Galaxy)', 'jee', 'Sem 3 • Mains & Adv Booster', 'English',
+    '2h 30m Class (1–3 Hr)', '7h 00m Booster Marathon',
+    'https://www.youtube.com/@physicsgalaxyworld/playlists',
+    'Covers JEE Booster Term: High-yield Rank Booster Checklists, JEE Main & Advanced PYQ Problem Solving.',
+    'jee, sem-3, booster, advanced'],
+
+  // Boards (Class 9-12) - Term 1 & Term 2
+  ['Board Classes (9–12)', 'Shobhit Nirwan', 'boards', 'Term 1 / Sem 1 (Half-Yearly)', 'Hindi',
+    '2h 00m Class (1–3 Hr)', '5h 30m Term 1 Marathon',
+    'https://www.youtube.com/@ShobhitNirwan17/videos',
+    'Covers Term 1 / Half-Yearly Board Syllabus for Class 9–12 (First-Half Maths, Science, Physics, Chem, Bio & SST).',
+    'boards, term-1, sem-1'],
+  ['Board Classes (9–12)', 'Roshni Mukherjee (LearnoHub)', 'boards', 'Term 2 / Sem 2 (Final Board)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '6h 30m Term 2 Marathon',
+    'https://www.youtube.com/@LearnoHubClass1112/playlists',
+    'Covers Term 2 / Final Board Exam Syllabus + Sample Papers & Complete Derivations for Class 9–12.',
+    'boards, term-2, sem-2'],
+
+  // Arts & Humanities - Semesters
+  ['Arts & Humanities', 'Digraj Singh Rajput', 'arts', 'Sem 1 / Year 1 (Arts Core)', 'Hindi',
+    '2h 00m Class (1–3 Hr)', '5h 30m Sem 1 Marathon',
+    'https://www.youtube.com/@DigrajSinghRajput214/streams',
+    'Covers Arts Sem 1 / Year 1: World & Ancient History, Indian Constitution, Physical Geography & Microeconomics.',
+    'arts, sem-1, year-1'],
+  ['Arts & Humanities', 'Simran Sahni', 'arts', 'Sem 2 / Year 2 (Arts Advanced)', 'Hindi',
+    '2h 15m Class (1–3 Hr)', '6h 00m Sem 2 Marathon',
+    'https://www.youtube.com/@SimranSahni/playlists',
+    'Covers Arts Sem 2 / Year 2: Modern Indian History, Contemporary World Politics, Human Geography & Macroeconomics.',
+    'arts, sem-2, year-2'],
+  ['Arts & Humanities', 'Twin Bros', 'arts', 'Sem 3–6 (BA Hons & CUET)', 'English',
+    '1h 45m Class (1–3 Hr)', '5h 00m Honours Marathon',
+    'https://www.youtube.com/@TwinBros/playlists',
+    'Covers BA Programme/Hons & CUET Arts: Sociology, Psychology, Public Administration & Domain Tests.',
+    'arts, sem-3, ba, cuet'],
+
+  // Class 1 to 8 - Term 1 & Term 2
+  ['Class 1 to 8', 'LearnoHub Class 6–8', 'class1to8', 'Term 1 / Sem 1 (SA-1)', 'English',
+    '1h 30m Class (1–3 Hr)', '4h 00m Term 1 Marathon',
+    'https://www.youtube.com/@LearnoHubClass678/playlists',
+    'Covers Term 1 (SA-1 / Half-Yearly) NCERT Maths, Science, SST, English & Hindi for Classes 1 to 8.',
+    'class-1-to-8, term-1, sem-1'],
+  ['Class 1 to 8', 'Magnet Brains Hindi Medium', 'class1to8', 'Term 2 / Sem 2 (Annual)', 'Hindi',
+    '1h 45m Class (1–3 Hr)', '4h 30m Term 2 Marathon',
+    'https://www.youtube.com/@MagnetBrainsHindiMedium/playlists',
+    'Covers Term 2 (SA-2 / Annual Exam) Complete NCERT Chapters & Practice for Classes 1 to 8.',
+    'class-1-to-8, term-2, sem-2'],
+
+  // SSC - Tier 1 (Sem 1) & Tier 2 (Sem 2)
+  ['SSC Exams', 'Aditya Ranjan Sir (Rankers Gurukul)', 'ssc', 'Tier-1 / Sem 1 (Prelims)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '7h 00m Tier-1 Marathon',
+    'https://www.youtube.com/@RankersGurukulOfficial/streams',
+    'Covers SSC Tier-1 / Sem 1: Complete Arithmetic, Basic Reasoning, English Grammar & Static GK.',
+    'ssc, tier-1, sem-1'],
+  ['SSC Exams', 'Gagan Pratap Sir', 'ssc', 'Tier-2 / Sem 2 (Mains)', 'Hindi',
+    '2h 45m Class (1–3 Hr)', '8h 00m Tier-2 Marathon',
+    'https://www.youtube.com/@GaganPratapMaths/streams',
+    'Covers SSC Tier-2 / Sem 2: Advance Maths (Geometry/Trig/Algebra), Vocab/PQRS, GS Deep Dive & Computer.',
+    'ssc, tier-2, sem-2'],
+
+  // UP Police - Phase 1 & Phase 2
+  ['UP Police (UPPP)', 'Ankit Bhati Sir & Naveen Sir (RWA)', 'uppp', 'Sem 1 / Phase 1 (Foundation)', 'Hindi',
+    '2h 00m Class (1–3 Hr)', '6h 00m Phase 1 Marathon',
+    'https://www.youtube.com/@RojgarwithAnkit/streams',
+    'Covers UP Police Sem 1: सामान्य हिंदी व्याकरण, UP GK Basics, Arithmetic Maths & Reasoning Foundation.',
+    'up-police, uppp, sem-1, phase-1'],
+  ['UP Police (UPPP)', 'Vivek Sir (Exampur)', 'uppp', 'Sem 2 / Phase 2 (Constable & UPSI)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '7h 00m Phase 2 Marathon',
+    'https://www.youtube.com/@Exampur__Official/streams',
+    'Covers UP Police Sem 2: हिंदी साहित्य/रस-अलंकार, BNS/BNSS मूलविधि, Mental Aptitude & Mock Practice.',
+    'up-police, uppp, upsi, sem-2, phase-2'],
+
+  // Railway - CBT 1 (Sem 1) & CBT 2 (Sem 2)
+  ['Railway NTPC', 'Sahil Khandelwal Sir', 'railway', 'CBT-1 / Sem 1 (Stage 1)', 'Hindi',
+    '2h 15m Class (1–3 Hr)', '6h 30m CBT-1 Marathon',
+    'https://www.youtube.com/@QuickTricksBySahilSir/streams',
+    'Covers Railway CBT-1 / Sem 1: Arithmetic Maths, Reasoning, NCERT Science & General Awareness.',
+    'railway, ntpc, cbt-1, sem-1'],
+  ['Railway NTPC', 'SK Jha Sir', 'railway', 'CBT-2 / Sem 2 (Stage 2 & ALP)', 'Hindi',
+    '2h 30m Class (1–3 Hr)', '7h 00m CBT-2 Marathon',
+    'https://www.youtube.com/@SK_Jha_Sir/streams',
+    'Covers Railway CBT-2 / Sem 2: Advance Maths, DI, ALP Basic Science & Engineering Drawing & Trade.',
+    'railway, ntpc, alp, cbt-2, sem-2']
+];
+
+const SEMESTER_VIDEOS = [];
+for (const [subName, teacherName, category, semBranch, language, durClass, durMarathon, url, desc, tags] of SEMESTER_PLAN) {
+  SEMESTER_VIDEOS.push([
+    subName,
+    teacherName,
+    category,
+    semBranch,
+    language,
+    'long_class',
+    durClass,
+    `${semBranch} — 1–3 Hour Concept & Revision Class`,
+    `Duration: ${durClass} • ${desc}`,
+    url,
+    `${tags}, 1-3-hour-class`
+  ]);
+  SEMESTER_VIDEOS.push([
+    subName,
+    teacherName,
+    category,
+    semBranch,
+    language,
+    'marathon',
+    durMarathon,
+    `${semBranch} — Complete Semester / Term Marathon`,
+    `Full Marathon (${durMarathon}) • ${desc}`,
+    url,
+    `${tags}, semester-marathon, marathon`
+  ]);
+}
+
+module.exports = { SEMESTER_VIDEOS };

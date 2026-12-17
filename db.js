@@ -26,6 +26,7 @@ const {
   MERCHANT_NAVY_MATERIALS,
   MERCHANT_NAVY_LIVE
 } = require('./merchant-navy-seeds');
+const { SEMESTER_VIDEOS } = require('./semester-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
@@ -728,7 +729,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
     }
   }
 
-  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS, ...MERCHANT_NAVY_VIDEOS]) {
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS, ...MERCHANT_NAVY_VIDEOS, ...SEMESTER_VIDEOS]) {
     const key = `${category}::${title.toLowerCase()}`;
     if (!existingVideoKeys.has(key)) {
       insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);
