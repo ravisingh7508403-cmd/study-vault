@@ -25,7 +25,17 @@
     materials: [],
     adminOverview: null,
     stats: { total: 0, pinned: 0, to_read: 0, revised: 0, teacher_count: 0, live_now_count: 0, video_count: 0 },
-    view: 'all', // all | videos | videos:medical | videos:boards | live | teachers | pinned | recent | to_read | subject:<id> | teacher:<id>
+    view: 'home',
+    goal: localStorage.getItem('sv_goal') || 'all',
+    activeBatchStream: null,
+    batchTab: 'lectures',
+    doubtsTab: 'ai-teacher',
+    dppQuestions: [],
+    dppCurrentIdx: 0,
+    dppAnswers: {},
+    dppSubmitted: null,
+    dppStartTs: 0,
+    dppStats: { totalAttempts: 0, totalSolved: 0, totalCorrect: 0, avgAccuracy: 0 },
     videoCatFilter: 'all',
     videoLangFilter: 'all',
     videoBranchFilter: 'all',
@@ -517,58 +527,116 @@
     }
   }
 
+  function effectiveGoalStream() {
+    if (state.student && !state.isAdmin) return state.student.stream;
+    return state.goal || 'all';
+  }
+
+  function setGoal(goalId) {
+    state.goal = goalId || 'all';
+    localStorage.setItem('sv_goal', state.goal);
+    if ($('goalSelect')) $('goalSelect').value = state.goal;
+    if (state.view === 'home') renderHomeView();
+    else if (state.view === 'batches') renderBatchesView();
+    else if (state.view === 'dpp') loadAndRenderDpp();
+    else if (state.view === 'videos' || state.view.startsWith('videos:')) {
+      state.videoCatFilter = state.goal;
+      renderVideosView();
+    } else if (state.view === 'teachers' || (state.view === 'doubts' && state.doubtsTab === 'teachers')) {
+      state.teacherSectionFilter = state.goal;
+      renderTeachersView();
+    }
+  }
+
   function selectView(viewKey, title) {
-    state.view = viewKey;
+    // Map doubts hub sub-views cleanly
+    let resolvedKey = viewKey;
+    let inDoubtsHub = false;
+    if (viewKey === 'doubts') {
+      inDoubtsHub = true;
+      resolvedKey = state.doubtsTab || 'ai-teacher';
+    } else if (['ai-teacher', 'chat', 'teachers'].includes(viewKey) && state.view === 'doubts') {
+      inDoubtsHub = true;
+      state.doubtsTab = viewKey;
+    }
+
+    state.view = viewKey === 'doubts' ? 'doubts' : resolvedKey;
     document.querySelectorAll('.sidebar .nav-item[data-view]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.view === viewKey);
+      el.classList.toggle('active', el.dataset.view === state.view);
+    });
+    document.querySelectorAll('#mobileBottomNav .mb-nav-item[data-view]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.view === state.view);
     });
     renderSubjects();
 
     const titles = {
-      all: 'All Materials',
-      syllabus: '📑 Chapter-wise Syllabus (All Sections & Hashtags)',
+      home: '🏠 PW Study Dashboard',
+      batches: '📚 Batches & Classroom',
+      dpp: '✍️ Daily Practice Problems (DPP) & Tests',
+      doubts: '🤖 Doubts, Chat & Mentors',
+      all: '📝 All Notes & PDFs',
+      syllabus: '📑 Chapter-wise Syllabus',
       'stream-login': '📱 Branch-Wise Student Login (Mobile No)',
-      videos: '🎬 All Videos & Marathons',
+      videos: '🎬 Lectures & Marathons',
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Indian Teachers Directory',
       chat: '💬 Same-Stream Student Chat',
       'ai-teacher': '🤖 StudyVault AI Guru',
       feedback: '⭐ Student Feedback & Reviews',
       support: '🆘 Student Support & Helpdesk',
-      pinned: 'Pinned for Revision',
-      recent: 'Recently Read',
-      to_read: 'To Read Queue'
+      pinned: '📌 Pinned for Revision',
+      recent: '🕒 Recently Read',
+      to_read: '📖 To Read Queue'
     };
-    if (viewKey.startsWith('videos:') && viewKey !== 'videos:teacher') {
-      const cat = viewKey.slice('videos:'.length);
-      titles[viewKey] = (SECTION_META[cat] && SECTION_META[cat].title) || titles.videos;
+    if (resolvedKey.startsWith('videos:') && resolvedKey !== 'videos:teacher') {
+      const cat = resolvedKey.slice('videos:'.length);
+      titles[resolvedKey] = (SECTION_META[cat] && SECTION_META[cat].title) || titles.videos;
     }
-    $('currentViewTitle').textContent = title || titles[viewKey] || 'Materials';
+    $('currentViewTitle').textContent = title || titles[state.view] || titles[resolvedKey] || 'StudyVault';
 
-    const isVideos = viewKey === 'videos' || viewKey.startsWith('videos:');
-    const isTeachers = viewKey === 'teachers';
-    const isLive = viewKey === 'live';
-    const isStreamLogin = viewKey === 'stream-login';
-    const isChat = viewKey === 'chat';
-    const isAi = viewKey === 'ai-teacher';
-    const isFeedback = viewKey === 'feedback';
-    const isSupport = viewKey === 'support';
-    const isSyllabus = viewKey === 'syllabus';
-    const isPublicUtility = isStreamLogin || isFeedback || isSupport;
+    const isHome = state.view === 'home';
+    const isBatches = state.view === 'batches';
+    const isDpp = state.view === 'dpp';
+    const isVideos = resolvedKey === 'videos' || resolvedKey.startsWith('videos:');
+    const isTeachers = resolvedKey === 'teachers';
+    const isLive = resolvedKey === 'live';
+    const isStreamLogin = resolvedKey === 'stream-login';
+    const isChat = resolvedKey === 'chat';
+    const isAi = resolvedKey === 'ai-teacher';
+    const isFeedback = resolvedKey === 'feedback';
+    const isSupport = resolvedKey === 'support';
+    const isSyllabus = resolvedKey === 'syllabus';
+    const isPublicUtility = isHome || isBatches || isDpp || isStreamLogin || isFeedback || isSupport;
 
-    // Enforce strict login + subscription access for all content/branch views
     let showPaywall = false;
     if (!state.isAdmin && !isPublicUtility) {
       if (!state.student) {
-        if (viewKey !== 'stream-login') {
-          return selectView('stream-login');
-        }
+        return selectView('stream-login');
       } else if (!state.student.hasActiveSubscription) {
         showPaywall = true;
       }
     }
 
-    const isLibrary = !showPaywall && !isTeachers && !isLive && !isVideos && !isStreamLogin && !isChat && !isAi && !isFeedback && !isSupport;
+    const isLibrary =
+      !showPaywall &&
+      !isHome &&
+      !isBatches &&
+      !isDpp &&
+      !isTeachers &&
+      !isLive &&
+      !isVideos &&
+      !isStreamLogin &&
+      !isChat &&
+      !isAi &&
+      !isFeedback &&
+      !isSupport;
+
+    $('doubtsSubNav').classList.toggle('hidden', showPaywall || !inDoubtsHub);
+    if (inDoubtsHub) {
+      document.querySelectorAll('#doubtsSubNav [data-doubt-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.doubtTab === resolvedKey);
+      });
+    }
 
     $('libraryFilters').classList.toggle('hidden', !isLibrary);
     $('syllabusTagBar').classList.toggle('hidden', showPaywall || !isSyllabus);
@@ -576,6 +644,9 @@
     $('teacherActionsBar').classList.toggle('hidden', showPaywall || !isTeachers);
     $('liveActionsBar').classList.toggle('hidden', showPaywall || !isLive);
 
+    $('homeContainer').classList.toggle('hidden', !isHome);
+    $('batchesContainer').classList.toggle('hidden', !isBatches);
+    $('dppContainer').classList.toggle('hidden', !isDpp);
     $('materialsContainer').classList.toggle('hidden', !isLibrary);
     $('videosContainer').classList.toggle('hidden', showPaywall || !isVideos);
     $('teachersContainer').classList.toggle('hidden', showPaywall || !isTeachers);
@@ -600,13 +671,19 @@
       return;
     }
 
-    if (isVideos) {
-      if (viewKey.startsWith('videos:') && viewKey !== 'videos:teacher') {
-        state.videoCatFilter = viewKey.slice('videos:'.length);
+    if (isHome) {
+      renderHomeView();
+    } else if (isBatches) {
+      renderBatchesView();
+    } else if (isDpp) {
+      loadAndRenderDpp();
+    } else if (isVideos) {
+      if (resolvedKey.startsWith('videos:') && resolvedKey !== 'videos:teacher') {
+        state.videoCatFilter = resolvedKey.slice('videos:'.length);
         state.videoBranchFilter = 'all';
         state.videoTeacherFilter = 'all';
-      } else if (viewKey === 'videos') {
-        state.videoCatFilter = 'all';
+      } else if (resolvedKey === 'videos') {
+        state.videoCatFilter = effectiveGoalStream();
         state.videoBranchFilter = 'all';
         state.videoTeacherFilter = 'all';
       }
@@ -616,6 +693,7 @@
       populateVideoBranchOptions();
       renderVideosView();
     } else if (isTeachers) {
+      if (!state.isAdmin && !state.student) state.teacherSectionFilter = effectiveGoalStream();
       renderTeachersView();
     } else if (isLive) {
       loadLiveSessions();
@@ -629,7 +707,7 @@
       }
       loadChatMessages();
       state.chatPollTimer = setInterval(() => {
-        if (state.view === 'chat' && (state.student || state.isAdmin)) loadChatMessages(true);
+        if (state.view === 'doubts' && (state.student || state.isAdmin)) loadChatMessages(true);
       }, 4000);
     } else if (isAi) {
       $('resultCount').textContent = '24×7 AI Doubt Solver';
@@ -2154,6 +2232,8 @@
       $('studentStreamBanner').classList.remove('hidden');
 
       if (!state.isAdmin) {
+        state.goal = state.student.stream;
+        if ($('goalSelect')) $('goalSelect').value = state.goal;
         state.teacherSectionFilter = state.student.stream;
         document.querySelectorAll('#teacherSectionChips .chip').forEach((c) => {
           c.classList.toggle('active', c.dataset.tsec === state.teacherSectionFilter);
@@ -2163,6 +2243,9 @@
       $('studentSidebarBadge').textContent = '';
       $('studentTopBtn').textContent = '📱 Branch Login';
       $('studentStreamBanner').classList.add('hidden');
+    }
+    if ($('goalSelect')) {
+      $('goalSelect').disabled = Boolean(loggedIn && !state.isAdmin);
     }
 
     // Highlight or strictly isolate stream UI when student is logged in
@@ -2745,6 +2828,22 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       btn.addEventListener('click', () => selectView(btn.dataset.view));
     });
 
+    document.querySelectorAll('#mobileBottomNav .mb-nav-item[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => selectView(btn.dataset.view));
+    });
+
+    if ($('goalSelect')) {
+      $('goalSelect').value = state.goal;
+      $('goalSelect').addEventListener('change', (e) => setGoal(e.target.value));
+    }
+
+    document.querySelectorAll('#doubtsSubNav [data-doubt-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.doubtsTab = btn.dataset.doubtTab;
+        selectView('doubts');
+      });
+    });
+
     $('jumpToLiveBtn').addEventListener('click', () => selectView('live'));
 
     document.querySelectorAll('#syllabusTagBar .chip').forEach((chip) => {
@@ -2776,7 +2875,9 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       $('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
-        if (state.view === 'teachers') renderTeachersView();
+        if (state.view === 'home') renderHomeView();
+        else if (state.view === 'batches') renderBatchesView();
+        else if (state.view === 'teachers' || (state.view === 'doubts' && state.doubtsTab === 'teachers')) renderTeachersView();
         else if (state.view === 'live') renderLiveView();
         else if (state.view.startsWith('videos')) renderVideosView();
         else loadMaterials();
@@ -2787,7 +2888,9 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       $('searchInput').value = '';
       state.searchQuery = '';
       $('clearSearchBtn').classList.add('hidden');
-      if (state.view === 'teachers') renderTeachersView();
+      if (state.view === 'home') renderHomeView();
+      else if (state.view === 'batches') renderBatchesView();
+      else if (state.view === 'teachers' || (state.view === 'doubts' && state.doubtsTab === 'teachers')) renderTeachersView();
       else if (state.view === 'live') renderLiveView();
       else if (state.view.startsWith('videos')) renderVideosView();
       else loadMaterials();
@@ -3207,18 +3310,496 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     });
   }
 
+  // =========================================================================
+  // PW-Style Home Dashboard, Batches Classroom & DPP Practice Engine
+  // =========================================================================
+  function getStreamMeta(streamId) {
+    return STREAM_LIST.find((s) => s.id === streamId) || {
+      id: 'all',
+      icon: '🎓',
+      name: 'All Batches & Goals',
+      desc: 'Explore all batches, lectures, notes, DPPs, and mentors'
+    };
+  }
+
+  function renderHomeView() {
+    const container = $('homeContainer');
+    if (!container) return;
+    const goal = effectiveGoalStream();
+    const meta = getStreamMeta(goal);
+
+    const goalVideos = (state.videos || []).filter((v) => goal === 'all' || v.category === goal);
+    const goalLive = (state.liveSessions || []).filter((l) => goal === 'all' || l.category === goal || l.status === 'live');
+    const goalTeachers = (state.teachers || []).filter((t) => goal === 'all' || t.section === goal);
+
+    $('resultCount').textContent = `${meta.name}`;
+
+    const studentGreeting = state.student
+      ? `Welcome back, ${escapeHtml(state.student.name)}!`
+      : 'Welcome to StudyVault PW Hub!';
+
+    const subStatusLine = state.student
+      ? (state.student.hasActiveSubscription
+          ? `✅ Active Pass: ${meta.name}`
+          : `🔒 Free Mode — Unlock full ${meta.name} batch via Branch Login / Key`)
+      : 'Select your Exam Goal above or sign in to unlock full Batch Lectures & Community Chat.';
+
+    const liveCards = goalLive.slice(0, 3).map((l) => `
+      <div class="pw-quick-card" data-home-go="live">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="pw-batch-tag">${l.status === 'live' ? '🔴 LIVE NOW' : '🕒 UPCOMING'}</span>
+          <span class="muted-text" style="font-size:0.75rem;">${escapeHtml(l.schedule_time || 'Today')}</span>
+        </div>
+        <strong>${escapeHtml(l.title)}</strong>
+        <span class="muted-text" style="font-size:0.8rem;">${escapeHtml(l.teacher_name || 'Batch Faculty')}</span>
+      </div>
+    `).join('');
+
+    const topVideos = goalVideos.slice(0, 4).map((v) => `
+      <div class="pw-quick-card" data-home-video="${v.id}">
+        <span class="pw-batch-tag">${escapeHtml(v.duration_label || v.duration_type || 'Lecture')}</span>
+        <strong>${escapeHtml(v.title)}</strong>
+        <span class="muted-text" style="font-size:0.8rem;">${escapeHtml(v.branch || v.category)} • ${escapeHtml(v.language || 'Hindi/Eng')}</span>
+      </div>
+    `).join('');
+
+    container.innerHTML = `
+      <div class="pw-hero">
+        <div>
+          <span class="pw-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
+          <h3>${studentGreeting}</h3>
+          <p>${subStatusLine}</p>
+        </div>
+        <div class="pw-hero-metrics">
+          <div class="pw-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
+          <div class="pw-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
+          <div class="pw-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
+          <div class="pw-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
+        </div>
+      </div>
+
+      <div class="pw-quick-grid">
+        <button type="button" class="pw-quick-card" data-home-go="batches">
+          <span style="font-size:1.5rem;">📚</span>
+          <strong>Batch Classroom</strong>
+          <span class="muted-text" style="font-size:0.82rem;">Lectures, Notes, Syllabus &amp; DPPs structured by Batch</span>
+        </button>
+        <button type="button" class="pw-quick-card" data-home-go="dpp">
+          <span style="font-size:1.5rem;">✍️</span>
+          <strong>Today's DPP &amp; Tests</strong>
+          <span class="muted-text" style="font-size:0.82rem;">Solve Daily Practice Problems with timer &amp; instant solutions</span>
+        </button>
+        <button type="button" class="pw-quick-card" data-home-go="live">
+          <span style="font-size:1.5rem;">🔴</span>
+          <strong>Live Classes (${goalLive.length})</strong>
+          <span class="muted-text" style="font-size:0.82rem;">Join active &amp; upcoming scheduled live lectures</span>
+        </button>
+        <button type="button" class="pw-quick-card" data-home-go="doubts">
+          <span style="font-size:1.5rem;">🤖</span>
+          <strong>24×7 AI Guru &amp; Doubts</strong>
+          <span class="muted-text" style="font-size:0.82rem;">Ask doubts, join batch chat, or browse faculty</span>
+        </button>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="margin:0;">🔴 Today's Live Schedule</h3>
+          <button type="button" class="text-btn" data-home-go="live">View All →</button>
+        </div>
+        <div class="pw-quick-grid">${liveCards || '<div class="panel-card muted-text">No live sessions scheduled for this goal right now.</div>'}</div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="margin:0;">🎬 Top Lectures &amp; Marathons</h3>
+          <button type="button" class="text-btn" data-home-go="videos">Explore All →</button>
+        </div>
+        <div class="pw-quick-grid">${topVideos || '<div class="panel-card muted-text">No lectures found for this goal yet.</div>'}</div>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-home-go]').forEach((el) => {
+      el.addEventListener('click', () => selectView(el.dataset.homeGo));
+    });
+    container.querySelectorAll('[data-home-video]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.activeBatchStream = goal !== 'all' ? goal : null;
+        selectView('videos');
+      });
+    });
+  }
+
+  function renderBatchesView() {
+    const container = $('batchesContainer');
+    if (!container) return;
+
+    const goal = effectiveGoalStream();
+    if (!state.activeBatchStream) {
+      const batches = STREAM_LIST.filter((s) => goal === 'all' || s.id === goal);
+      $('resultCount').textContent = `${batches.length} Batches`;
+      container.innerHTML = `
+        <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h3 style="margin:0 0 4px;">📚 PW Structured Batches</h3>
+            <p class="muted-text" style="margin:0;">Select a Batch to open its Classroom (Lectures • Notes &amp; PDFs • Syllabus • DPP Quiz • Faculty).</p>
+          </div>
+          ${goal !== 'all' ? '<button type="button" id="batchShowAllGoalsBtn" class="btn btn-ghost btn-sm">Show All 11 Batches</button>' : ''}
+        </div>
+        <div class="pw-batch-grid">
+          ${batches.map((b) => {
+            const vCnt = (state.videos || []).filter((v) => v.category === b.id).length;
+            const tCnt = (state.teachers || []).filter((t) => t.section === b.id).length;
+            const lCnt = (state.liveSessions || []).filter((l) => l.category === b.id).length;
+            return `
+              <div class="pw-batch-card">
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span class="pw-batch-tag">${b.icon} ${escapeHtml(b.name)}</span>
+                    <span class="muted-text" style="font-size:0.76rem;">${lCnt} Live</span>
+                  </div>
+                  <h4 style="margin:0 0 6px;font-size:1.05rem;">${escapeHtml(b.name)} Mastery Batch</h4>
+                  <p class="muted-text" style="margin:0;font-size:0.84rem;">${escapeHtml(b.desc)}</p>
+                </div>
+                <div>
+                  <div class="muted-text" style="font-size:0.78rem;margin-bottom:10px;">🎬 ${vCnt} Lectures • 👩‍🏫 ${tCnt} Faculty • ✍️ Free DPP</div>
+                  <button type="button" class="btn btn-primary btn-block btn-sm" data-open-batch="${b.id}">Open Classroom →</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      const showAllBtn = $('batchShowAllGoalsBtn');
+      if (showAllBtn) showAllBtn.addEventListener('click', () => setGoal('all'));
+
+      container.querySelectorAll('[data-open-batch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeBatchStream = btn.dataset.openBatch;
+          state.batchTab = 'lectures';
+          renderBatchesView();
+        });
+      });
+      return;
+    }
+
+    // Inside PW Classroom View for activeBatchStream
+    const bMeta = getStreamMeta(state.activeBatchStream);
+    const hasAccess =
+      state.isAdmin ||
+      (state.student && state.student.hasActiveSubscription && state.student.stream === state.activeBatchStream);
+
+    const lectures = (state.videos || []).filter((v) => v.category === state.activeBatchStream);
+    const teachers = (state.teachers || []).filter((t) => t.section === state.activeBatchStream);
+    const notes = (state.materials || []).filter((m) =>
+      `${m.title} ${m.tags} ${m.subject_name || ''}`.toLowerCase().includes(state.activeBatchStream.replace('-', ' ')) ||
+      (state.activeBatchStream === 'bpharm' && `${m.title} ${m.tags}`.toLowerCase().includes('pharm'))
+    );
+    const syllabus = (state.materials || []).filter((m) =>
+      `${m.tags}`.toLowerCase().includes('syllabus') &&
+      (`${m.tags} ${m.title}`.toLowerCase().includes(state.activeBatchStream) || state.activeBatchStream === 'bpharm')
+    );
+
+    $('resultCount').textContent = `${bMeta.name} Classroom`;
+
+    let bodyHtml = '';
+    if (!hasAccess && state.batchTab !== 'dpp') {
+      bodyHtml = `
+        <div class="panel-card" style="text-align:center;padding:24px;">
+          <h3 style="margin:0 0 6px;">🔒 ${escapeHtml(bMeta.name)} Subscription Required</h3>
+          <p class="muted-text" style="margin:0 0 14px;">Login with your mobile number &amp; activate this batch pass to watch all ${lectures.length} lectures and read notes (or try the free DPP Quiz tab right now!).</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="classroomLoginBtn">📱 Login / Activate Pass</button>
+            <button type="button" class="btn btn-ghost" data-btab="dpp">✍️ Try Free DPP Quiz</button>
+          </div>
+        </div>
+      `;
+    } else if (state.batchTab === 'lectures') {
+      bodyHtml = lectures.length
+        ? `<div class="pw-batch-grid">${lectures.slice(0, 30).map((v) => `
+            <div class="pw-batch-card">
+              <div>
+                <span class="pw-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
+                <h4 style="margin:8px 0 4px;">${escapeHtml(v.title)}</h4>
+                <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(v.branch || bMeta.name)} • ${escapeHtml(v.language || 'Hindi/Eng')}</p>
+              </div>
+              <a href="${safeUrl(v.video_url) || '#'}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">▶ Watch Lecture</a>
+            </div>`).join('')}</div>`
+        : '<div class="panel-card muted-text">No lectures added to this batch yet.</div>';
+    } else if (state.batchTab === 'notes') {
+      bodyHtml = notes.length
+        ? `<div class="pw-batch-grid">${notes.slice(0, 30).map((m) => `
+            <div class="pw-batch-card">
+              <div>
+                <span class="pw-batch-tag">${escapeHtml(m.type.toUpperCase())}</span>
+                <h4 style="margin:8px 0 4px;">${escapeHtml(m.title)}</h4>
+                <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(m.subject_name || 'Study Note')}</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-open-mat="${m.id}">📖 Read Note</button>
+            </div>`).join('')}</div>`
+        : '<div class="panel-card muted-text">No batch-specific notes matched. Check "All Notes & PDFs" in sidebar!</div>';
+    } else if (state.batchTab === 'syllabus') {
+      bodyHtml = syllabus.length
+        ? `<div class="pw-batch-grid">${syllabus.map((m) => `
+            <div class="pw-batch-card">
+              <div>
+                <span class="pw-batch-tag">📑 SYLLABUS</span>
+                <h4 style="margin:8px 0 4px;">${escapeHtml(m.title)}</h4>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-open-mat="${m.id}">Open Syllabus →</button>
+            </div>`).join('')}</div>`
+        : '<div class="panel-card muted-text">Use "Chapter Syllabus" in the sidebar for all hashtag-filtered syllabi.</div>';
+    } else if (state.batchTab === 'faculty') {
+      bodyHtml = teachers.length
+        ? `<div class="pw-batch-grid">${teachers.map((t) => `
+            <div class="pw-batch-card">
+              <div>
+                <span class="pw-batch-tag">${escapeHtml(t.language || 'English')}</span>
+                <h4 style="margin:8px 0 4px;">👩‍🏫 ${escapeHtml(t.name)}</h4>
+                <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(t.subject || bMeta.name)}</p>
+              </div>
+            </div>`).join('')}</div>`
+        : '<div class="panel-card muted-text">No faculty listed for this batch yet.</div>';
+    } else if (state.batchTab === 'dpp') {
+      bodyHtml = `
+        <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div>
+            <h4 style="margin:0 0 4px;">✍️ ${escapeHtml(bMeta.name)} Daily Practice Problems (DPP)</h4>
+            <p class="muted-text" style="margin:0;font-size:0.85rem;">Launch interactive PW-style MCQ test for this batch.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="launchBatchDppBtn">Start ${escapeHtml(bMeta.name)} DPP →</button>
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="pw-classroom-head">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" id="backToBatchesBtn">← All Batches</button>
+          <div>
+            <h3 style="margin:0;">${bMeta.icon} ${escapeHtml(bMeta.name)} Classroom</h3>
+            <span class="muted-text" style="font-size:0.8rem;">${lectures.length} Lectures • ${notes.length} Notes • ${teachers.length} Teachers</span>
+          </div>
+        </div>
+      </div>
+      <div class="pw-subtabs">
+        <button type="button" class="chip ${state.batchTab === 'lectures' ? 'active' : ''}" data-btab="lectures">🎬 Lectures (${lectures.length})</button>
+        <button type="button" class="chip ${state.batchTab === 'notes' ? 'active' : ''}" data-btab="notes">📝 Notes &amp; PDFs (${notes.length})</button>
+        <button type="button" class="chip ${state.batchTab === 'syllabus' ? 'active' : ''}" data-btab="syllabus">📑 Syllabus</button>
+        <button type="button" class="chip ${state.batchTab === 'dpp' ? 'active' : ''}" data-btab="dpp">✍️ DPP Quiz</button>
+        <button type="button" class="chip ${state.batchTab === 'faculty' ? 'active' : ''}" data-btab="faculty">👩‍🏫 Faculty (${teachers.length})</button>
+      </div>
+      ${bodyHtml}
+    `;
+
+    $('backToBatchesBtn').addEventListener('click', () => {
+      state.activeBatchStream = null;
+      renderBatchesView();
+    });
+    container.querySelectorAll('[data-btab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.batchTab = btn.dataset.btab;
+        renderBatchesView();
+      });
+    });
+    container.querySelectorAll('[data-open-mat]').forEach((btn) => {
+      btn.addEventListener('click', () => openReader(Number(btn.dataset.openMat)));
+    });
+    if ($('classroomLoginBtn')) {
+      $('classroomLoginBtn').addEventListener('click', () => selectView('stream-login'));
+    }
+    if ($('launchBatchDppBtn')) {
+      $('launchBatchDppBtn').addEventListener('click', () => {
+        state.goal = state.activeBatchStream;
+        if ($('goalSelect')) $('goalSelect').value = state.goal;
+        selectView('dpp');
+      });
+    }
+  }
+
+  async function loadAndRenderDpp() {
+    const stream = effectiveGoalStream();
+    try {
+      const [qData, statsData] = await Promise.all([
+        api(`/api/dpp?stream=${encodeURIComponent(stream)}`),
+        api('/api/dpp/stats').catch(() => state.dppStats)
+      ]);
+      state.dppQuestions = qData.questions || [];
+      state.dppStats = statsData || state.dppStats;
+      state.dppCurrentIdx = 0;
+      state.dppAnswers = {};
+      state.dppSubmitted = null;
+      state.dppStartTs = Date.now();
+      renderDppView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderDppView() {
+    const container = $('dppContainer');
+    if (!container) return;
+    const qs = state.dppQuestions || [];
+    const goalMeta = getStreamMeta(effectiveGoalStream());
+    $('resultCount').textContent = `${qs.length} DPP Questions`;
+
+    if (qs.length === 0) {
+      container.innerHTML = `<div class="panel-card">No DPP questions found for ${escapeHtml(goalMeta.name)}. Switch Goal to "All Batches" to practice across all subjects!</div>`;
+      return;
+    }
+
+    if (state.dppSubmitted) {
+      const res = state.dppSubmitted;
+      const byQ = new Map(res.results.map((r) => [r.question_id, r]));
+      container.innerHTML = `
+        <div class="pw-hero">
+          <div>
+            <span class="pw-hero-badge">DPP RESULT SUMMARY</span>
+            <h3>Score: ${res.correct} / ${res.total} (${res.score_pct}%)</h3>
+            <p>${res.score_pct >= 75 ? '🔥 Excellent PW Topper Performance!' : '📖 Review the solutions below and retry!'}</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="dppRetryBtn" style="background:#fff;color:#312e81;">↻ Retake DPP</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          ${qs.map((q, i) => {
+            const r = byQ.get(q.id);
+            const selected = r ? r.selected_index : -1;
+            return `
+              <div class="panel-card">
+                <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                  <span class="pw-batch-tag">Q${i + 1} • ${escapeHtml(q.subject)}</span>
+                  <span style="font-weight:700;color:${r && r.is_correct ? '#16a34a' : '#dc2626'};">${r && r.is_correct ? '✅ Correct' : '❌ Incorrect'}</span>
+                </div>
+                <strong>${escapeHtml(q.question)}</strong>
+                <div class="dpp-options">
+                  ${q.options.map((opt, oi) => `
+                    <div class="dpp-option ${oi === q.correct_index ? 'correct' : (oi === selected ? 'wrong' : '')}">
+                      <b>${String.fromCharCode(65 + oi)}.</b> <span>${escapeHtml(opt)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="info-note"><b>💡 Solution:</b> ${escapeHtml(q.explanation)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      $('dppRetryBtn').addEventListener('click', loadAndRenderDpp);
+      return;
+    }
+
+    const q = qs[state.dppCurrentIdx] || qs[0];
+    const picked = state.dppAnswers[q.id];
+    const answeredCount = Object.keys(state.dppAnswers).length;
+
+    container.innerHTML = `
+      <div class="dpp-layout">
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <span class="pw-batch-tag">${goalMeta.icon} ${escapeHtml(q.subject)} — ${escapeHtml(q.chapter)}</span>
+            <span class="muted-text" style="font-size:0.82rem;">Question ${state.dppCurrentIdx + 1} of ${qs.length}</span>
+          </div>
+          <h3 style="margin:0 0 12px;font-size:1.08rem;line-height:1.45;">Q${state.dppCurrentIdx + 1}. ${escapeHtml(q.question)}</h3>
+          <div class="dpp-options">
+            ${q.options.map((opt, idx) => `
+              <button type="button" class="dpp-option ${picked === idx ? 'selected' : ''}" data-dpp-opt="${idx}">
+                <b>${String.fromCharCode(65 + idx)}.</b> <span>${escapeHtml(opt)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="dppPrevBtn" ${state.dppCurrentIdx === 0 ? 'disabled' : ''}>← Previous</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="dppNextBtn" ${state.dppCurrentIdx === qs.length - 1 ? 'disabled' : ''}>Next →</button>
+            </div>
+            <button type="button" class="btn btn-primary" id="dppSubmitBtn">Submit DPP (${answeredCount}/${qs.length})</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4 style="margin:0 0 4px;">Question Palette</h4>
+          <p class="muted-text" style="margin:0;font-size:0.78rem;">Overall Accuracy: <b>${state.dppStats.avgAccuracy || 0}%</b> (${state.dppStats.totalSolved || 0} solved)</p>
+          <div class="dpp-palette">
+            ${qs.map((item, i) => `
+              <button type="button" class="dpp-palette-btn ${state.dppAnswers[item.id] !== undefined ? 'answered' : ''} ${i === state.dppCurrentIdx ? 'current' : ''}" data-dpp-jump="${i}">${i + 1}</button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-dpp-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.dppAnswers[q.id] = Number(btn.dataset.dppOpt);
+        renderDppView();
+      });
+    });
+    container.querySelectorAll('[data-dpp-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.dppCurrentIdx = Number(btn.dataset.dppJump);
+        renderDppView();
+      });
+    });
+    $('dppPrevBtn').addEventListener('click', () => {
+      if (state.dppCurrentIdx > 0) {
+        state.dppCurrentIdx--;
+        renderDppView();
+      }
+    });
+    $('dppNextBtn').addEventListener('click', () => {
+      if (state.dppCurrentIdx < qs.length - 1) {
+        state.dppCurrentIdx++;
+        renderDppView();
+      }
+    });
+    $('dppSubmitBtn').addEventListener('click', async () => {
+      const answers = qs
+        .filter((item) => state.dppAnswers[item.id] !== undefined)
+        .map((item) => ({ question_id: item.id, selected_index: state.dppAnswers[item.id] }));
+      if (answers.length === 0) {
+        showToast('Select at least one answer before submitting.');
+        return;
+      }
+      try {
+        const res = await api('/api/dpp/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            stream: effectiveGoalStream(),
+            answers,
+            duration_sec: Math.round((Date.now() - state.dppStartTs) / 1000)
+          })
+        });
+        state.dppSubmitted = res;
+        state.dppStats = await api('/api/dpp/stats').catch(() => state.dppStats);
+        renderDppView();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
   async function init() {
     bindEvents();
     await Promise.all([loadSettings(), loadAuth(), loadStudentAuth()]);
-    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+    await Promise.all([
+      loadSubjects(),
+      loadTeachers(),
+      loadLiveSessions(),
+      loadVideos(),
+      loadMaterials(),
+      api('/api/dpp/stats').then((s) => { state.dppStats = s; }).catch(() => {})
+    ]);
+
+    if ($('goalSelect')) {
+      $('goalSelect').value = effectiveGoalStream();
+    }
 
     const deepId = new URLSearchParams(window.location.search).get('material');
     if (deepId && /^\d+$/.test(deepId)) {
       openReader(Number(deepId));
-    } else if (state.student && !state.isAdmin) {
-      selectView(`videos:${state.student.stream}`);
-    } else if (!state.student && !state.isAdmin) {
-      selectView('stream-login');
+    } else {
+      selectView('home');
     }
   }
 

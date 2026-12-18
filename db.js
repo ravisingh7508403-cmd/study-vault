@@ -27,6 +27,7 @@ const {
   MERCHANT_NAVY_LIVE
 } = require('./merchant-navy-seeds');
 const { SEMESTER_VIDEOS } = require('./semester-seeds');
+const DPP_SEEDS = require('./dpp-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
@@ -241,7 +242,41 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_videos_language ON video_courses(language);
   CREATE INDEX IF NOT EXISTS idx_chat_room ON chat_messages(room, id);
   CREATE INDEX IF NOT EXISTS idx_support_code ON support_tickets(ticket_code);
+
+  CREATE TABLE IF NOT EXISTS dpp_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stream TEXT NOT NULL DEFAULT 'general',
+    subject TEXT NOT NULL DEFAULT 'General',
+    chapter TEXT NOT NULL DEFAULT 'Core Practice',
+    question TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    correct_index INTEGER NOT NULL DEFAULT 0,
+    explanation TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS dpp_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+    stream TEXT NOT NULL DEFAULT 'general',
+    total_questions INTEGER NOT NULL DEFAULT 0,
+    correct_count INTEGER NOT NULL DEFAULT 0,
+    score_pct INTEGER NOT NULL DEFAULT 0,
+    duration_sec INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
+
+// Auto-seed PW-style DPP questions if table is empty
+const dppCount = db.prepare('SELECT COUNT(*) AS cnt FROM dpp_questions').get().cnt;
+if (dppCount === 0) {
+  const insDpp = db.prepare(
+    'INSERT INTO dpp_questions (stream, subject, chapter, question, options_json, correct_index, explanation) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  for (const q of DPP_SEEDS) {
+    insDpp.run(q.stream, q.subject, q.chapter, q.question, JSON.stringify(q.options), q.correct_index, q.explanation);
+  }
+}
 
 // Safe migrations for existing databases
 const materialColumns = db.prepare('PRAGMA table_info(materials)').all();
@@ -2044,6 +2079,71 @@ function searchCatalogForAi(query) {
   return { teachers, videos, materials };
 }
 
+function listDppQuestions({ stream = 'all' } = {}) {
+  const rows =
+    stream && stream !== 'all'
+      ? db.prepare('SELECT * FROM dpp_questions WHERE stream = ? ORDER BY id ASC').all(stream)
+      : db.prepare('SELECT * FROM dpp_questions ORDER BY id ASC').all();
+  return rows.map((r) => ({
+    ...r,
+    options: JSON.parse(r.options_json || '[]')
+  }));
+}
+
+function createDppQuestion({ stream, subject, chapter, question, options, correct_index, explanation }) {
+  const info = db
+    .prepare(
+      'INSERT INTO dpp_questions (stream, subject, chapter, question, options_json, correct_index, explanation) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      stream || 'general',
+      subject || 'General',
+      chapter || 'Practice',
+      question,
+      JSON.stringify(options || []),
+      Number(correct_index) || 0,
+      explanation || ''
+    );
+  return db.prepare('SELECT * FROM dpp_questions WHERE id = ?').get(info.lastInsertRowid);
+}
+
+function submitDppAttempt({ student_id = null, stream = 'general', answers = [], duration_sec = 0 }) {
+  const all = listDppQuestions({ stream: stream === 'all' ? 'all' : stream });
+  const byId = new Map(all.map((q) => [q.id, q]));
+  let correct = 0;
+  const results = [];
+  for (const a of answers) {
+    const q = byId.get(Number(a.question_id));
+    if (!q) continue;
+    const isCorrect = Number(a.selected_index) === q.correct_index;
+    if (isCorrect) correct++;
+    results.push({
+      question_id: q.id,
+      selected_index: Number(a.selected_index),
+      correct_index: q.correct_index,
+      is_correct: isCorrect,
+      explanation: q.explanation
+    });
+  }
+  const total = results.length;
+  const scorePct = total > 0 ? Math.round((correct / total) * 100) : 0;
+  db.prepare(
+    'INSERT INTO dpp_attempts (student_id, stream, total_questions, correct_count, score_pct, duration_sec) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(student_id, stream || 'general', total, correct, scorePct, Number(duration_sec) || 0);
+  return { total, correct, score_pct: scorePct, results };
+}
+
+function getDppStats(studentId = null) {
+  const rows = studentId
+    ? db.prepare('SELECT * FROM dpp_attempts WHERE student_id = ? ORDER BY id DESC LIMIT 20').all(studentId)
+    : db.prepare('SELECT * FROM dpp_attempts ORDER BY id DESC LIMIT 20').all();
+  const totalAttempts = rows.length;
+  const totalSolved = rows.reduce((s, r) => s + r.total_questions, 0);
+  const totalCorrect = rows.reduce((s, r) => s + r.correct_count, 0);
+  const avgAccuracy = totalSolved > 0 ? Math.round((totalCorrect / totalSolved) * 100) : 0;
+  return { totalAttempts, totalSolved, totalCorrect, avgAccuracy, recent: rows };
+}
+
 module.exports = {
   DATA_DIR,
   getSetting,
@@ -2115,5 +2215,9 @@ module.exports = {
   createSupportTicket,
   updateSupportTicket,
   deleteSupportTicket,
-  searchCatalogForAi
+  searchCatalogForAi,
+  listDppQuestions,
+  createDppQuestion,
+  submitDppAttempt,
+  getDppStats
 };

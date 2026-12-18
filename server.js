@@ -1188,6 +1188,45 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  // PW-Style DPP (Daily Practice Problems) & Mock Tests
+  if (pathname === '/api/dpp' && method === 'GET') {
+    const stream = urlObj.searchParams.get('stream') || 'all';
+    const questions = db.listDppQuestions({ stream });
+    sendJson(res, 200, { questions });
+    return true;
+  }
+
+  if (pathname === '/api/dpp' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    if (!body.question || !Array.isArray(body.options) || body.options.length < 2) {
+      sendError(res, 400, 'Question and at least 2 options are required.');
+      return true;
+    }
+    const created = db.createDppQuestion(body);
+    sendJson(res, 201, { question: created });
+    return true;
+  }
+
+  if (pathname === '/api/dpp/submit' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const student = getStudentRequest(req);
+    const result = db.submitDppAttempt({
+      student_id: student ? student.id : null,
+      stream: String(body.stream || (student ? student.stream : 'general')),
+      answers: Array.isArray(body.answers) ? body.answers : [],
+      duration_sec: Number(body.duration_sec) || 0
+    });
+    sendJson(res, 200, result);
+    return true;
+  }
+
+  if (pathname === '/api/dpp/stats' && method === 'GET') {
+    const student = getStudentRequest(req);
+    sendJson(res, 200, db.getDppStats(student ? student.id : null));
+    return true;
+  }
+
   // AI Teacher
   if (pathname === '/api/ai/ask' && method === 'POST') {
     const body = await readJsonBody(req);

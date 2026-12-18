@@ -41,73 +41,38 @@
       </button>
 
       <nav class="nav-section">
-        <div class="nav-label">Explore &amp; Exam Sections</div>
-        <button class="nav-item active" data-view="all">
-          <span>📚</span><span>All Materials</span>
-          <span class="badge" id="statTotal">0</span>
+        <div class="nav-label">PW Study Hub</div>
+        <button class="nav-item active" data-view="home">
+          <span>🏠</span><span>Home Dashboard</span>
         </button>
-        <button class="nav-item" data-view="syllabus">
-          <span>📑</span><span>Chapter-wise Syllabus</span>
+        <button class="nav-item" data-view="batches">
+          <span>📚</span><span>Batches &amp; Classroom</span>
         </button>
         <button class="nav-item" data-view="videos">
-          <span>🎬</span><span>All Videos &amp; Marathons</span>
+          <span>🎬</span><span>Lectures &amp; Marathons</span>
           <span class="badge" id="statVideos">0</span>
-        </button>
-        <button class="nav-item" data-view="videos:medical">
-          <span>🩺</span><span>Medical (MBBS)</span>
-        </button>
-        <button class="nav-item" data-view="videos:bpharm">
-          <span>💊</span><span>B.Pharm (All 4 Years)</span>
-        </button>
-        <button class="nav-item" data-view="videos:merchant-navy">
-          <span>⚓</span><span>Merchant Navy</span>
-        </button>
-        <button class="nav-item" data-view="videos:neet">
-          <span>🧬</span><span>NEET UG</span>
-        </button>
-        <button class="nav-item" data-view="videos:jee">
-          <span>⚙️</span><span>JEE (Mains &amp; Adv)</span>
-        </button>
-        <button class="nav-item" data-view="videos:boards">
-          <span>🏫</span><span>Boards (Class 9–12)</span>
-        </button>
-        <button class="nav-item" data-view="videos:arts">
-          <span>🎨</span><span>Arts &amp; Humanities</span>
-        </button>
-        <button class="nav-item" data-view="videos:class1to8">
-          <span>🎒</span><span>Class 1 to 8</span>
-        </button>
-        <button class="nav-item" data-view="videos:ssc">
-          <span>🏛️</span><span>SSC (CGL / CHSL / GD)</span>
-        </button>
-        <button class="nav-item" data-view="videos:uppp">
-          <span>👮</span><span>UP Police (UPPP)</span>
-        </button>
-        <button class="nav-item" data-view="videos:railway">
-          <span>🚆</span><span>Railway (NTPC / Group D)</span>
         </button>
         <button class="nav-item" data-view="live">
           <span>🔴</span><span>Live Classes</span>
           <span class="badge" id="statLive">0</span>
         </button>
-        <button class="nav-item" data-view="teachers">
-          <span>👩‍🏫</span><span>Indian Teachers</span>
+        <button class="nav-item" data-view="dpp">
+          <span>✍️</span><span>DPP &amp; Practice Tests</span>
+        </button>
+        <button class="nav-item" data-view="doubts">
+          <span>🤖</span><span>Doubts &amp; Mentors</span>
           <span class="badge" id="statTeachers">0</span>
         </button>
-        <button class="nav-item" data-view="ai-teacher">
-          <span>🤖</span><span>AI Teacher (Guru)</span>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-label">Library &amp; Tools</div>
+        <button class="nav-item" data-view="all">
+          <span>📝</span><span>All Notes &amp; PDFs</span>
+          <span class="badge" id="statTotal">0</span>
         </button>
-        <button class="nav-item" data-view="stream-login">
-          <span>📱</span><span>Branch Login (Mobile)</span>
-        </button>
-        <button class="nav-item" data-view="chat">
-          <span>💬</span><span>Student Chat</span>
-        </button>
-        <button class="nav-item" data-view="feedback">
-          <span>⭐</span><span>Feedback</span>
-        </button>
-        <button class="nav-item" data-view="support">
-          <span>🆘</span><span>Student Support</span>
+        <button class="nav-item" data-view="syllabus">
+          <span>📑</span><span>Chapter Syllabus</span>
         </button>
         <button class="nav-item" data-view="pinned">
           <span>📌</span><span>Pinned</span>
@@ -119,6 +84,15 @@
         <button class="nav-item" data-view="to_read">
           <span>📖</span><span>To Read Queue</span>
           <span class="badge" id="statToRead">0</span>
+        </button>
+        <button class="nav-item" data-view="stream-login">
+          <span>📱</span><span>Branch Login</span>
+        </button>
+        <button class="nav-item" data-view="feedback">
+          <span>⭐</span><span>Feedback</span>
+        </button>
+        <button class="nav-item" data-view="support">
+          <span>🆘</span><span>Student Support</span>
         </button>
       </nav>
 
@@ -192,6 +166,20 @@
         </div>
 
         <div class="topbar-actions">
+          <select id="goalSelect" class="select-compact goal-pill-select" aria-label="Select Exam Goal">
+            <option value="all">🎯 Goal: All Batches</option>
+            <option value="bpharm">💊 Goal: B.Pharm</option>
+            <option value="medical">🩺 Goal: Medical (MBBS)</option>
+            <option value="neet">🧬 Goal: NEET UG</option>
+            <option value="jee">⚙️ Goal: IIT JEE</option>
+            <option value="merchant-navy">⚓ Goal: Merchant Navy</option>
+            <option value="boards">🏫 Goal: Boards (9–12)</option>
+            <option value="arts">🎨 Goal: Arts &amp; Humanities</option>
+            <option value="class1to8">🎒 Goal: Class 1–8</option>
+            <option value="ssc">🏛️ Goal: SSC</option>
+            <option value="uppp">👮 Goal: UP Police</option>
+            <option value="railway">🚆 Goal: Railway</option>
+          </select>
           <button id="studentTopBtn" class="btn btn-ghost btn-sm" title="Student Stream Login">📱 Branch Login</button>
           <button id="viewToggleBtn" class="icon-btn" title="Switch Grid / List view">▦</button>
           <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light mode">🌙</button>
@@ -339,6 +327,22 @@
         <div id="liveActionsBar" class="hidden">
           <button id="addLiveBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Live Session</button>
         </div>
+      </section>
+
+      <!-- PW Home Dashboard -->
+      <section id="homeContainer" class="pw-section"></section>
+
+      <!-- PW Batches & Classroom Drilldown -->
+      <section id="batchesContainer" class="pw-section hidden"></section>
+
+      <!-- PW DPP & Practice Test Runner -->
+      <section id="dppContainer" class="pw-section hidden"></section>
+
+      <!-- PW Doubts & Mentors Hub Sub-Tabs -->
+      <section id="doubtsSubNav" class="pw-subtabs hidden">
+        <button type="button" class="chip active" data-doubt-tab="ai-teacher">🤖 AI Guru (24×7)</button>
+        <button type="button" class="chip" data-doubt-tab="chat">💬 Batch Student Chat</button>
+        <button type="button" class="chip" data-doubt-tab="teachers">👩‍🏫 Faculty Directory</button>
       </section>
 
       <!-- Materials View -->
@@ -637,6 +641,25 @@
         <button id="emptyAddBtn" class="btn btn-primary admin-only hidden">＋ Add Study Material</button>
       </section>
     </main>
+
+    <!-- PW Mobile Bottom Navigation -->
+    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Primary Mobile Navigation">
+      <button type="button" class="mb-nav-item active" data-view="home">
+        <span>🏠</span><small>Home</small>
+      </button>
+      <button type="button" class="mb-nav-item" data-view="batches">
+        <span>📚</span><small>Batches</small>
+      </button>
+      <button type="button" class="mb-nav-item" data-view="live">
+        <span>🔴</span><small>Live</small>
+      </button>
+      <button type="button" class="mb-nav-item" data-view="dpp">
+        <span>✍️</span><small>DPP</small>
+      </button>
+      <button type="button" class="mb-nav-item" data-view="doubts">
+        <span>🤖</span><small>Doubts</small>
+      </button>
+    </nav>
   </div>
 
   <!-- Student Branch Mobile Login Modal (OTP + Password) -->
