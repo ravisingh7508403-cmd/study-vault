@@ -1,4 +1,4 @@
-// Complete Branch-Wise & Chapter-Wise Marathons for every section in StudyVault
+// Complete Branch-Wise & Chapter-Wise Marathons for every section in StudyVolet
 // Format: [subjectName, teacherName, category, branch, language, duration_type, duration_label, title, description, video_url, tags]
 
 const MARATHON_SEEDS = [

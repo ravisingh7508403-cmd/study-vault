@@ -1,5 +1,5 @@
 {
-  "name": "study-vault",
+  "name": "study-volet",
   "version": "1.0.0",
   "description": "Personal study material organizer and distraction-free reader for students",
   "main": "server.js",

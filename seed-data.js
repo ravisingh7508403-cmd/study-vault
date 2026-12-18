@@ -17,7 +17,7 @@ const SUBJECT_SEEDS = [
 // Format: [name, subject, section, qualification, language, bio, avatar, contact_url]
 const TEACHER_SEEDS = [
   // Core & Multilingual Medical / Board Mentors
-  ['Ravi Singh', 'Core Subjects & Revision', 'general', 'StudyVault Mentor', 'Hindi', 'Sharing organized study notes, PDFs, and exam revision guides freely for students.', '👨‍🏫', ''],
+  ['Ravi Singh', 'Core Subjects & Revision', 'general', 'StudyVolet Mentor', 'Hindi', 'Sharing organized study notes, PDFs, and exam revision guides freely for students.', '👨‍🏫', ''],
   ['Dr. Ananya Rao', 'Anatomy, Physiology, Pathology & Surgery', 'medical', 'MBBS, MD • Medical Science', 'English', 'Long-form medical science marathon lectures covering pre-clinical, para-clinical, and clinical branches.', '👩‍⚕️', 'https://www.youtube.com/results?search_query=medical+anatomy+physiology+marathon+lecture'],
   ['Dr. Vivek Verma', 'Pharmacology, Medicine, FMT & PSM', 'medical', 'MBBS, MD • Medical Science', 'Hindi', 'Hindi-medium medical marathon classes, high-yield clinical tables, and rapid revision sessions.', '🩺', 'https://www.youtube.com/results?search_query=mbbs+pharmacology+medicine+marathon+hindi'],
   ['Prof. Karthik Subramanian', 'Pediatrics & Class 12 Board Biology', 'medical', 'M.Sc, Medical & NEET Educator', 'Tamil', 'Tamil-medium long classes for Board Biology (Class 10–12) and core medical foundation topics.', '👨‍🏫', 'https://www.youtube.com/results?search_query=class+12+biology+one+shot+tamil'],
@@ -299,7 +299,7 @@ Finish NCERT Chemistry + 5 Years JEE Main PYQs first before moving to Advanced s
 - **Geography:** Physical Geography, Human Geography & India Maps
 - **Economics / Sociology / Psychology:** NCERT & CUET Domain Prep
 
-## Free Indian Teachers on StudyVault
+## Free Indian Teachers on StudyVolet
 - Digraj Singh Rajput, Simran Sahni, Eklavya Study Point, Twin Bros.`,
     '', 'arts, humanities, history, polity, geography, cuet', 'to_read', 0],
 

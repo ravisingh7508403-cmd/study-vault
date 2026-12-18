@@ -1,4 +1,4 @@
-// Complete Chapter-Wise Syllabi covering every section and hashtag in StudyVault
+// Complete Chapter-Wise Syllabi covering every section and hashtag in StudyVolet
 // Format: [subjectName, teacherName, title, content, tags, pinned]
 
 const SYLLABUS_SEEDS = [

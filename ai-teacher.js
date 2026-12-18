@@ -298,11 +298,11 @@ async function callExternalGeminiIfConfigured(question, history, catalogContext)
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const systemPrompt = [
-    'You are "StudyVault AI Guru", a friendly, accurate Indian AI teacher.',
+    'You are "StudyVolet AI Guru", a friendly, accurate Indian AI teacher.',
     'You help Indian students across Medical (MBBS), NEET, JEE, Boards (Class 9-12), Arts, Class 1-8, SSC, UP Police (UPPP), and Railway NTPC.',
     'Reply in the same language/style as the student (Hindi, Hinglish, or English).',
     'Give clear step-by-step solutions, formulas, and exam tips. Keep formatting clean in Markdown.',
-    catalogContext ? `Relevant StudyVault resources you can mention if helpful:\n${catalogContext}` : ''
+    catalogContext ? `Relevant StudyVolet resources you can mention if helpful:\n${catalogContext}` : ''
   ].filter(Boolean).join('\n\n');
 
   const contents = [];
@@ -377,7 +377,7 @@ async function askAiTeacher(question, section = 'general', history = []) {
   }
 
   if (catalog.teachers.length || catalog.videos.length || catalog.materials.length) {
-    const recLines = ['### 📚 Recommended on StudyVault'];
+    const recLines = ['### 📚 Recommended on StudyVolet'];
     for (const t of catalog.teachers.slice(0, 3)) {
       recLines.push(`- 👩‍🏫 **${t.name}** — ${t.subject} (${t.language})${t.contact_url ? ` → [YouTube](${t.contact_url})` : ''}`);
     }
@@ -392,7 +392,7 @@ async function askAiTeacher(question, section = 'general', history = []) {
 
   if (parts.length === 0) {
     parts.push([
-      `### 🤖 StudyVault AI Guru`,
+      `### 🤖 StudyVolet AI Guru`,
       `Aapka sawaal: **"${cleanQ}"**`,
       ``,
       `Main ye sab turant solve aur guide kar sakta hoon:`,

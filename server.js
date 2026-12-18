@@ -1188,7 +1188,7 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
-  // StudyVault DPP (Daily Practice Problems) & Mock Tests
+  // StudyVolet DPP (Daily Practice Problems) & Mock Tests
   if (pathname === '/api/dpp' && method === 'GET') {
     const stream = urlObj.searchParams.get('stream') || 'all';
     const questions = db.listDppQuestions({ stream });
@@ -1530,7 +1530,7 @@ async function handleApi(req, res, urlObj) {
     }, null, 2);
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="studyvault-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Content-Disposition': `attachment; filename="studyvolet-backup-${new Date().toISOString().slice(0, 10)}.json"`,
       'Content-Length': Buffer.byteLength(payload)
     });
     res.end(payload);
@@ -1545,7 +1545,7 @@ const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
     if (urlObj.pathname === '/health' || urlObj.pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, service: 'study-vault', uptime: Math.round(process.uptime()) });
+      sendJson(res, 200, { ok: true, service: 'study-volet', uptime: Math.round(process.uptime()) });
       return;
     }
 
@@ -1606,6 +1606,7 @@ const server = http.createServer(async (req, res) => {
 
     let relPath = decodeURIComponent(urlObj.pathname);
     if (relPath === '/') relPath = '/index.html';
+    if (relPath === '/StudyVault.apk') relPath = '/StudyVolet.apk';
     const target = path.resolve(PUBLIC_DIR, '.' + relPath);
     if (!target.startsWith(PUBLIC_DIR + path.sep) && target !== path.join(PUBLIC_DIR, 'index.html')) {
       sendError(res, 403, 'Forbidden');
@@ -1626,5 +1627,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`StudyVault running at http://${HOST}:${PORT}`);
+  console.log(`StudyVolet server running on port ${PORT}`);
 });

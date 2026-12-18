@@ -13,7 +13,7 @@
     isAdmin: false,
     student: null,
     settings: {
-      site_title: 'StudyVault',
+      site_title: 'StudyVolet',
       site_tagline: 'Free Student Library',
       announcement: '',
       allow_downloads: true
@@ -294,8 +294,8 @@
 
   function applySettingsUI() {
     const s = state.settings;
-    $('brandTitle').textContent = s.site_title || 'StudyVault';
-    document.title = `${s.site_title || 'StudyVault'} — Free Study Notes, PDFs, Teachers & Live Classes`;
+    $('brandTitle').textContent = s.site_title || 'StudyVolet';
+    document.title = `${s.site_title || 'StudyVolet'} — Free Study Notes, PDFs, Teachers & Live Classes`;
     $('modeBadge').textContent = state.isAdmin
       ? 'Admin Mode (Owner)'
       : (s.site_tagline || 'Free Student Library');
@@ -581,7 +581,7 @@
       live: '🔴 Live Classes & Sessions',
       teachers: '👩‍🏫 Indian Teachers Directory',
       chat: '💬 Same-Stream Student Chat',
-      'ai-teacher': '🤖 StudyVault AI Guru',
+      'ai-teacher': '🤖 StudyVolet AI Guru',
       feedback: '⭐ Student Feedback & Reviews',
       support: '🆘 Student Support & Helpdesk',
       pinned: '📌 Pinned for Revision',
@@ -592,7 +592,7 @@
       const cat = resolvedKey.slice('videos:'.length);
       titles[resolvedKey] = (SECTION_META[cat] && SECTION_META[cat].title) || titles.videos;
     }
-    $('currentViewTitle').textContent = title || titles[state.view] || titles[resolvedKey] || 'StudyVault';
+    $('currentViewTitle').textContent = title || titles[state.view] || titles[resolvedKey] || 'StudyVolet';
 
     const isHome = state.view === 'home';
     const isBatches = state.view === 'batches';
@@ -1429,7 +1429,7 @@
       }
 
       $('materialModal').classList.add('hidden');
-      showToast(editId ? 'Material updated' : 'Saved to StudyVault!');
+      showToast(editId ? 'Material updated' : 'Saved to StudyVolet!');
       await Promise.all([loadSubjects(), loadTeachers(), loadMaterials()]);
 
       if (state.activeMaterial && saved && state.activeMaterial.id === saved.id) {
@@ -1995,7 +1995,7 @@
       `)
       .join('');
 
-    $('setSiteTitle').value = d.settings.site_title || 'StudyVault';
+    $('setSiteTitle').value = d.settings.site_title || 'StudyVolet';
     $('setSiteTagline').value = d.settings.site_tagline || '';
     $('setAnnouncement').value = d.settings.announcement || '';
     $('setAllowDownloads').checked = Boolean(d.settings.allow_downloads);
@@ -2549,7 +2549,7 @@
     if (state.aiHistory.length === 0) {
       state.aiHistory.push({
         role: 'ai',
-        text: `### 👋 Namaste! Main hoon **StudyVault AI Guru**
+        text: `### 👋 Namaste! Main hoon **StudyVolet AI Guru**
 Aap mujhse kisi bhi subject (Maths, Physics, Chemistry, Biology, Medical, Arts, UP Police Hindi, SSC/Railway GK) ka sawaal pooch sakte hain!
 
 Upar diye quick buttons click karein ya neeche apna question type karein.`
@@ -2561,7 +2561,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       bubble.className = `chat-bubble ${msg.role === 'ai' ? 'is-ai' : 'is-user'}`;
       bubble.innerHTML = `
         <div class="chat-meta">
-          <span class="chat-sender">${msg.role === 'ai' ? '🤖 StudyVault AI Guru' : '🎓 You'}</span>
+          <span class="chat-sender">${msg.role === 'ai' ? '🤖 StudyVolet AI Guru' : '🎓 You'}</span>
         </div>
         <div class="chat-text ${msg.role === 'ai' ? 'markdown-body' : ''}">${msg.role === 'ai' ? renderMarkdown(msg.text) : escapeHtml(msg.text)}</div>
       `;
@@ -3311,7 +3311,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
   }
 
   // =========================================================================
-  // StudyVault Home Dashboard, Batches Classroom & DPP Practice Engine
+  // StudyVolet Home Dashboard, Batches Classroom & DPP Practice Engine
   // =========================================================================
   function getStreamMeta(streamId) {
     return STREAM_LIST.find((s) => s.id === streamId) || {
@@ -3483,7 +3483,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       return;
     }
 
-    // Inside StudyVault Classroom View for activeBatchStream
+    // Inside StudyVolet Classroom View for activeBatchStream
     const bMeta = getStreamMeta(state.activeBatchStream);
     const hasAccess =
       state.isAdmin ||

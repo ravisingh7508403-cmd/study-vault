@@ -1673,7 +1673,7 @@ html, body {
   }
 }
 
-/* StudyVault Systematized UI */
+/* StudyVolet Systematized UI */
 .goal-pill-select {
   background: var(--primary-soft);
   border: 1px solid var(--primary);
@@ -1824,7 +1824,7 @@ html, body {
   padding: 14px 16px;
 }
 
-/* StudyVault DPP Quiz Engine */
+/* StudyVolet DPP Quiz Engine */
 .dpp-layout {
   display: grid;
   grid-template-columns: 1fr 250px;

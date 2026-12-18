@@ -267,7 +267,7 @@ db.exec(`
   );
 `);
 
-// Auto-seed StudyVault DPP questions if table is empty
+// Auto-seed StudyVolet DPP questions if table is empty
 const dppCount = db.prepare('SELECT COUNT(*) AS cnt FROM dpp_questions').get().cnt;
 if (dppCount === 0) {
   const insDpp = db.prepare(
@@ -386,7 +386,11 @@ function ensureAuthSettings() {
     setSetting('recovery_key', DEFAULT_ADMIN_KEY);
   }
 
-  if (getSetting('site_title') === null) setSetting('site_title', 'StudyVault');
+  const curSiteTitle = getSetting('site_title');
+  if (curSiteTitle === null || curSiteTitle === 'StudyVault' || curSiteTitle === 'Study Vault') {
+    setSetting('site_title', 'StudyVolet');
+  }
+  db.prepare("UPDATE materials SET title = replace(title, 'StudyVault', 'StudyVolet'), content = replace(content, 'StudyVault', 'StudyVolet') WHERE title LIKE '%StudyVault%' OR content LIKE '%StudyVault%'").run();
   if (getSetting('site_tagline') === null) setSetting('site_tagline', 'Free Student Library');
   if (getSetting('announcement') === null) setSetting('announcement', '');
   if (getSetting('allow_downloads') === null) setSetting('allow_downloads', '1');
@@ -441,7 +445,7 @@ function rotateSessionSecret() {
 
 function getSiteSettings() {
   return {
-    site_title: getSetting('site_title') || 'StudyVault',
+    site_title: getSetting('site_title') || 'StudyVolet',
     site_tagline: getSetting('site_tagline') || 'Free Student Library',
     announcement: getSetting('announcement') || '',
     allow_downloads: getSetting('allow_downloads') !== '0'
@@ -450,7 +454,7 @@ function getSiteSettings() {
 
 function updateSiteSettings(data) {
   if (data.site_title !== undefined) {
-    const t = String(data.site_title).trim() || 'StudyVault';
+    const t = String(data.site_title).trim() || 'StudyVolet';
     setSetting('site_title', t.slice(0, 60));
   }
   if (data.site_tagline !== undefined) {
@@ -528,8 +532,8 @@ function seedInitialData() {
       csId,
       hiTeacher,
       'note',
-      'Welcome to StudyVault — Free Study Notes, Marathons & Learning Hub',
-      `# Welcome to StudyVault
+      'Welcome to StudyVolet — Free Study Notes, Marathons & Learning Hub',
+      `# Welcome to StudyVolet
 
 Your single place to **read, watch marathons, and revise** study materials across Medical, NEET, JEE, Boards (9–12), Arts, Class 1–8, SSC, UP Police & Railway NTPC.
 
