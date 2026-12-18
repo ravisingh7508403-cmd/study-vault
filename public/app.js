@@ -2803,14 +2803,14 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
 
   function bindEvents() {
     if (state.darkMode) document.body.classList.add('dark');
-    $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
+    $('themeToggleBtn').textContent = state.darkMode ? '☀️ Switch to Light Mode' : '🌙 Switch to Dark Mode';
     $('viewToggleBtn').textContent = state.listView ? '▤' : '▦';
 
     $('themeToggleBtn').addEventListener('click', () => {
       state.darkMode = !state.darkMode;
       document.body.classList.toggle('dark', state.darkMode);
       localStorage.setItem('sv_dark_mode', state.darkMode ? '1' : '0');
-      $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
+      $('themeToggleBtn').textContent = state.darkMode ? '☀️ Switch to Light Mode' : '🌙 Switch to Dark Mode';
     });
 
     $('viewToggleBtn').addEventListener('click', () => {
