@@ -3311,7 +3311,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
   }
 
   // =========================================================================
-  // PW-Style Home Dashboard, Batches Classroom & DPP Practice Engine
+  // StudyVault Home Dashboard, Batches Classroom & DPP Practice Engine
   // =========================================================================
   function getStreamMeta(streamId) {
     return STREAM_LIST.find((s) => s.id === streamId) || {
@@ -3345,9 +3345,9 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       : 'Select your Exam Goal above or sign in to unlock full Batch Lectures & Community Chat.';
 
     const liveCards = goalLive.slice(0, 3).map((l) => `
-      <div class="pw-quick-card" data-home-go="live">
+      <div class="sv-quick-card" data-home-go="live">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span class="pw-batch-tag">${l.status === 'live' ? '🔴 LIVE NOW' : '🕒 UPCOMING'}</span>
+          <span class="sv-batch-tag">${l.status === 'live' ? '🔴 LIVE NOW' : '🕒 UPCOMING'}</span>
           <span class="muted-text" style="font-size:0.75rem;">${escapeHtml(l.schedule_time || 'Today')}</span>
         </div>
         <strong>${escapeHtml(l.title)}</strong>
@@ -3356,45 +3356,45 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     `).join('');
 
     const topVideos = goalVideos.slice(0, 4).map((v) => `
-      <div class="pw-quick-card" data-home-video="${v.id}">
-        <span class="pw-batch-tag">${escapeHtml(v.duration_label || v.duration_type || 'Lecture')}</span>
+      <div class="sv-quick-card" data-home-video="${v.id}">
+        <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type || 'Lecture')}</span>
         <strong>${escapeHtml(v.title)}</strong>
         <span class="muted-text" style="font-size:0.8rem;">${escapeHtml(v.branch || v.category)} • ${escapeHtml(v.language || 'Hindi/Eng')}</span>
       </div>
     `).join('');
 
     container.innerHTML = `
-      <div class="pw-hero">
+      <div class="sv-hero">
         <div>
-          <span class="pw-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
+          <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
           <h3>${studentGreeting}</h3>
           <p>${subStatusLine}</p>
         </div>
-        <div class="pw-hero-metrics">
-          <div class="pw-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
-          <div class="pw-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
-          <div class="pw-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
-          <div class="pw-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
+        <div class="sv-hero-metrics">
+          <div class="sv-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
+          <div class="sv-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
+          <div class="sv-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
+          <div class="sv-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
         </div>
       </div>
 
-      <div class="pw-quick-grid">
-        <button type="button" class="pw-quick-card" data-home-go="batches">
+      <div class="sv-quick-grid">
+        <button type="button" class="sv-quick-card" data-home-go="batches">
           <span style="font-size:1.5rem;">📚</span>
           <strong>Batch Classroom</strong>
           <span class="muted-text" style="font-size:0.82rem;">Lectures, Notes, Syllabus &amp; DPPs structured by Batch</span>
         </button>
-        <button type="button" class="pw-quick-card" data-home-go="dpp">
+        <button type="button" class="sv-quick-card" data-home-go="dpp">
           <span style="font-size:1.5rem;">✍️</span>
           <strong>Today's DPP &amp; Tests</strong>
           <span class="muted-text" style="font-size:0.82rem;">Solve Daily Practice Problems with timer &amp; instant solutions</span>
         </button>
-        <button type="button" class="pw-quick-card" data-home-go="live">
+        <button type="button" class="sv-quick-card" data-home-go="live">
           <span style="font-size:1.5rem;">🔴</span>
           <strong>Live Classes (${goalLive.length})</strong>
           <span class="muted-text" style="font-size:0.82rem;">Join active &amp; upcoming scheduled live lectures</span>
         </button>
-        <button type="button" class="pw-quick-card" data-home-go="doubts">
+        <button type="button" class="sv-quick-card" data-home-go="doubts">
           <span style="font-size:1.5rem;">🤖</span>
           <strong>24×7 AI Guru &amp; Doubts</strong>
           <span class="muted-text" style="font-size:0.82rem;">Ask doubts, join batch chat, or browse faculty</span>
@@ -3406,7 +3406,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
           <h3 style="margin:0;">🔴 Today's Live Schedule</h3>
           <button type="button" class="text-btn" data-home-go="live">View All →</button>
         </div>
-        <div class="pw-quick-grid">${liveCards || '<div class="panel-card muted-text">No live sessions scheduled for this goal right now.</div>'}</div>
+        <div class="sv-quick-grid">${liveCards || '<div class="panel-card muted-text">No live sessions scheduled for this goal right now.</div>'}</div>
       </div>
 
       <div>
@@ -3414,7 +3414,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
           <h3 style="margin:0;">🎬 Top Lectures &amp; Marathons</h3>
           <button type="button" class="text-btn" data-home-go="videos">Explore All →</button>
         </div>
-        <div class="pw-quick-grid">${topVideos || '<div class="panel-card muted-text">No lectures found for this goal yet.</div>'}</div>
+        <div class="sv-quick-grid">${topVideos || '<div class="panel-card muted-text">No lectures found for this goal yet.</div>'}</div>
       </div>
     `;
 
@@ -3445,16 +3445,16 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
           </div>
           ${goal !== 'all' ? '<button type="button" id="batchShowAllGoalsBtn" class="btn btn-ghost btn-sm">Show All 11 Batches</button>' : ''}
         </div>
-        <div class="pw-batch-grid">
+        <div class="sv-batch-grid">
           ${batches.map((b) => {
             const vCnt = (state.videos || []).filter((v) => v.category === b.id).length;
             const tCnt = (state.teachers || []).filter((t) => t.section === b.id).length;
             const lCnt = (state.liveSessions || []).filter((l) => l.category === b.id).length;
             return `
-              <div class="pw-batch-card">
+              <div class="sv-batch-card">
                 <div>
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                    <span class="pw-batch-tag">${b.icon} ${escapeHtml(b.name)}</span>
+                    <span class="sv-batch-tag">${b.icon} ${escapeHtml(b.name)}</span>
                     <span class="muted-text" style="font-size:0.76rem;">${lCnt} Live</span>
                   </div>
                   <h4 style="margin:0 0 6px;font-size:1.05rem;">${escapeHtml(b.name)} Mastery Batch</h4>
@@ -3483,7 +3483,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       return;
     }
 
-    // Inside PW Classroom View for activeBatchStream
+    // Inside StudyVault Classroom View for activeBatchStream
     const bMeta = getStreamMeta(state.activeBatchStream);
     const hasAccess =
       state.isAdmin ||
@@ -3516,10 +3516,10 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       `;
     } else if (state.batchTab === 'lectures') {
       bodyHtml = lectures.length
-        ? `<div class="pw-batch-grid">${lectures.slice(0, 30).map((v) => `
-            <div class="pw-batch-card">
+        ? `<div class="sv-batch-grid">${lectures.slice(0, 30).map((v) => `
+            <div class="sv-batch-card">
               <div>
-                <span class="pw-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
+                <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
                 <h4 style="margin:8px 0 4px;">${escapeHtml(v.title)}</h4>
                 <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(v.branch || bMeta.name)} • ${escapeHtml(v.language || 'Hindi/Eng')}</p>
               </div>
@@ -3528,10 +3528,10 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         : '<div class="panel-card muted-text">No lectures added to this batch yet.</div>';
     } else if (state.batchTab === 'notes') {
       bodyHtml = notes.length
-        ? `<div class="pw-batch-grid">${notes.slice(0, 30).map((m) => `
-            <div class="pw-batch-card">
+        ? `<div class="sv-batch-grid">${notes.slice(0, 30).map((m) => `
+            <div class="sv-batch-card">
               <div>
-                <span class="pw-batch-tag">${escapeHtml(m.type.toUpperCase())}</span>
+                <span class="sv-batch-tag">${escapeHtml(m.type.toUpperCase())}</span>
                 <h4 style="margin:8px 0 4px;">${escapeHtml(m.title)}</h4>
                 <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(m.subject_name || 'Study Note')}</p>
               </div>
@@ -3540,10 +3540,10 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         : '<div class="panel-card muted-text">No batch-specific notes matched. Check "All Notes & PDFs" in sidebar!</div>';
     } else if (state.batchTab === 'syllabus') {
       bodyHtml = syllabus.length
-        ? `<div class="pw-batch-grid">${syllabus.map((m) => `
-            <div class="pw-batch-card">
+        ? `<div class="sv-batch-grid">${syllabus.map((m) => `
+            <div class="sv-batch-card">
               <div>
-                <span class="pw-batch-tag">📑 SYLLABUS</span>
+                <span class="sv-batch-tag">📑 SYLLABUS</span>
                 <h4 style="margin:8px 0 4px;">${escapeHtml(m.title)}</h4>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" data-open-mat="${m.id}">Open Syllabus →</button>
@@ -3551,10 +3551,10 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         : '<div class="panel-card muted-text">Use "Chapter Syllabus" in the sidebar for all hashtag-filtered syllabi.</div>';
     } else if (state.batchTab === 'faculty') {
       bodyHtml = teachers.length
-        ? `<div class="pw-batch-grid">${teachers.map((t) => `
-            <div class="pw-batch-card">
+        ? `<div class="sv-batch-grid">${teachers.map((t) => `
+            <div class="sv-batch-card">
               <div>
-                <span class="pw-batch-tag">${escapeHtml(t.language || 'English')}</span>
+                <span class="sv-batch-tag">${escapeHtml(t.language || 'English')}</span>
                 <h4 style="margin:8px 0 4px;">👩‍🏫 ${escapeHtml(t.name)}</h4>
                 <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(t.subject || bMeta.name)}</p>
               </div>
@@ -3573,7 +3573,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     }
 
     container.innerHTML = `
-      <div class="pw-classroom-head">
+      <div class="sv-classroom-head">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" id="backToBatchesBtn">← All Batches</button>
           <div>
@@ -3582,7 +3582,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
           </div>
         </div>
       </div>
-      <div class="pw-subtabs">
+      <div class="sv-subtabs">
         <button type="button" class="chip ${state.batchTab === 'lectures' ? 'active' : ''}" data-btab="lectures">🎬 Lectures (${lectures.length})</button>
         <button type="button" class="chip ${state.batchTab === 'notes' ? 'active' : ''}" data-btab="notes">📝 Notes &amp; PDFs (${notes.length})</button>
         <button type="button" class="chip ${state.batchTab === 'syllabus' ? 'active' : ''}" data-btab="syllabus">📑 Syllabus</button>
@@ -3652,9 +3652,9 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       const res = state.dppSubmitted;
       const byQ = new Map(res.results.map((r) => [r.question_id, r]));
       container.innerHTML = `
-        <div class="pw-hero">
+        <div class="sv-hero">
           <div>
-            <span class="pw-hero-badge">DPP RESULT SUMMARY</span>
+            <span class="sv-hero-badge">DPP RESULT SUMMARY</span>
             <h3>Score: ${res.correct} / ${res.total} (${res.score_pct}%)</h3>
             <p>${res.score_pct >= 75 ? '🔥 Excellent Topper Performance!' : '📖 Review the solutions below and retry!'}</p>
           </div>
@@ -3667,7 +3667,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
             return `
               <div class="panel-card">
                 <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                  <span class="pw-batch-tag">Q${i + 1} • ${escapeHtml(q.subject)}</span>
+                  <span class="sv-batch-tag">Q${i + 1} • ${escapeHtml(q.subject)}</span>
                   <span style="font-weight:700;color:${r && r.is_correct ? '#16a34a' : '#dc2626'};">${r && r.is_correct ? '✅ Correct' : '❌ Incorrect'}</span>
                 </div>
                 <strong>${escapeHtml(q.question)}</strong>
@@ -3696,7 +3696,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       <div class="dpp-layout">
         <div class="panel-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <span class="pw-batch-tag">${goalMeta.icon} ${escapeHtml(q.subject)} — ${escapeHtml(q.chapter)}</span>
+            <span class="sv-batch-tag">${goalMeta.icon} ${escapeHtml(q.subject)} — ${escapeHtml(q.chapter)}</span>
             <span class="muted-text" style="font-size:0.82rem;">Question ${state.dppCurrentIdx + 1} of ${qs.length}</span>
           </div>
           <h3 style="margin:0 0 12px;font-size:1.08rem;line-height:1.45;">Q${state.dppCurrentIdx + 1}. ${escapeHtml(q.question)}</h3>

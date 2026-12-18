@@ -267,7 +267,7 @@ db.exec(`
   );
 `);
 
-// Auto-seed PW-style DPP questions if table is empty
+// Auto-seed StudyVault DPP questions if table is empty
 const dppCount = db.prepare('SELECT COUNT(*) AS cnt FROM dpp_questions').get().cnt;
 if (dppCount === 0) {
   const insDpp = db.prepare(

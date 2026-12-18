@@ -1188,7 +1188,7 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
-  // PW-Style DPP (Daily Practice Problems) & Mock Tests
+  // StudyVault DPP (Daily Practice Problems) & Mock Tests
   if (pathname === '/api/dpp' && method === 'GET') {
     const stream = urlObj.searchParams.get('stream') || 'all';
     const questions = db.listDppQuestions({ stream });
