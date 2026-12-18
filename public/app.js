@@ -570,7 +570,7 @@
     renderSubjects();
 
     const titles = {
-      home: '🏠 StudyVault Dashboard',
+      home: '🏠 Ravi Classes Dashboard',
       batches: '📚 Batches & Classroom',
       dpp: '✍️ Daily Practice Problems (DPP) & Tests',
       doubts: '🤖 Doubts, Chat & Mentors',
@@ -3336,7 +3336,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
 
     const studentGreeting = state.student
       ? `Welcome back, ${escapeHtml(state.student.name)}!`
-      : 'Welcome to StudyVault!';
+      : 'Welcome to Ravi Classes!';
 
     const subStatusLine = state.student
       ? (state.student.hasActiveSubscription
@@ -3440,7 +3440,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       container.innerHTML = `
         <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <h3 style="margin:0 0 4px;">📚 StudyVault Batches</h3>
+            <h3 style="margin:0 0 4px;">📚 Ravi Classes Batches</h3>
             <p class="muted-text" style="margin:0;">Select a Batch to open its Classroom (Lectures • Notes &amp; PDFs • Syllabus • DPP Quiz • Faculty).</p>
           </div>
           ${goal !== 'all' ? '<button type="button" id="batchShowAllGoalsBtn" class="btn btn-ghost btn-sm">Show All 11 Batches</button>' : ''}
@@ -3565,7 +3565,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         <div class="panel-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
           <div>
             <h4 style="margin:0 0 4px;">✍️ ${escapeHtml(bMeta.name)} Daily Practice Problems (DPP)</h4>
-            <p class="muted-text" style="margin:0;font-size:0.85rem;">Launch interactive StudyVault MCQ test for this batch.</p>
+            <p class="muted-text" style="margin:0;font-size:0.85rem;">Launch interactive Ravi Classes MCQ test for this batch.</p>
           </div>
           <button type="button" class="btn btn-primary" id="launchBatchDppBtn">Start ${escapeHtml(bMeta.name)} DPP →</button>
         </div>
@@ -3656,7 +3656,7 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
           <div>
             <span class="sv-hero-badge">DPP RESULT SUMMARY</span>
             <h3>Score: ${res.correct} / ${res.total} (${res.score_pct}%)</h3>
-            <p>${res.score_pct >= 75 ? '🔥 Excellent Topper Performance!' : '📖 Review the solutions below and retry!'}</p>
+            <p>${res.score_pct >= 75 ? '🔥 Excellent Ravi Classes Topper Performance!' : '📖 Review the solutions below and retry!'}</p>
           </div>
           <button type="button" class="btn btn-primary" id="dppRetryBtn" style="background:#fff;color:#312e81;">↻ Retake DPP</button>
         </div>
