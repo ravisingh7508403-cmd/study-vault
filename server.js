@@ -255,6 +255,9 @@ function serveFile(res, filePath, { downloadName, contentType } = {}) {
       'Content-Length': stat.size,
       'X-Content-Type-Options': 'nosniff'
     };
+    if (path.basename(filePath) === 'app-version.json' || ext === '.apk') {
+      headers['Cache-Control'] = 'no-store';
+    }
     if (downloadName) {
       const safeDownload = sanitizeFilename(downloadName);
       headers['Content-Disposition'] = `attachment; filename="${safeDownload}"`;

@@ -41,6 +41,8 @@
     videoBranchFilter: 'all',
     videoDurationFilter: 'all',
     videoTeacherFilter: 'all',
+    bpharmSemFilter: 'all',
+    batchSemFilter: 'all',
     teacherSectionFilter: 'all',
     teacherLangFilter: 'all',
     chatRoom: 'medical',
@@ -721,12 +723,78 @@
     }
   }
 
+  const BPHARM_SEMESTERS = [
+    { key: 'sem1', short: 'Sem 1', title: '1st Year — Semester 1', icon: '💊' },
+    { key: 'sem2', short: 'Sem 2', title: '1st Year — Semester 2', icon: '💊' },
+    { key: 'sem3', short: 'Sem 3', title: '2nd Year — Semester 3', icon: '🧪' },
+    { key: 'sem4', short: 'Sem 4', title: '2nd Year — Semester 4', icon: '🧪' },
+    { key: 'sem5', short: 'Sem 5', title: '3rd Year — Semester 5', icon: '⚗️' },
+    { key: 'sem6', short: 'Sem 6', title: '3rd Year — Semester 6', icon: '⚗️' },
+    { key: 'sem7', short: 'Sem 7', title: '4th Year — Semester 7', icon: '🏥' },
+    { key: 'sem8', short: 'Sem 8', title: '4th Year — Semester 8', icon: '🎓' },
+    { key: 'yearly', short: 'GPAT & Yearly', title: 'Combined Year-Wise & GPAT', icon: '🏆' }
+  ];
+
+  function getBpharmSemKey(branch) {
+    const b = String(branch || '').toLowerCase();
+    for (let i = 1; i <= 8; i++) {
+      if (new RegExp(`sem\\s*${i}\\b`).test(b)) return `sem${i}`;
+    }
+    return 'yearly';
+  }
+
+  function buildVideoCard(v) {
+    const card = document.createElement('article');
+    card.className = 'live-card';
+    const catLabel = (SECTION_META[v.category] && SECTION_META[v.category].label) || '📖 General';
+    const cleanUrl = safeUrl(v.video_url || '');
+    const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
+
+    card.innerHTML = `
+      <div class="card-top">
+        <div class="card-badges">
+          <span class="subject-pill">${catLabel}</span>
+          ${v.branch ? `<span class="type-badge">${escapeHtml(v.branch)}</span>` : ''}
+          <span class="type-badge">🌐 ${escapeHtml(v.language || 'English')}</span>
+        </div>
+        ${v.duration_label ? `<span class="status-pill status-reading">${escapeHtml(v.duration_label)}</span>` : ''}
+      </div>
+      <h3 class="card-title">${escapeHtml(v.title)}</h3>
+      ${v.teacher_name ? `<div class="muted-text">${escapeHtml(v.teacher_avatar || '👩‍🏫')} ${escapeHtml(v.teacher_name)}</div>` : ''}
+      <p class="card-snippet">${escapeHtml(v.description || '')}</p>
+      ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
+      <div class="card-footer">
+        <div>
+          ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Marathon / Class ↗</a>` : '<span class="muted-text">Video link coming soon</span>'}
+        </div>
+        ${state.isAdmin ? `
+          <div class="card-actions">
+            <button class="mini-btn" data-vedit title="Edit video">✎</button>
+            <button class="mini-btn" data-vdel title="Delete video">🗑</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    if (state.isAdmin) {
+      card.querySelector('[data-vedit]').addEventListener('click', () => openVideoModal(v));
+      card.querySelector('[data-vdel]').addEventListener('click', async () => {
+        if (!confirm(`Delete "${v.title}"?`)) return;
+        await api(`/api/videos/${v.id}`, { method: 'DELETE' });
+        showToast('Video removed');
+        await Promise.all([loadTeachers(), loadVideos()]);
+      });
+    }
+    return card;
+  }
+
   function renderVideosView() {
     const container = $('videosContainer');
     const empty = $('emptyState');
     const q = state.searchQuery.trim().toLowerCase();
+    const isBpharmView = state.videoCatFilter === 'bpharm';
 
-    const list = state.videos.filter((v) => {
+    const baseList = state.videos.filter((v) => {
       if (state.videoCatFilter !== 'all' && v.category !== state.videoCatFilter) return false;
       if (state.videoLangFilter !== 'all' && (v.language || '').toLowerCase() !== state.videoLangFilter.toLowerCase()) return false;
       if (state.videoBranchFilter !== 'all' && v.branch !== state.videoBranchFilter) return false;
@@ -745,63 +813,84 @@
       return true;
     });
 
-    $('resultCount').textContent = `${list.length} video${list.length === 1 ? '' : 's'}`;
     container.innerHTML = '';
+
+    // When B.Pharm is selected, show clean Semester-Wise pills (Sem 1–8 + GPAT/Yearly)!
+    let list = baseList;
+    if (isBpharmView) {
+      const counts = {};
+      for (const sem of BPHARM_SEMESTERS) counts[sem.key] = 0;
+      for (const v of baseList) {
+        const k = getBpharmSemKey(v.branch);
+        counts[k] = (counts[k] || 0) + 1;
+      }
+
+      const bar = document.createElement('div');
+      bar.className = 'sem-pills-bar';
+      bar.style.gridColumn = '1 / -1';
+      bar.innerHTML = `
+        <button type="button" class="chip ${state.bpharmSemFilter === 'all' ? 'active' : ''}" data-bpharm-sem="all">📚 All Semesters (${baseList.length})</button>
+        ${BPHARM_SEMESTERS.filter((s) => counts[s.key] > 0).map((s) => `
+          <button type="button" class="chip ${state.bpharmSemFilter === s.key ? 'active' : ''}" data-bpharm-sem="${s.key}">${s.icon} ${s.short} (${counts[s.key]})</button>
+        `).join('')}
+      `;
+      bar.querySelectorAll('[data-bpharm-sem]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.bpharmSemFilter = btn.dataset.bpharmSem;
+          state.videoBranchFilter = 'all';
+          if ($('videoBranchSelect')) $('videoBranchSelect').value = 'all';
+          renderVideosView();
+        });
+      });
+      container.appendChild(bar);
+
+      if (state.bpharmSemFilter !== 'all') {
+        list = baseList.filter((v) => getBpharmSemKey(v.branch) === state.bpharmSemFilter);
+      }
+    }
+
+    $('resultCount').textContent = `${list.length} video${list.length === 1 ? '' : 's'}`;
 
     if (list.length === 0) {
       empty.classList.remove('hidden');
       $('emptyStateTitle').textContent = 'No marathon or video found for these filters';
       $('emptyStateText').textContent = state.isAdmin
         ? 'Try resetting filters or click "+ Add Marathon / Video".'
-        : 'Try switching language, branch, or clearing your search.';
+        : 'Try switching semester, language, or clearing your search.';
       return;
     }
     empty.classList.add('hidden');
 
-    for (const v of list) {
-      const card = document.createElement('article');
-      card.className = 'live-card';
-      const catLabel = (SECTION_META[v.category] && SECTION_META[v.category].label) || '📖 General';
-      const cleanUrl = safeUrl(v.video_url || '');
-      const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
-
-      card.innerHTML = `
-        <div class="card-top">
-          <div class="card-badges">
-            <span class="subject-pill">${catLabel}</span>
-            ${v.branch ? `<span class="type-badge">${escapeHtml(v.branch)}</span>` : ''}
-            <span class="type-badge">🌐 ${escapeHtml(v.language || 'English')}</span>
-          </div>
-          ${v.duration_label ? `<span class="status-pill status-reading">${escapeHtml(v.duration_label)}</span>` : ''}
-        </div>
-        <h3 class="card-title">${escapeHtml(v.title)}</h3>
-        ${v.teacher_name ? `<div class="muted-text">${escapeHtml(v.teacher_avatar || '👩‍🏫')} ${escapeHtml(v.teacher_name)}</div>` : ''}
-        <p class="card-snippet">${escapeHtml(v.description || '')}</p>
-        ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
-        <div class="card-footer">
-          <div>
-            ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Marathon / Class ↗</a>` : '<span class="muted-text">Video link coming soon</span>'}
-          </div>
-          ${state.isAdmin ? `
-            <div class="card-actions">
-              <button class="mini-btn" data-vedit title="Edit video">✎</button>
-              <button class="mini-btn" data-vdel title="Delete video">🗑</button>
-            </div>
-          ` : ''}
-        </div>
-      `;
-
-      if (state.isAdmin) {
-        card.querySelector('[data-vedit]').addEventListener('click', () => openVideoModal(v));
-        card.querySelector('[data-vdel]').addEventListener('click', async () => {
-          if (!confirm(`Delete "${v.title}"?`)) return;
-          await api(`/api/videos/${v.id}`, { method: 'DELETE' });
-          showToast('Video removed');
-          await Promise.all([loadTeachers(), loadVideos()]);
-        });
+    if (isBpharmView) {
+      // Group B.Pharm classes neatly into separate Semester sections!
+      const grouped = {};
+      for (const sem of BPHARM_SEMESTERS) grouped[sem.key] = [];
+      for (const v of list) {
+        const k = getBpharmSemKey(v.branch);
+        if (!grouped[k]) grouped[k] = [];
+        grouped[k].push(v);
       }
+      for (const sem of BPHARM_SEMESTERS) {
+        const items = grouped[sem.key];
+        if (!items || !items.length) continue;
+        const sec = document.createElement('section');
+        sec.className = 'sem-section';
+        sec.innerHTML = `
+          <div class="sem-section-header">
+            <h3 class="sem-section-title">${sem.icon} B.Pharm ${sem.title}</h3>
+            <span class="sem-section-count">${items.length} Class${items.length === 1 ? '' : 'es'}</span>
+          </div>
+          <div class="sem-section-grid"></div>
+        `;
+        const grid = sec.querySelector('.sem-section-grid');
+        for (const v of items) grid.appendChild(buildVideoCard(v));
+        container.appendChild(sec);
+      }
+      return;
+    }
 
-      container.appendChild(card);
+    for (const v of list) {
+      container.appendChild(buildVideoCard(v));
     }
   }
 
@@ -3515,17 +3604,62 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         </div>
       `;
     } else if (state.batchTab === 'lectures') {
-      bodyHtml = lectures.length
-        ? `<div class="sv-batch-grid">${lectures.slice(0, 30).map((v) => `
-            <div class="sv-batch-card">
-              <div>
-                <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
-                <h4 style="margin:8px 0 4px;">${escapeHtml(v.title)}</h4>
-                <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(v.branch || bMeta.name)} • ${escapeHtml(v.language || 'Hindi/Eng')}</p>
+      if (state.activeBatchStream === 'bpharm' && lectures.length) {
+        const semCounts = {};
+        for (const sem of BPHARM_SEMESTERS) semCounts[sem.key] = 0;
+        for (const v of lectures) {
+          const k = getBpharmSemKey(v.branch);
+          semCounts[k] = (semCounts[k] || 0) + 1;
+        }
+        const filtered = state.batchSemFilter === 'all'
+          ? lectures
+          : lectures.filter((v) => getBpharmSemKey(v.branch) === state.batchSemFilter);
+
+        const pillsHtml = `
+          <div class="sem-pills-bar">
+            <button type="button" class="chip ${state.batchSemFilter === 'all' ? 'active' : ''}" data-batch-sem="all">📚 All (${lectures.length})</button>
+            ${BPHARM_SEMESTERS.filter((s) => semCounts[s.key] > 0).map((s) => `
+              <button type="button" class="chip ${state.batchSemFilter === s.key ? 'active' : ''}" data-batch-sem="${s.key}">${s.icon} ${s.short} (${semCounts[s.key]})</button>
+            `).join('')}
+          </div>
+        `;
+        const sectionsHtml = BPHARM_SEMESTERS.map((sem) => {
+          const items = filtered.filter((v) => getBpharmSemKey(v.branch) === sem.key);
+          if (!items.length) return '';
+          return `
+            <section class="sem-section">
+              <div class="sem-section-header">
+                <h4 class="sem-section-title">${sem.icon} B.Pharm ${sem.title}</h4>
+                <span class="sem-section-count">${items.length} Lecture${items.length === 1 ? '' : 's'}</span>
               </div>
-              <a href="${safeUrl(v.video_url) || '#'}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">▶ Watch Lecture</a>
-            </div>`).join('')}</div>`
-        : '<div class="panel-card muted-text">No lectures added to this batch yet.</div>';
+              <div class="sv-batch-grid">
+                ${items.map((v) => `
+                  <div class="sv-batch-card">
+                    <div>
+                      <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
+                      <h4 style="margin:8px 0 4px;">${escapeHtml(v.title)}</h4>
+                      <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(v.branch || bMeta.name)} • ${escapeHtml(v.language || 'Hindi/Eng')}</p>
+                    </div>
+                    <a href="${safeUrl(v.video_url) || '#'}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">▶ Watch Lecture</a>
+                  </div>`).join('')}
+              </div>
+            </section>
+          `;
+        }).join('');
+        bodyHtml = pillsHtml + sectionsHtml;
+      } else {
+        bodyHtml = lectures.length
+          ? `<div class="sv-batch-grid">${lectures.slice(0, 60).map((v) => `
+              <div class="sv-batch-card">
+                <div>
+                  <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type)}</span>
+                  <h4 style="margin:8px 0 4px;">${escapeHtml(v.title)}</h4>
+                  <p class="muted-text" style="margin:0;font-size:0.82rem;">${escapeHtml(v.branch || bMeta.name)} • ${escapeHtml(v.language || 'Hindi/Eng')}</p>
+                </div>
+                <a href="${safeUrl(v.video_url) || '#'}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">▶ Watch Lecture</a>
+              </div>`).join('')}</div>`
+          : '<div class="panel-card muted-text">No lectures added to this batch yet.</div>';
+      }
     } else if (state.batchTab === 'notes') {
       bodyHtml = notes.length
         ? `<div class="sv-batch-grid">${notes.slice(0, 30).map((m) => `
@@ -3599,6 +3733,12 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     container.querySelectorAll('[data-btab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.batchTab = btn.dataset.btab;
+        renderBatchesView();
+      });
+    });
+    container.querySelectorAll('[data-batch-sem]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.batchSemFilter = btn.dataset.batchSem;
         renderBatchesView();
       });
     });
@@ -3779,8 +3919,68 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     });
   }
 
+  async function checkAppUpdate({ silent = false } = {}) {
+    const btn = $('checkAppUpdateBtn');
+    const badge = $('appUpdateBadge');
+    const nativeUpdater = window.StudyVoletUpdater;
+    const currentCode = nativeUpdater && typeof nativeUpdater.getVersionCode === 'function'
+      ? Number(nativeUpdater.getVersionCode()) || 0
+      : 0;
+    const currentName = nativeUpdater && typeof nativeUpdater.getVersionName === 'function'
+      ? String(nativeUpdater.getVersionName())
+      : '';
+
+    try {
+      const res = await fetch(`/app-version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const info = await res.json();
+      const latestCode = Number(info.versionCode || 0);
+      const latestName = String(info.versionName || 'latest');
+      const apkUrl = info.apkUrl || '/StudyVolet.apk';
+      const notes = info.notes || 'Bug fixes and improvements.';
+      const hasNew = nativeUpdater ? latestCode > currentCode : false;
+
+      if (badge) badge.classList.toggle('hidden', !hasNew);
+      if (btn && hasNew) {
+        btn.innerHTML = `🚀 Update to v${escapeHtml(latestName)} <span id="appUpdateBadge" class="update-badge">NEW</span>`;
+      } else if (btn && currentName) {
+        btn.innerHTML = `🔄 Check Update (v${escapeHtml(currentName)}) <span id="appUpdateBadge" class="update-badge hidden">NEW</span>`;
+      }
+
+      if (silent) return;
+
+      if (nativeUpdater && typeof nativeUpdater.checkAndUpdate === 'function') {
+        if (hasNew) {
+          if (confirm(`New StudyVolet Update v${latestName} available!\n\nCurrent: v${currentName}\nNew: v${latestName}\n\n${notes}\n\nUpdate now inside the app?`)) {
+            nativeUpdater.checkAndUpdate(apkUrl, latestName);
+          }
+        } else {
+          if (confirm(`StudyVolet is up to date (v${currentName}).\n\nReinstall v${latestName}?`)) {
+            nativeUpdater.checkAndUpdate(apkUrl, latestName);
+          }
+        }
+      } else {
+        if (confirm(`Latest StudyVolet Android App: v${latestName}\n\n${notes}\n\nDownload & install update APK now?`)) {
+          const a = document.createElement('a');
+          a.href = apkUrl;
+          a.download = 'StudyVolet.apk';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast(`Downloading StudyVolet v${latestName}...`);
+        }
+      }
+    } catch (err) {
+      if (!silent) showToast(`Update check failed: ${err.message}`);
+    }
+  }
+
   async function init() {
     bindEvents();
+    if ($('checkAppUpdateBtn')) {
+      $('checkAppUpdateBtn').addEventListener('click', () => checkAppUpdate({ silent: false }));
+    }
+    checkAppUpdate({ silent: true });
     await Promise.all([loadSettings(), loadAuth(), loadStudentAuth()]);
     await Promise.all([
       loadSubjects(),
