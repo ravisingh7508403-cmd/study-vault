@@ -209,6 +209,21 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS login_confirmations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_token TEXT NOT NULL UNIQUE,
+    mobile TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    pin_hash TEXT NOT NULL DEFAULT 'otp_only',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'confirmed', 'rejected', 'expired')),
+    confirmed_by TEXT NOT NULL DEFAULT '',
+    student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_name TEXT NOT NULL,
@@ -394,6 +409,12 @@ function ensureAuthSettings() {
   if (getSetting('site_tagline') === null) setSetting('site_tagline', 'Free Student Library');
   if (getSetting('announcement') === null) setSetting('announcement', '');
   if (getSetting('allow_downloads') === null) setSetting('allow_downloads', '1');
+  if (getSetting('bot_enabled') === null) setSetting('bot_enabled', '1');
+  if (getSetting('bot_mode') === null) setSetting('bot_mode', 'auto');
+  if (getSetting('bot_auto_approve_sub') === null) setSetting('bot_auto_approve_sub', '1');
+  if (getSetting('bot_auto_approve_days') === null) setSetting('bot_auto_approve_days', '365');
+  if (getSetting('telegram_bot_token') === null) setSetting('telegram_bot_token', '');
+  if (getSetting('telegram_admin_chat_id') === null) setSetting('telegram_admin_chat_id', '');
 
   const envPass = (process.env.ADMIN_PASSWORD || '').trim();
   if (envPass) {
@@ -448,8 +469,50 @@ function getSiteSettings() {
     site_title: getSetting('site_title') || 'StudyVolet',
     site_tagline: getSetting('site_tagline') || 'Free Student Library',
     announcement: getSetting('announcement') || '',
-    allow_downloads: getSetting('allow_downloads') !== '0'
+    allow_downloads: getSetting('allow_downloads') !== '0',
+    bot_enabled: getSetting('bot_enabled') !== '0',
+    bot_mode: getSetting('bot_mode') || 'auto'
   };
+}
+
+function getBotSettings({ includeSecret = false } = {}) {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || getSetting('telegram_bot_token') || '').trim();
+  const chatId = (process.env.TELEGRAM_ADMIN_CHAT_ID || getSetting('telegram_admin_chat_id') || '').trim();
+  const out = {
+    bot_enabled: getSetting('bot_enabled') !== '0',
+    bot_mode: getSetting('bot_mode') === 'approval' ? 'approval' : 'auto',
+    bot_auto_approve_sub: getSetting('bot_auto_approve_sub') !== '0',
+    bot_auto_approve_days: Math.max(0, Number(getSetting('bot_auto_approve_days') || 365)),
+    telegram_configured: Boolean(token && chatId),
+    telegram_admin_chat_id: chatId
+  };
+  if (includeSecret) {
+    out.telegram_bot_token = token;
+  }
+  return out;
+}
+
+function updateBotSettings(data) {
+  if (data.bot_enabled !== undefined) {
+    setSetting('bot_enabled', data.bot_enabled ? '1' : '0');
+  }
+  if (data.bot_mode !== undefined) {
+    setSetting('bot_mode', data.bot_mode === 'approval' ? 'approval' : 'auto');
+  }
+  if (data.bot_auto_approve_sub !== undefined) {
+    setSetting('bot_auto_approve_sub', data.bot_auto_approve_sub ? '1' : '0');
+  }
+  if (data.bot_auto_approve_days !== undefined) {
+    const days = Math.max(0, Math.min(3650, parseInt(data.bot_auto_approve_days, 10) || 0));
+    setSetting('bot_auto_approve_days', String(days));
+  }
+  if (data.telegram_bot_token !== undefined) {
+    setSetting('telegram_bot_token', String(data.telegram_bot_token || '').trim());
+  }
+  if (data.telegram_admin_chat_id !== undefined) {
+    setSetting('telegram_admin_chat_id', String(data.telegram_admin_chat_id || '').trim());
+  }
+  return getBotSettings({ includeSecret: true });
 }
 
 function updateSiteSettings(data) {
@@ -1883,6 +1946,194 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   return { student: getStudentById(res.lastInsertRowid), isNew: true };
 }
 
+function upsertStudentFromBot({ mobile, stream, name, pinHash }) {
+  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(mobile, stream);
+  let studentId;
+  let isNew = false;
+  if (existing) {
+    const nextName = String(name || '').trim() || existing.name;
+    if (pinHash && pinHash !== 'otp_only') {
+      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), pinHash, existing.id);
+    } else {
+      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), existing.id);
+    }
+    studentId = existing.id;
+  } else {
+    const cleanName = String(name || '').trim() || `Student ${mobile.slice(-4)}`;
+    const res = db.prepare(`
+      INSERT INTO students (mobile, stream, name, pin_hash)
+      VALUES (?, ?, ?, ?)
+    `).run(mobile, stream, cleanName.slice(0, 50), pinHash || 'otp_only');
+    studentId = res.lastInsertRowid;
+    isNew = true;
+  }
+
+  const botCfg = getBotSettings();
+  if (botCfg.bot_auto_approve_sub) {
+    const curSub = getSubscriptionForStudent(mobile, stream);
+    const isActive = curSub && curSub.status === 'active' && (!curSub.expires_at || curSub.expires_at > Date.now());
+    if (!isActive) {
+      grantSubscriptionAdmin({
+        mobile,
+        stream,
+        plan: botCfg.bot_auto_approve_days === 0 ? 'lifetime' : 'yearly',
+        days: botCfg.bot_auto_approve_days
+      });
+    }
+  }
+  return { student: getStudentById(studentId), isNew };
+}
+
+function requestBotLoginConfirmation({ mobile, stream, name, password }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Please choose a valid branch / stream.');
+  }
+  const cleanName = String(name || '').trim().slice(0, 50);
+  const cleanPass = String(password || '').trim();
+  if (cleanPass && cleanPass.length < 4) {
+    throw new Error('Password must be at least 4 characters if provided.');
+  }
+  const pinHash = cleanPass ? hashPassword(cleanPass) : 'otp_only';
+  const requestToken = crypto.randomBytes(16).toString('hex');
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  const botCfg = getBotSettings();
+
+  if (!botCfg.bot_enabled) {
+    throw new Error('Login Confirmation Bot is currently disabled by Admin.');
+  }
+
+  db.prepare(`
+    UPDATE login_confirmations SET status = 'expired', updated_at = datetime('now')
+    WHERE mobile = ? AND stream = ? AND status = 'pending'
+  `).run(normMobile, safeStream);
+
+  if (botCfg.bot_mode === 'auto') {
+    const { student, isNew } = upsertStudentFromBot({
+      mobile: normMobile,
+      stream: safeStream,
+      name: cleanName,
+      pinHash
+    });
+    const ins = db.prepare(`
+      INSERT INTO login_confirmations (request_token, mobile, stream, name, pin_hash, status, confirmed_by, student_id, expires_at)
+      VALUES (?, ?, ?, ?, ?, 'confirmed', 'auto_bot', ?, ?)
+    `).run(requestToken, normMobile, safeStream, student.name, pinHash, student.id, expiresAt);
+    const confirmation = db.prepare('SELECT id, request_token, mobile, stream, name, status, confirmed_by, student_id, created_at FROM login_confirmations WHERE id = ?').get(ins.lastInsertRowid);
+    return { status: 'confirmed', requestToken, confirmation, student, isNew };
+  }
+
+  const ins = db.prepare(`
+    INSERT INTO login_confirmations (request_token, mobile, stream, name, pin_hash, status, expires_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?)
+  `).run(requestToken, normMobile, safeStream, cleanName || `Student ${normMobile.slice(-4)}`, pinHash, expiresAt);
+  const confirmation = db.prepare('SELECT id, request_token, mobile, stream, name, status, confirmed_by, student_id, expires_at, created_at FROM login_confirmations WHERE id = ?').get(ins.lastInsertRowid);
+  return { status: 'pending', requestToken, confirmation };
+}
+
+function confirmBotLoginRequest(idOrToken, confirmedBy = 'admin_bot') {
+  const isNum = /^\d+$/.test(String(idOrToken));
+  const row = db.prepare(
+    isNum
+      ? 'SELECT * FROM login_confirmations WHERE id = ?'
+      : 'SELECT * FROM login_confirmations WHERE request_token = ?'
+  ).get(isNum ? Number(idOrToken) : String(idOrToken));
+
+  if (!row) {
+    const err = new Error('Confirmation request not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (row.status === 'rejected') {
+    const err = new Error('This login request was already rejected.');
+    err.status = 400;
+    throw err;
+  }
+  if (row.status === 'confirmed' && row.student_id) {
+    return { confirmation: row, student: getStudentById(row.student_id), isNew: false };
+  }
+  if (Date.now() > row.expires_at) {
+    db.prepare("UPDATE login_confirmations SET status = 'expired', updated_at = datetime('now') WHERE id = ?").run(row.id);
+    const err = new Error('Login confirmation request expired.');
+    err.status = 410;
+    throw err;
+  }
+
+  const { student, isNew } = upsertStudentFromBot({
+    mobile: row.mobile,
+    stream: row.stream,
+    name: row.name,
+    pinHash: row.pin_hash
+  });
+  db.prepare(`
+    UPDATE login_confirmations
+    SET status = 'confirmed', confirmed_by = ?, student_id = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(String(confirmedBy || 'bot').slice(0, 40), student.id, row.id);
+
+  const updated = db.prepare('SELECT id, request_token, mobile, stream, name, status, confirmed_by, student_id, created_at FROM login_confirmations WHERE id = ?').get(row.id);
+  return { confirmation: updated, student, isNew };
+}
+
+function rejectBotLoginRequest(idOrToken, rejectedBy = 'admin_bot') {
+  const isNum = /^\d+$/.test(String(idOrToken));
+  const row = db.prepare(
+    isNum
+      ? 'SELECT * FROM login_confirmations WHERE id = ?'
+      : 'SELECT * FROM login_confirmations WHERE request_token = ?'
+  ).get(isNum ? Number(idOrToken) : String(idOrToken));
+  if (!row) {
+    const err = new Error('Confirmation request not found.');
+    err.status = 404;
+    throw err;
+  }
+  db.prepare(`
+    UPDATE login_confirmations
+    SET status = 'rejected', confirmed_by = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(String(rejectedBy || 'bot').slice(0, 40), row.id);
+  return db.prepare('SELECT id, request_token, mobile, stream, name, status, confirmed_by, student_id, created_at FROM login_confirmations WHERE id = ?').get(row.id);
+}
+
+function getBotLoginStatus(requestToken) {
+  const row = db.prepare('SELECT * FROM login_confirmations WHERE request_token = ?').get(String(requestToken || ''));
+  if (!row) {
+    const err = new Error('Confirmation request not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (row.status === 'pending' && Date.now() > row.expires_at) {
+    db.prepare("UPDATE login_confirmations SET status = 'expired', updated_at = datetime('now') WHERE id = ?").run(row.id);
+    return { status: 'expired', confirmed_by: '' };
+  }
+  if (row.status === 'confirmed' && row.student_id) {
+    return { status: 'confirmed', confirmed_by: row.confirmed_by, student: getStudentById(row.student_id) };
+  }
+  return { status: row.status, confirmed_by: row.confirmed_by };
+}
+
+function listBotConfirmationsAdmin(limit = 40) {
+  return db.prepare(`
+    SELECT id, request_token, mobile, stream, name, status, confirmed_by, student_id, expires_at, created_at, updated_at
+    FROM login_confirmations
+    ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, id DESC
+    LIMIT ?
+  `).all(limit);
+}
+
+function confirmPendingByMobile(mobile, confirmedBy = 'telegram_bot') {
+  const normMobile = normalizeMobile(mobile);
+  const rows = db.prepare("SELECT id FROM login_confirmations WHERE mobile = ? AND status = 'pending' ORDER BY id DESC").all(normMobile);
+  if (rows.length === 0) return null;
+  return confirmBotLoginRequest(rows[0].id, confirmedBy);
+}
+
 function loginOrRegisterStudent({ mobile, stream, name, pin }) {
   const normMobile = normalizeMobile(mobile);
   const safeStream = String(stream || '').toLowerCase().trim();
@@ -2039,48 +2290,155 @@ function deleteSupportTicket(id) {
   return db.prepare('DELETE FROM support_tickets WHERE id = ?').run(id).changes > 0;
 }
 
-function searchCatalogForAi(query) {
+const AI_STOP_WORDS = new Set([
+  'what', 'how', 'why', 'when', 'who', 'where', 'which', 'the', 'and', 'for', 'with',
+  'from', 'that', 'this', 'your', 'about', 'into', 'give', 'tell', 'show', 'best',
+  'free', 'please', 'solve', 'explain', 'help', 'make', 'need', 'want', 'can', 'you',
+  'hai', 'hain', 'kya', 'kaise', 'kaun', 'kahan', 'kab', 'kyu', 'kyun', 'mein', 'me',
+  'ka', 'ki', 'ke', 'ko', 'se', 'par', 'pe', 'bhi', 'aur', 'ya', 'ek', 'kar', 'karo',
+  'batao', 'bata', 'do', 'de', 'di', 'mera', 'meri', 'mere', 'apna', 'apni', 'mujhe',
+  'hum', 'nahi', 'nahin', 'sir', 'bhai', 'guru', 'ai', 'study', 'padhai', 'padhe',
+  'padhna', 'plan', 'tips', 'suggest', 'suggestion', 'mentor', 'guide', 'quiz', 'test'
+]);
+
+const STREAM_LABEL_MAP = {
+  medical: 'Medical / MBBS',
+  bpharm: 'B.Pharm',
+  'merchant-navy': 'Merchant Navy (IMU CET)',
+  neet: 'NEET UG',
+  jee: 'JEE (Mains & Adv)',
+  boards: 'Board Classes (9–12)',
+  arts: 'Arts & Humanities',
+  class1to8: 'Class 1 to 8',
+  ssc: 'SSC Exams',
+  uppp: 'UP Police (UPPP)',
+  railway: 'Railway NTPC',
+  general: 'All Exams'
+};
+
+function searchCatalogForAi(query, section = 'general') {
+  const sec = VALID_STREAMS.includes(section) ? section : 'general';
   const tokens = String(query || '')
     .toLowerCase()
     .replace(/[^a-z0-9\u0900-\u097f\s]/gi, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 2 && !['what', 'how', 'why', 'when', 'who', 'the', 'and', 'for', 'with', 'hai', 'kya', 'kaise', 'kaun', 'mein', 'please', 'solve', 'explain', 'give', 'tell'].includes(w))
-    .slice(0, 6);
+    .filter((w) => w.length >= 2 && !AI_STOP_WORDS.has(w))
+    .slice(0, 8);
 
-  if (tokens.length === 0) return { teachers: [], videos: [], materials: [] };
+  const allTeachers = db
+    .prepare('SELECT id, name, subject, section, language, qualification, contact_url FROM teachers')
+    .all();
+  const allVideos = db
+    .prepare('SELECT id, title, category, branch, language, duration_label, video_url, tags FROM video_courses')
+    .all();
+  const allMats = db
+    .prepare('SELECT id, title, type, url, tags, content FROM materials WHERE is_public = 1')
+    .all();
+  const allLive = db
+    .prepare('SELECT id, title, description, stream_url, scheduled_at, status FROM live_sessions ORDER BY CASE status WHEN \'live\' THEN 0 WHEN \'upcoming\' THEN 1 ELSE 2 END, id DESC')
+    .all();
 
-  const allTeachers = db.prepare('SELECT id, name, subject, section, language, contact_url FROM teachers').all();
-  const allVideos = db.prepare('SELECT id, title, category, branch, language, video_url, tags FROM video_courses').all();
-  const allMats = db.prepare('SELECT id, title, type, url, tags FROM materials WHERE is_public = 1').all();
-
-  const scoreItem = (text) => {
+  const scoreItem = (text, itemStream = '') => {
     const lower = String(text || '').toLowerCase();
     let score = 0;
     for (const tok of tokens) {
-      if (lower.includes(tok)) score++;
+      if (lower.includes(tok)) score += 2;
+    }
+    if (sec !== 'general' && String(itemStream || '').toLowerCase() === sec) {
+      score += tokens.length ? 3 : 1;
     }
     return score;
   };
 
+  if (tokens.length === 0 && sec === 'general') {
+    return {
+      teachers: allTeachers.slice(0, 4),
+      videos: allVideos.slice(0, 3),
+      materials: allMats.slice(0, 3).map(({ content, ...rest }) => rest),
+      liveSessions: allLive.filter((l) => l.status === 'live' || l.status === 'upcoming').slice(0, 2)
+    };
+  }
+
   const teachers = allTeachers
-    .map((t) => ({ ...t, _s: scoreItem(`${t.name} ${t.subject} ${t.section} ${t.language}`) }))
+    .map((t) => ({ ...t, _s: scoreItem(`${t.name} ${t.subject} ${t.section} ${t.language} ${t.qualification}`, t.section) }))
     .filter((t) => t._s > 0)
     .sort((a, b) => b._s - a._s)
-    .slice(0, 4);
+    .slice(0, 4)
+    .map(({ _s, ...rest }) => rest);
 
   const videos = allVideos
-    .map((v) => ({ ...v, _s: scoreItem(`${v.title} ${v.category} ${v.branch} ${v.tags}`) }))
+    .map((v) => ({ ...v, _s: scoreItem(`${v.title} ${v.category} ${v.branch} ${v.language} ${v.tags}`, v.category) }))
     .filter((v) => v._s > 0)
     .sort((a, b) => b._s - a._s)
-    .slice(0, 3);
+    .slice(0, 4)
+    .map(({ _s, ...rest }) => rest);
 
   const materials = allMats
-    .map((m) => ({ ...m, _s: scoreItem(`${m.title} ${m.tags}`) }))
+    .map((m) => ({
+      id: m.id,
+      title: m.title,
+      type: m.type,
+      url: m.url,
+      tags: m.tags,
+      _s: scoreItem(`${m.title} ${m.tags} ${String(m.content || '').slice(0, 300)}`)
+    }))
     .filter((m) => m._s > 0)
     .sort((a, b) => b._s - a._s)
-    .slice(0, 3);
+    .slice(0, 3)
+    .map(({ _s, ...rest }) => rest);
 
-  return { teachers, videos, materials };
+  const liveSessions = allLive
+    .map((l) => ({ ...l, _s: scoreItem(`${l.title} ${l.description}`) }))
+    .filter((l) => l._s > 0 || (tokens.length === 0 && (l.status === 'live' || l.status === 'upcoming')))
+    .sort((a, b) => b._s - a._s)
+    .slice(0, 2)
+    .map(({ _s, ...rest }) => rest);
+
+  return { teachers, videos, materials, liveSessions };
+}
+
+function getAiMentorContext(studentId = null, section = 'general') {
+  const sec = VALID_STREAMS.includes(section) ? section : 'general';
+  const dppStats = getDppStats(studentId);
+  const teacherCount =
+    sec !== 'general'
+      ? db.prepare('SELECT COUNT(*) AS c FROM teachers WHERE section = ?').get(sec).c
+      : db.prepare('SELECT COUNT(*) AS c FROM teachers').get().c;
+  const videoCount =
+    sec !== 'general'
+      ? db.prepare('SELECT COUNT(*) AS c FROM video_courses WHERE category = ?').get(sec).c
+      : db.prepare('SELECT COUNT(*) AS c FROM video_courses').get().c;
+  const dppCount =
+    sec !== 'general'
+      ? db.prepare('SELECT COUNT(*) AS c FROM dpp_questions WHERE stream = ?').get(sec).c
+      : db.prepare('SELECT COUNT(*) AS c FROM dpp_questions').get().c;
+  const materialCount = db.prepare('SELECT COUNT(*) AS c FROM materials WHERE is_public = 1').get().c;
+  const liveNowCount = db.prepare("SELECT COUNT(*) AS c FROM live_sessions WHERE status = 'live'").get().c;
+
+  let student = null;
+  if (studentId) {
+    const row = db.prepare('SELECT id, name, stream FROM students WHERE id = ?').get(studentId);
+    if (row) student = row;
+  }
+
+  return {
+    stream: sec,
+    streamLabel: STREAM_LABEL_MAP[sec] || 'All Exams',
+    student,
+    dppStats: {
+      totalAttempts: dppStats.totalAttempts,
+      totalSolved: dppStats.totalSolved,
+      totalCorrect: dppStats.totalCorrect,
+      avgAccuracy: dppStats.avgAccuracy
+    },
+    counts: {
+      teachers: teacherCount,
+      videos: videoCount,
+      materials: materialCount,
+      dpp: dppCount,
+      liveNow: liveNowCount
+    }
+  };
 }
 
 function listDppQuestions({ stream = 'all' } = {}) {
@@ -2161,6 +2519,14 @@ module.exports = {
   rotateSessionSecret,
   getSiteSettings,
   updateSiteSettings,
+  getBotSettings,
+  updateBotSettings,
+  requestBotLoginConfirmation,
+  confirmBotLoginRequest,
+  rejectBotLoginRequest,
+  getBotLoginStatus,
+  listBotConfirmationsAdmin,
+  confirmPendingByMobile,
   listSubjects,
   getSubjectById,
   createSubject,
@@ -2220,6 +2586,7 @@ module.exports = {
   updateSupportTicket,
   deleteSupportTicket,
   searchCatalogForAi,
+  getAiMentorContext,
   listDppQuestions,
   createDppQuestion,
   submitDppAttempt,

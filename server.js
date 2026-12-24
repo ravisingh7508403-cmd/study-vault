@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const db = require('./db');
-const { askAiTeacher } = require('./ai-teacher');
+const { askAiTeacher, getProactiveSuggestions, getAiProviderStatus } = require('./ai-teacher');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -471,6 +471,74 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const settings = db.updateSiteSettings(body);
     sendJson(res, 200, { settings });
+    return true;
+  }
+
+  if (pathname === '/api/admin/bot' && method === 'GET') {
+    if (!requireAdmin(req, res)) return true;
+    sendJson(res, 200, {
+      botSettings: db.getBotSettings({ includeSecret: true }),
+      confirmations: db.listBotConfirmationsAdmin()
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/bot' && method === 'PATCH') {
+    if (!requireAdmin(req, res)) return true;
+    const body = await readJsonBody(req);
+    const botSettings = db.updateBotSettings(body);
+    sendJson(res, 200, {
+      botSettings,
+      confirmations: db.listBotConfirmationsAdmin()
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/bot/test-telegram' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const cfg = db.getBotSettings({ includeSecret: true });
+    if (!cfg.telegram_bot_token || !cfg.telegram_admin_chat_id) {
+      sendError(res, 400, 'Please enter both Telegram Bot Token and Admin Chat ID first.');
+      return true;
+    }
+    try {
+      const tgRes = await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+        chat_id: cfg.telegram_admin_chat_id,
+        text: '🤖 StudyVolet Login Confirmation Bot connected successfully!'
+      });
+      if (!tgRes || !tgRes.ok) {
+        sendError(res, 400, (tgRes && tgRes.description) || 'Telegram API rejected the request.');
+        return true;
+      }
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendError(res, 500, err.message || 'Failed to reach Telegram API.');
+    }
+    return true;
+  }
+
+  const adminBotConfirmMatch = pathname.match(/^\/api\/admin\/bot\/confirmations\/(\d+)\/(confirm|reject)$/);
+  if (adminBotConfirmMatch && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const [, reqId, action] = adminBotConfirmMatch;
+    try {
+      if (action === 'confirm') {
+        const result = db.confirmBotLoginRequest(reqId, 'admin_panel');
+        sendJson(res, 200, {
+          confirmation: result.confirmation,
+          student: result.student,
+          confirmations: db.listBotConfirmationsAdmin()
+        });
+      } else {
+        const confirmation = db.rejectBotLoginRequest(reqId, 'admin_panel');
+        sendJson(res, 200, {
+          confirmation,
+          confirmations: db.listBotConfirmationsAdmin()
+        });
+      }
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
     return true;
   }
 
@@ -1036,6 +1104,76 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  if (pathname === '/api/student/bot-confirm' && method === 'POST') {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      sendError(res, 429, `Too many attempts. Try again in ${rate.retryAfterSec}s.`);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    try {
+      const result = db.requestBotLoginConfirmation({
+        mobile: body.mobile,
+        stream: body.stream,
+        name: body.name,
+        password: body.password
+      });
+      authAttempts.delete(ip);
+      if (result.status === 'confirmed' && result.student) {
+        notifyTelegramBotEvent(
+          `🤖 <b>Auto-Confirmed Student Login</b>\n` +
+          `👤 ${escapeHtmlTg(result.student.name)}\n` +
+          `📱 ${escapeHtmlTg(result.confirmation ? result.confirmation.mobile : result.student.mobile_masked)}\n` +
+          `🎓 Branch: ${escapeHtmlTg(result.student.stream)}`
+        ).catch(() => {});
+        const token = createStudentToken(result.student);
+        sendJson(
+          res,
+          200,
+          {
+            status: 'confirmed',
+            requestToken: result.requestToken,
+            student: result.student,
+            isNew: result.isNew
+          },
+          { 'Set-Cookie': cookieHeader(req, token, Math.floor(STUDENT_SESSION_TTL_MS / 1000), STUDENT_COOKIE_NAME) }
+        );
+      } else {
+        notifyTelegramLoginConfirmation(result.confirmation).catch(() => {});
+        sendJson(res, 200, {
+          status: 'pending',
+          requestToken: result.requestToken
+        });
+      }
+    } catch (err) {
+      recordFailedAuth(ip);
+      sendError(res, err.status || 400, err.message);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/student/bot-confirm/status' && method === 'GET') {
+    const tokenParam = urlObj.searchParams.get('token') || '';
+    try {
+      const st = db.getBotLoginStatus(tokenParam);
+      if (st.status === 'confirmed' && st.student) {
+        const cookieToken = createStudentToken(st.student);
+        sendJson(
+          res,
+          200,
+          { status: 'confirmed', confirmed_by: st.confirmed_by, student: st.student },
+          { 'Set-Cookie': cookieHeader(req, cookieToken, Math.floor(STUDENT_SESSION_TTL_MS / 1000), STUDENT_COOKIE_NAME) }
+        );
+      } else {
+        sendJson(res, 200, { status: st.status, confirmed_by: st.confirmed_by });
+      }
+    } catch (err) {
+      sendError(res, err.status || 404, err.message);
+    }
+    return true;
+  }
+
   if (pathname === '/api/student/logout' && method === 'POST') {
     sendJson(
       res,
@@ -1230,34 +1368,77 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
-  // AI Teacher
+  // AI Teacher & Mentor
   if (pathname === '/api/ai/ask' && method === 'POST') {
     const body = await readJsonBody(req);
-    const question = String(body.question || '').trim().slice(0, 1500);
+    const question = String(body.question || '').trim().slice(0, 2500);
     const section = String(body.section || 'general').trim().slice(0, 32);
+    const mode = String(body.mode || 'auto').trim().slice(0, 24);
     const history = Array.isArray(body.history) ? body.history : [];
+    const quizContext = body.quizContext && typeof body.quizContext === 'object' ? body.quizContext : null;
     if (!question) {
-      sendError(res, 400, 'Please enter a question for AI Teacher.');
+      sendError(res, 400, 'Please enter a question for AI Guru.');
       return true;
     }
-    const result = await askAiTeacher(question, section, history);
+    const student = getStudentRequest(req);
+    const result = await askAiTeacher(question, section, history, {
+      mode,
+      studentId: student ? student.id : null,
+      quizContext
+    });
     sendJson(res, 200, result);
     return true;
   }
 
+  if (pathname === '/api/ai/suggestions' && method === 'GET') {
+    const section = String(url.searchParams.get('section') || 'general').trim().slice(0, 32);
+    const student = getStudentRequest(req);
+    sendJson(res, 200, getProactiveSuggestions(section, student ? student.id : null));
+    return true;
+  }
+
   if (pathname === '/api/ai/status' && method === 'GET') {
-    const hasEnv = Boolean(process.env.GEMINI_API_KEY);
-    const hasSetting = Boolean(db.getSetting('gemini_api_key'));
-    sendJson(res, 200, { liveAiEnabled: hasEnv || hasSetting });
+    const st = getAiProviderStatus();
+    sendJson(res, 200, {
+      liveAiEnabled: st.liveAiEnabled,
+      provider: st.provider,
+      model: st.model,
+      hasGemini: st.hasGemini,
+      hasCustomLlm: st.hasCustomLlm
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/ai-key' && method === 'GET') {
+    if (!requireAdmin(req, res)) return true;
+    sendJson(res, 200, getAiProviderStatus());
     return true;
   }
 
   if (pathname === '/api/admin/ai-key' && method === 'POST') {
     if (!requireAdmin(req, res)) return true;
     const body = await readJsonBody(req);
-    const key = String(body.gemini_api_key || '').trim();
-    db.setSetting('gemini_api_key', key);
-    sendJson(res, 200, { saved: true, liveAiEnabled: Boolean(key || process.env.GEMINI_API_KEY) });
+    if (body.gemini_api_key !== undefined) {
+      db.setSetting('gemini_api_key', String(body.gemini_api_key || '').trim());
+    }
+    if (body.gemini_model !== undefined) {
+      db.setSetting('gemini_model', String(body.gemini_model || '').trim() || 'gemini-2.5-flash');
+    }
+    if (body.ai_base_url !== undefined) {
+      const base = String(body.ai_base_url || '').trim().replace(/\/+$/, '');
+      if (base && !/^https?:\/\//i.test(base)) {
+        sendError(res, 400, 'Custom AI Base URL must start with http:// or https://');
+        return true;
+      }
+      db.setSetting('ai_base_url', base);
+    }
+    if (body.ai_api_key !== undefined) {
+      db.setSetting('ai_api_key', String(body.ai_api_key || '').trim());
+    }
+    if (body.ai_model !== undefined) {
+      db.setSetting('ai_model', String(body.ai_model || '').trim());
+    }
+    sendJson(res, 200, { saved: true, ...getAiProviderStatus() });
     return true;
   }
 
@@ -1629,6 +1810,165 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function escapeHtmlTg(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function telegramApi(token, method, payload) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {})
+  });
+  return res.json();
+}
+
+async function notifyTelegramBotEvent(htmlText) {
+  const cfg = db.getBotSettings({ includeSecret: true });
+  if (!cfg.telegram_bot_token || !cfg.telegram_admin_chat_id) return;
+  await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+    chat_id: cfg.telegram_admin_chat_id,
+    text: htmlText,
+    parse_mode: 'HTML',
+    disable_notification: true
+  });
+}
+
+async function notifyTelegramLoginConfirmation(conf) {
+  const cfg = db.getBotSettings({ includeSecret: true });
+  if (!cfg.telegram_bot_token || !cfg.telegram_admin_chat_id || !conf) return;
+  await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+    chat_id: cfg.telegram_admin_chat_id,
+    text:
+      `🔐 <b>New Student Login Confirmation</b>\n` +
+      `👤 Name: ${escapeHtmlTg(conf.name)}\n` +
+      `📱 Mobile: <code>${escapeHtmlTg(conf.mobile)}</code>\n` +
+      `🎓 Branch: ${escapeHtmlTg(conf.stream)}\n` +
+      `🆔 Request #${conf.id}`,
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [[
+        { text: '✅ Confirm Login', callback_data: `bot_confirm:${conf.id}` },
+        { text: '❌ Reject', callback_data: `bot_reject:${conf.id}` }
+      ]]
+    }
+  });
+}
+
+let tgPollOffset = 0;
+let tgPollingActive = false;
+
+async function pollTelegramBotOnce() {
+  if (tgPollingActive) return;
+  const cfg = db.getBotSettings({ includeSecret: true });
+  if (!cfg.bot_enabled || !cfg.telegram_bot_token || !cfg.telegram_admin_chat_id) return;
+
+  tgPollingActive = true;
+  try {
+    const data = await telegramApi(cfg.telegram_bot_token, 'getUpdates', {
+      offset: tgPollOffset,
+      timeout: 2,
+      allowed_updates: ['message', 'callback_query']
+    });
+    if (!data || !data.ok || !Array.isArray(data.result)) return;
+
+    for (const upd of data.result) {
+      tgPollOffset = Math.max(tgPollOffset, upd.update_id + 1);
+
+      if (upd.callback_query) {
+        const cq = upd.callback_query;
+        const fromChat = String(cq.message && cq.message.chat && cq.message.chat.id || '');
+        if (fromChat !== String(cfg.telegram_admin_chat_id)) continue;
+
+        const cqData = String(cq.data || '');
+        const match = cqData.match(/^bot_(confirm|reject):(\d+)$/);
+        if (match) {
+          const [, action, reqId] = match;
+          try {
+            if (action === 'confirm') {
+              const res = db.confirmBotLoginRequest(reqId, 'telegram_bot');
+              const mobDisplay = (res.confirmation && res.confirmation.mobile) || res.student.mobile_masked;
+              await telegramApi(cfg.telegram_bot_token, 'answerCallbackQuery', {
+                callback_query_id: cq.id,
+                text: `✅ Confirmed ${mobDisplay}`
+              });
+              await telegramApi(cfg.telegram_bot_token, 'editMessageText', {
+                chat_id: fromChat,
+                message_id: cq.message.message_id,
+                text: `✅ <b>Confirmed via Telegram Bot</b>\n👤 ${escapeHtmlTg(res.student.name)}\n📱 ${escapeHtmlTg(mobDisplay)} (${escapeHtmlTg(res.student.stream)})`,
+                parse_mode: 'HTML'
+              });
+            } else {
+              const conf = db.rejectBotLoginRequest(reqId, 'telegram_bot');
+              await telegramApi(cfg.telegram_bot_token, 'answerCallbackQuery', {
+                callback_query_id: cq.id,
+                text: `❌ Rejected ${conf.mobile}`
+              });
+              await telegramApi(cfg.telegram_bot_token, 'editMessageText', {
+                chat_id: fromChat,
+                message_id: cq.message.message_id,
+                text: `❌ <b>Rejected via Telegram Bot</b>\n📱 ${escapeHtmlTg(conf.mobile)} (${escapeHtmlTg(conf.stream)})`,
+                parse_mode: 'HTML'
+              });
+            }
+          } catch (err) {
+            await telegramApi(cfg.telegram_bot_token, 'answerCallbackQuery', {
+              callback_query_id: cq.id,
+              text: err.message || 'Action failed'
+            });
+          }
+        }
+      } else if (upd.message && upd.message.text) {
+        const msg = upd.message;
+        const fromChat = String(msg.chat && msg.chat.id || '');
+        if (fromChat !== String(cfg.telegram_admin_chat_id)) continue;
+
+        const text = String(msg.text || '').trim();
+        if (text === '/start' || text === '/help') {
+          await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+            chat_id: fromChat,
+            text:
+              '🤖 StudyVolet Login Confirmation Bot\n' +
+              'Commands:\n' +
+              '/pending - Show pending confirmations\n' +
+              '/confirm <mobile> - Confirm latest request for mobile\n' +
+              '/mode auto - Auto-confirm all logins\n' +
+              '/mode approval - Require 1-tap Telegram/Admin confirmation'
+          });
+        } else if (text === '/pending') {
+          const pending = db.listBotConfirmationsAdmin(20).filter((r) => r.status === 'pending');
+          const reply = pending.length === 0
+            ? '✅ No pending login confirmations.'
+            : pending.map((p) => `#${p.id} • ${p.name} • ${p.mobile} (${p.stream})`).join('\n');
+          await telegramApi(cfg.telegram_bot_token, 'sendMessage', { chat_id: fromChat, text: reply });
+        } else if (text.startsWith('/confirm ')) {
+          const mob = text.slice(9).trim();
+          const res = db.confirmPendingByMobile(mob, 'telegram_bot');
+          await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+            chat_id: fromChat,
+            text: res ? `✅ Confirmed ${res.student.name} (${(res.confirmation && res.confirmation.mobile) || res.student.mobile_masked})` : `No pending request found for ${mob}`
+          });
+        } else if (text === '/mode auto' || text === '/mode approval') {
+          const nextMode = text.endsWith('auto') ? 'auto' : 'approval';
+          db.updateBotSettings({ bot_mode: nextMode });
+          await telegramApi(cfg.telegram_bot_token, 'sendMessage', {
+            chat_id: fromChat,
+            text: `🤖 Bot mode set to: ${nextMode}`
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore transient Telegram network errors
+  } finally {
+    tgPollingActive = false;
+  }
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`StudyVolet server running on port ${PORT}`);
+  setInterval(pollTelegramBotOnce, 3000);
 });

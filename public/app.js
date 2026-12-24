@@ -9,6 +9,23 @@
     }
   }
 
+  function loadAiHistory() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('sv_ai_history_v2') || '[]');
+      return Array.isArray(saved) ? saved.slice(-40) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveAiHistory() {
+    try {
+      localStorage.setItem('sv_ai_history_v2', JSON.stringify(state.aiHistory.slice(-40)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
   const state = {
     isAdmin: false,
     student: null,
@@ -47,7 +64,10 @@
     teacherLangFilter: 'all',
     chatRoom: 'medical',
     chatPollTimer: null,
-    aiHistory: [],
+    aiHistory: loadAiHistory(),
+    aiMode: 'auto',
+    aiQuizContext: null,
+    aiSuggestionsLoadedFor: null,
     myTicketCodes: JSON.parse(localStorage.getItem('sv_my_tickets') || '[]'),
     typeFilter: 'all',
     statusFilter: 'all',
@@ -128,10 +148,32 @@
     const html = [];
     let inUl = false;
     let inOl = false;
+    let tableRows = [];
 
     const closeLists = () => {
       if (inUl) { html.push('</ul>'); inUl = false; }
       if (inOl) { html.push('</ol>'); inOl = false; }
+    };
+
+    const flushTable = () => {
+      if (!tableRows.length) return;
+      const parseCells = (row) =>
+        row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const hasSep = tableRows.length >= 2 && /^[\s|:-]+$/.test(tableRows[1]) && tableRows[1].includes('-');
+      const header = hasSep ? parseCells(tableRows[0]) : null;
+      const bodyStart = hasSep ? 2 : 0;
+      const out = ['<div class="md-table-wrap"><table>'];
+      if (header) {
+        out.push('<thead><tr>' + header.map((c) => `<th>${formatInline(c)}</th>`).join('') + '</tr></thead>');
+      }
+      out.push('<tbody>');
+      for (let i = bodyStart; i < tableRows.length; i++) {
+        const cells = parseCells(tableRows[i]);
+        out.push('<tr>' + cells.map((c) => `<td>${formatInline(c)}</td>`).join('') + '</tr>');
+      }
+      out.push('</tbody></table></div>');
+      html.push(out.join(''));
+      tableRows = [];
     };
 
     const formatInline = (line) => {
@@ -153,9 +195,17 @@
       const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
       if (cbMatch) {
         closeLists();
+        flushTable();
         html.push(codeBlocks[Number(cbMatch[1])]);
         continue;
       }
+
+      if (trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.includes('|')) {
+        closeLists();
+        tableRows.push(trimmed);
+        continue;
+      }
+      flushTable();
 
       if (!trimmed) { closeLists(); continue; }
 
@@ -211,6 +261,7 @@
     }
 
     closeLists();
+    flushTable();
     return html.join('\n');
   }
 
@@ -712,8 +763,13 @@
         if (state.view === 'doubts' && (state.student || state.isAdmin)) loadChatMessages(true);
       }, 4000);
     } else if (isAi) {
-      $('resultCount').textContent = '24×7 AI Doubt Solver';
+      $('resultCount').textContent = '24×7 AI Guru & Mentor';
+      const syncedStream = effectiveGoalStream();
+      if ($('aiSectionSelect') && syncedStream && syncedStream !== 'all' && $('aiSectionSelect').value === 'general') {
+        $('aiSectionSelect').value = syncedStream;
+      }
       renderAiMessages();
+      loadAiSuggestions();
     } else if (isFeedback) {
       loadFeedback();
     } else if (isSupport) {
@@ -1978,16 +2034,68 @@
   }
 
   async function loadAdminOverview() {
-    const [data, subData] = await Promise.all([
+    const [data, subData, botData] = await Promise.all([
       api('/api/admin/overview'),
-      api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] }))
+      api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] })),
+      api('/api/admin/bot').catch(() => ({ botSettings: {}, confirmations: [] }))
     ]);
     state.adminOverview = data;
     state.adminSubscriptions = subData.subscriptions || [];
     state.adminActivationKeys = subData.activationKeys || [];
+    state.adminBotSettings = botData.botSettings || {};
+    state.adminBotConfirmations = botData.confirmations || [];
     renderAdminOverview();
     renderAdminTable();
     renderAdminSubscriptions();
+    renderAdminBot();
+  }
+
+  function renderAdminBot() {
+    const cfg = state.adminBotSettings || {};
+    if ($('botEnabledInput')) $('botEnabledInput').checked = cfg.bot_enabled !== false;
+    if ($('botModeSelect')) $('botModeSelect').value = cfg.bot_mode === 'approval' ? 'approval' : 'auto';
+    if ($('botAutoSubInput')) $('botAutoSubInput').checked = cfg.bot_auto_approve_sub !== false;
+    if ($('botAutoDaysInput')) $('botAutoDaysInput').value = cfg.bot_auto_approve_days ?? 365;
+    if ($('botTgTokenInput')) $('botTgTokenInput').value = cfg.telegram_bot_token || '';
+    if ($('botTgChatIdInput')) $('botTgChatIdInput').value = cfg.telegram_admin_chat_id || '';
+
+    const tbody = $('apBotConfirmationsBody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    const rows = state.adminBotConfirmations || [];
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted-text">No bot confirmation requests yet.</td></tr>';
+      return;
+    }
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const statusCls = r.status === 'confirmed' ? 'status-revised' : (r.status === 'pending' ? 'status-reading' : 'status-to_read');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(r.mobile)}</strong><div class="muted-text">${escapeHtml(r.name || 'Student')}</div></td>
+        <td>${escapeHtml(r.stream)}</td>
+        <td><span class="status-pill ${statusCls}">${escapeHtml(r.status)}</span></td>
+        <td>${escapeHtml(r.confirmed_by || '—')}</td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          ${r.status === 'pending'
+            ? `<button type="button" class="btn btn-primary btn-sm" data-botact="confirm">✅ Confirm</button>
+               <button type="button" class="btn btn-ghost btn-sm" data-botact="reject">❌ Reject</button>`
+            : '<span class="muted-text">Done</span>'}
+        </td>
+      `;
+      tr.querySelectorAll('[data-botact]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const act = btn.dataset.botact;
+          try {
+            await api(`/api/admin/bot/confirmations/${r.id}/${act}`, { method: 'POST' });
+            showToast(act === 'confirm' ? 'User login confirmed! ✅' : 'Login request rejected');
+            await loadAdminOverview();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+      tbody.appendChild(tr);
+    }
   }
 
   function renderAdminSubscriptions() {
@@ -2403,41 +2511,126 @@
     }
   }
 
+  let botPollTimer = null;
+
+  function stopBotPoll() {
+    if (botPollTimer) {
+      clearInterval(botPollTimer);
+      botPollTimer = null;
+    }
+  }
+
   function switchStudentAuthTab(tabName) {
+    stopBotPoll();
     document.querySelectorAll('#studentAuthTabs .tab').forEach((t) => {
       t.classList.toggle('active', t.dataset.sauth === tabName);
     });
+    $('studentBotForm').classList.toggle('hidden', tabName !== 'bot');
     $('studentOtpForm').classList.toggle('hidden', tabName !== 'otp');
     $('studentLoginForm').classList.toggle('hidden', tabName !== 'password');
+    $('studentBotError').classList.add('hidden');
     $('studentOtpError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
   }
 
   function openStudentBranchLogin(streamId) {
+    stopBotPoll();
     const meta = STREAM_LIST.find((s) => s.id === streamId) || STREAM_LIST[0];
+    $('studentBotError').classList.add('hidden');
     $('studentOtpError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
+    $('botConfirmStatusBox').classList.add('hidden');
     $('otpStatusBox').classList.add('hidden');
     $('stuStreamInput').value = meta.id;
     $('studentModalTitle').textContent = `${meta.icon} ${meta.name} — Mobile Login`;
     const bannerTxt = `Branch: ${meta.icon} ${meta.name} — Sirf is branch ke videos, marathons & chat access`;
+    $('stuBotStreamBanner').textContent = bannerTxt;
     $('stuStreamBanner').textContent = bannerTxt;
     $('stuPassStreamBanner').textContent = bannerTxt;
 
     const savedMob = localStorage.getItem('sv_student_mobile') || '';
     const savedName = (state.student && state.student.name) || localStorage.getItem('sv_student_name') || '';
+    $('stuBotMobileInput').value = savedMob;
     $('stuOtpMobileInput').value = savedMob;
     $('stuMobileInput').value = savedMob;
+    $('stuBotNameInput').value = savedName;
     $('stuOtpNameInput').value = savedName;
     $('stuNameInput').value = savedName;
+    $('stuBotPassInput').value = '';
     $('stuOtpCodeInput').value = '';
     $('stuOtpSetPassInput').value = '';
     $('stuPinInput').value = '';
 
-    switchStudentAuthTab('otp');
+    const botDefault = !(state.settings && state.settings.bot_enabled === false);
+    switchStudentAuthTab(botDefault ? 'bot' : 'otp');
     $('studentLoginModal').classList.remove('hidden');
-    if (!savedMob) $('stuOtpMobileInput').focus();
-    else $('stuOtpCodeInput').focus();
+    if (botDefault) {
+      if (!savedMob) $('stuBotMobileInput').focus();
+      else $('stuBotNameInput').focus();
+    } else {
+      if (!savedMob) $('stuOtpMobileInput').focus();
+      else $('stuOtpCodeInput').focus();
+    }
+  }
+
+  async function handleStudentBotSubmit(e) {
+    e.preventDefault();
+    stopBotPoll();
+    const errEl = $('studentBotError');
+    const statusBox = $('botConfirmStatusBox');
+    const btn = $('botConfirmBtn');
+    errEl.classList.add('hidden');
+    statusBox.classList.add('hidden');
+
+    const mobile = $('stuBotMobileInput').value.trim();
+    const name = $('stuBotNameInput').value.trim();
+    const password = $('stuBotPassInput').value;
+    const stream = $('stuStreamInput').value;
+
+    btn.disabled = true;
+    btn.textContent = '🤖 Confirming...';
+    try {
+      const res = await api('/api/student/bot-confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, stream, name, password })
+      });
+      if (res.status === 'confirmed' && res.student) {
+        await finishStudentLogin(res.student, res.isNew, mobile);
+        return;
+      }
+      statusBox.textContent = '⏳ Bot confirmation request bhej di gayi hai. Admin / Telegram Bot approve karte hi automatic login ho jayega...';
+      statusBox.classList.remove('hidden');
+      const reqToken = res.requestToken;
+      botPollTimer = setInterval(async () => {
+        if ($('studentLoginModal').classList.contains('hidden')) {
+          stopBotPoll();
+          return;
+        }
+        try {
+          const st = await api(`/api/student/bot-confirm/status?token=${encodeURIComponent(reqToken)}`);
+          if (st.status === 'confirmed' && st.student) {
+            stopBotPoll();
+            await finishStudentLogin(st.student, false, mobile);
+          } else if (st.status === 'rejected' || st.status === 'expired') {
+            stopBotPoll();
+            statusBox.classList.add('hidden');
+            errEl.textContent = st.status === 'rejected'
+              ? 'Login confirmation rejected by Bot/Admin.'
+              : 'Confirmation request expired. Please try again.';
+            errEl.classList.remove('hidden');
+          }
+        } catch {
+          // ignore transient poll error
+        }
+      }, 2500);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🤖 Confirm Login via Bot →';
+    }
   }
 
   async function handleSendOtp() {
@@ -2633,40 +2826,205 @@
     }
   }
 
+  function setAiMode(mode) {
+    state.aiMode = mode || 'auto';
+    document.querySelectorAll('#aiModeBar .ai-mode-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.aimode === state.aiMode);
+    });
+    const placeholders = {
+      auto: 'Kuchh bhi study-related poochhein — doubt, math, plan, stress, backlog, quiz...',
+      tutor: 'Koi bhi concept, formula ya numerical poochhein (e.g., Ohm law, 2x+5=15)...',
+      mentor: 'Apni problem batao — low marks, backlog, phone distraction, exam dar...',
+      plan: 'Apna exam ya daily hours batao (e.g., 7-day sprint plan, 6 hr timetable)...',
+      quiz: 'Topic likho ya seedhe Enter dabao for an instant MCQ quiz...',
+      suggestions: 'Kaunse subject/exam ke liye best teachers, videos ya tips chahiye?'
+    };
+    if ($('aiQuestionInput')) {
+      $('aiQuestionInput').placeholder = placeholders[state.aiMode] || placeholders.auto;
+    }
+  }
+
+  function updateAiStatusBadge(aiStatus) {
+    const pill = $('aiStatusPill');
+    if (!pill || !aiStatus) return;
+    if (aiStatus.liveAiEnabled) {
+      const label = aiStatus.provider === 'gemini-live' ? '🟢 Live Gemini AI' : '🟢 Live Custom LLM';
+      pill.textContent = label;
+      pill.classList.add('is-live');
+      pill.title = `Connected model: ${aiStatus.model || 'live'}`;
+    } else {
+      pill.textContent = '🧠 Smart Mentor Mode';
+      pill.classList.remove('is-live');
+      pill.title = 'Built-in AI Guru, Math Solver, Study Plans, Quizzes & Mentoring';
+    }
+  }
+
+  function updateAiProgressPill(ctx) {
+    const pill = $('aiProgressPill');
+    if (!pill || !ctx) return;
+    if (ctx.dppStats && ctx.dppStats.totalAttempts > 0) {
+      pill.textContent = `📊 DPP: ${ctx.dppStats.avgAccuracy}% (${ctx.dppStats.totalSolved} Qs)`;
+      pill.classList.remove('hidden');
+    } else if (ctx.counts) {
+      pill.textContent = `📚 ${ctx.counts.videos} Lectures · ${ctx.counts.dpp} DPPs`;
+      pill.classList.remove('hidden');
+    } else {
+      pill.classList.add('hidden');
+    }
+  }
+
+  async function loadAiSuggestions() {
+    const section = $('aiSectionSelect') ? $('aiSectionSelect').value : 'general';
+    try {
+      const data = await api(`/api/ai/suggestions?section=${encodeURIComponent(section)}`);
+      if ($('aiDailyTipText') && data.dailyTip) {
+        $('aiDailyTipText').innerHTML = renderMarkdown(data.dailyTip).replace(/^<p>|<\/p>$/g, '');
+      }
+      updateAiStatusBadge(data.aiStatus);
+      updateAiProgressPill(data.mentorContext);
+      if (Array.isArray(data.quickPrompts) && data.quickPrompts.length && $('aiQuickChips')) {
+        $('aiQuickChips').innerHTML = '';
+        for (const qp of data.quickPrompts) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip';
+          btn.textContent = qp.label;
+          btn.addEventListener('click', () => {
+            if (qp.mode) setAiMode(qp.mode);
+            askAiQuestion(qp.prompt, qp.mode || 'auto');
+          });
+          $('aiQuickChips').appendChild(btn);
+        }
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  function getAiBadgeLabel(metaMode) {
+    if (metaMode === 'gemini-live') return 'Live Gemini';
+    if (metaMode === 'custom-llm') return 'Live LLM';
+    if (metaMode === 'built-in-quiz') return 'Quiz Check';
+    return 'Smart Mentor';
+  }
+
   function renderAiMessages() {
     const list = $('aiMessagesList');
     if (state.aiHistory.length === 0) {
       state.aiHistory.push({
         role: 'ai',
-        text: `### 👋 Namaste! Main hoon **StudyVolet AI Guru**
-Aap mujhse kisi bhi subject (Maths, Physics, Chemistry, Biology, Medical, Arts, UP Police Hindi, SSC/Railway GK) ka sawaal pooch sakte hain!
-
-Upar diye quick buttons click karein ya neeche apna question type karein.`
+        provider: 'built-in',
+        text: `### 👋 Namaste! Main hoon **StudyVolet AI Guru & Mentor**
+Aap mujhse study-related **kuchh bhi** poochh sakte hain:
+- **🧑‍🏫 Doubts & Concepts:** Science, Medical, B.Pharm, Merchant Navy, NEET, JEE, Boards, Arts, Hindi, English, Reasoning, Class 1–8
+- **🧮 Step-by-Step Math:** \`x^2-5x+6=0\`, \`2x+5=15\`, \`SI/CI\`, \`Profit-Loss\`, \`LCM/HCF\`, \`Prime\`, \`Average\`, \`km/h to m/s\`
+- **🧭 Personal Mentoring:** Stress, low marks, backlog clearance, phone distraction, focus & consistency
+- **📅 Custom Study Plans & 💡 Suggestions:** Timetable, roadmaps, teachers & lectures recommendation
+- **🧪 Interactive Quizzes:** Upar **Quiz Me** dabao aur yahin MCQ solve karo!`,
+        suggestions: ['Make my daily study timetable', 'Quiz me with 1 MCQ', 'Give me personalized suggestions', 'Focus & backlog help']
       });
     }
     list.innerHTML = '';
-    for (const msg of state.aiHistory) {
+    const lastIdx = state.aiHistory.length - 1;
+    state.aiHistory.forEach((msg, idx) => {
       const bubble = document.createElement('div');
-      bubble.className = `chat-bubble ${msg.role === 'ai' ? 'is-ai' : 'is-user'}`;
-      bubble.innerHTML = `
-        <div class="chat-meta">
-          <span class="chat-sender">${msg.role === 'ai' ? '🤖 StudyVolet AI Guru' : '🎓 You'}</span>
-        </div>
-        <div class="chat-text ${msg.role === 'ai' ? 'markdown-body' : ''}">${msg.role === 'ai' ? renderMarkdown(msg.text) : escapeHtml(msg.text)}</div>
-      `;
+      const isAi = msg.role === 'ai';
+      bubble.className = `chat-bubble ${isAi ? 'is-ai' : 'is-user'}`;
+
+      const meta = document.createElement('div');
+      meta.className = 'chat-meta';
+      const sender = document.createElement('span');
+      sender.className = 'chat-sender';
+      sender.textContent = isAi ? '🤖 StudyVolet AI Guru' : '🎓 You';
+      meta.appendChild(sender);
+
+      if (isAi && msg.provider) {
+        const tag = document.createElement('span');
+        tag.className = 'ai-msg-tag';
+        tag.textContent = getAiBadgeLabel(msg.provider);
+        meta.appendChild(tag);
+      }
+
+      if (isAi) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'ai-copy-btn';
+        copyBtn.textContent = '📋 Copy';
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(msg.text || '');
+            showToast('Answer copied!');
+          } catch {
+            showToast('Copy not supported');
+          }
+        });
+        meta.appendChild(copyBtn);
+      }
+
+      const body = document.createElement('div');
+      body.className = `chat-text ${isAi ? 'markdown-body' : ''}`;
+      body.innerHTML = isAi ? renderMarkdown(msg.text) : escapeHtml(msg.text);
+
+      bubble.appendChild(meta);
+      bubble.appendChild(body);
+
+      // Interactive quiz option buttons for latest active quiz message
+      if (isAi && idx === lastIdx && msg.quiz && Array.isArray(msg.quiz.options) && msg.quiz.options.length) {
+        const optWrap = document.createElement('div');
+        optWrap.className = 'ai-quiz-options';
+        const labels = ['A', 'B', 'C', 'D'];
+        msg.quiz.options.forEach((optText, oIdx) => {
+          const obtn = document.createElement('button');
+          obtn.type = 'button';
+          obtn.className = 'ai-quiz-opt-btn';
+          obtn.textContent = `${labels[oIdx] || oIdx + 1}. ${optText}`;
+          obtn.addEventListener('click', () => askAiQuestion(labels[oIdx] || String(oIdx + 1), 'auto'));
+          optWrap.appendChild(obtn);
+        });
+        const revealBtn = document.createElement('button');
+        revealBtn.type = 'button';
+        revealBtn.className = 'ai-quiz-opt-btn';
+        revealBtn.textContent = '📖 Show Answer';
+        revealBtn.addEventListener('click', () => askAiQuestion('answer', 'auto'));
+        optWrap.appendChild(revealBtn);
+        bubble.appendChild(optWrap);
+      }
+
+      // Clickable follow-up suggestion chips on the latest AI bubble
+      if (isAi && idx === lastIdx && Array.isArray(msg.suggestions) && msg.suggestions.length) {
+        const followRow = document.createElement('div');
+        followRow.className = 'ai-followup-row';
+        for (const sText of msg.suggestions.slice(0, 4)) {
+          const fBtn = document.createElement('button');
+          fBtn.type = 'button';
+          fBtn.className = 'ai-followup-chip';
+          fBtn.textContent = `↗ ${sText}`;
+          fBtn.addEventListener('click', () => askAiQuestion(sText, 'auto'));
+          followRow.appendChild(fBtn);
+        }
+        bubble.appendChild(followRow);
+      }
+
       list.appendChild(bubble);
-    }
+    });
     list.scrollTop = list.scrollHeight;
   }
 
-  async function askAiQuestion(questionText) {
+  async function askAiQuestion(questionText, overrideMode = null) {
     const q = String(questionText || '').trim();
     if (!q) return;
+    const modeToUse = overrideMode || state.aiMode || 'auto';
+    const historyToSend = state.aiHistory.slice(-12).map((m) => ({ role: m.role, text: m.text }));
+    const activeQuiz = state.aiQuizContext;
+
     state.aiHistory.push({ role: 'user', text: q });
+    if (state.aiHistory.length > 40) state.aiHistory = state.aiHistory.slice(-40);
+    saveAiHistory();
     renderAiMessages();
+
     const btn = $('aiAskBtn');
     btn.disabled = true;
-    btn.textContent = 'Solving...';
+    btn.textContent = 'Thinking...';
     try {
       const res = await api('/api/ai/ask', {
         method: 'POST',
@@ -2674,17 +3032,56 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
         body: JSON.stringify({
           question: q,
           section: $('aiSectionSelect').value,
-          history: state.aiHistory.slice(-8)
+          mode: modeToUse,
+          history: historyToSend,
+          quizContext: activeQuiz
         })
       });
-      state.aiHistory.push({ role: 'ai', text: res.answer || 'Unable to generate answer.' });
+      state.aiQuizContext = res.quiz || null;
+      if (res.mentorContext) updateAiProgressPill(res.mentorContext);
+      if (res.provider) {
+        updateAiStatusBadge({
+          liveAiEnabled: res.provider === 'gemini-live' || res.provider === 'custom-llm',
+          provider: res.provider,
+          model: res.model
+        });
+      }
+      state.aiHistory.push({
+        role: 'ai',
+        provider: res.provider || res.mode || 'built-in',
+        text: res.answer || 'Unable to generate answer.',
+        suggestions: Array.isArray(res.suggestions) ? res.suggestions : [],
+        quiz: res.quiz || null
+      });
+      if (state.aiHistory.length > 40) state.aiHistory = state.aiHistory.slice(-40);
+      saveAiHistory();
       renderAiMessages();
     } catch (err) {
-      state.aiHistory.push({ role: 'ai', text: `Error: ${err.message}` });
+      state.aiHistory.push({ role: 'ai', provider: 'built-in', text: `Error: ${err.message}` });
       renderAiMessages();
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Ask AI Guru ✨';
+      btn.textContent = 'Ask Guru ✨';
+    }
+  }
+
+  async function openAiSettingsModal() {
+    try {
+      const st = await api('/api/admin/ai-key');
+      const note = $('aiCurrentProviderNote');
+      if (note) {
+        note.textContent = st.liveAiEnabled
+          ? `Active: ${st.provider === 'gemini-live' ? 'Google Gemini' : 'Custom LLM'} (${st.model})`
+          : 'Active: Built-in Smart Mentor Mode (no external API key set)';
+      }
+      $('aiGeminiKeyInput').value = '';
+      $('aiGeminiModelInput').value = st.geminiModel || 'gemini-2.5-flash';
+      $('aiCustomUrlInput').value = st.customBaseUrl || '';
+      $('aiCustomModelInput').value = st.customModel || '';
+      $('aiCustomKeyInput').value = '';
+      $('aiSettingsModal').classList.remove('hidden');
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
@@ -3260,9 +3657,51 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
     document.querySelectorAll('#studentAuthTabs .tab').forEach((tab) => {
       tab.addEventListener('click', () => switchStudentAuthTab(tab.dataset.sauth));
     });
+    $('studentBotForm').addEventListener('submit', handleStudentBotSubmit);
     $('sendOtpBtn').addEventListener('click', handleSendOtp);
     $('studentOtpForm').addEventListener('submit', handleStudentOtpSubmit);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
+
+    if ($('adminBotSettingsForm')) {
+      $('adminBotSettingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/admin/bot', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bot_enabled: $('botEnabledInput').checked,
+              bot_mode: $('botModeSelect').value,
+              bot_auto_approve_sub: $('botAutoSubInput').checked,
+              bot_auto_approve_days: Number($('botAutoDaysInput').value || 0),
+              telegram_bot_token: $('botTgTokenInput').value.trim(),
+              telegram_admin_chat_id: $('botTgChatIdInput').value.trim()
+            })
+          });
+          state.adminBotSettings = res.botSettings;
+          state.adminBotConfirmations = res.confirmations || [];
+          state.settings.bot_enabled = res.botSettings.bot_enabled;
+          state.settings.bot_mode = res.botSettings.bot_mode;
+          renderAdminBot();
+          showToast('Bot settings saved! 🤖');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('testTgBotBtn')) {
+      $('testTgBotBtn').addEventListener('click', async () => {
+        try {
+          await api('/api/admin/bot/test-telegram', { method: 'POST' });
+          showToast('Test message sent to Telegram! 📨');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('refreshBotQueueBtn')) {
+      $('refreshBotQueueBtn').addEventListener('click', () => loadAdminOverview());
+    }
 
     // Chat, AI Teacher, Feedback & Support events
     document.querySelectorAll('#chatRoomChips .chip').forEach((chip) => {
@@ -3281,19 +3720,67 @@ Upar diye quick buttons click karein ya neeche apna question type karein.`
       $('aiQuestionInput').value = '';
       askAiQuestion(q);
     });
+    document.querySelectorAll('#aiModeBar .ai-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setAiMode(btn.dataset.aimode));
+    });
     document.querySelectorAll('#aiQuickChips .chip').forEach((chip) => {
-      chip.addEventListener('click', () => askAiQuestion(chip.dataset.aiprompt));
+      chip.addEventListener('click', () => askAiQuestion(chip.dataset.aiprompt, chip.dataset.aimode || null));
     });
-    $('aiConfigKeyBtn').addEventListener('click', async () => {
-      const key = prompt('Optional: Paste a free Google Gemini API Key (leave empty to use built-in AI Guru solver):', '');
-      if (key === null) return;
-      await api('/api/admin/ai-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gemini_api_key: key.trim() })
+    if ($('aiSectionSelect')) {
+      $('aiSectionSelect').addEventListener('change', loadAiSuggestions);
+    }
+    if ($('aiClearChatBtn')) {
+      $('aiClearChatBtn').addEventListener('click', () => {
+        state.aiHistory = [];
+        state.aiQuizContext = null;
+        localStorage.removeItem('sv_ai_history_v2');
+        renderAiMessages();
+        showToast('Fresh AI Guru chat started!');
       });
-      showToast(key.trim() ? 'Live Gemini AI key saved!' : 'Switched to built-in AI Guru solver');
-    });
+    }
+    $('aiConfigKeyBtn').addEventListener('click', openAiSettingsModal);
+    if ($('aiSettingsForm')) {
+      $('aiSettingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          gemini_model: $('aiGeminiModelInput').value.trim() || 'gemini-2.5-flash',
+          ai_base_url: $('aiCustomUrlInput').value.trim(),
+          ai_model: $('aiCustomModelInput').value.trim()
+        };
+        const gKey = $('aiGeminiKeyInput').value.trim();
+        if (gKey) payload.gemini_api_key = gKey;
+        const cKey = $('aiCustomKeyInput').value.trim();
+        if (cKey) payload.ai_api_key = cKey;
+        try {
+          const saved = await api('/api/admin/ai-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          updateAiStatusBadge(saved);
+          $('aiSettingsModal').classList.add('hidden');
+          showToast(saved.liveAiEnabled ? `Live AI connected (${saved.provider})!` : 'Saved! Built-in Smart Mentor active.');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('aiClearKeysBtn')) {
+      $('aiClearKeysBtn').addEventListener('click', async () => {
+        try {
+          const saved = await api('/api/admin/ai-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gemini_api_key: '', ai_base_url: '', ai_api_key: '', ai_model: '' })
+          });
+          updateAiStatusBadge(saved);
+          $('aiSettingsModal').classList.add('hidden');
+          showToast('Switched to Built-in Smart Mentor Mode');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $('feedbackForm').addEventListener('submit', handleFeedbackSubmit);
     $('supportForm').addEventListener('submit', handleSupportSubmit);

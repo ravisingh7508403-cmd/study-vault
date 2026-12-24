@@ -475,17 +475,20 @@
         </div>
       </section>
 
-      <!-- AI Teacher Section -->
+      <!-- AI Teacher & Mentor Section -->
       <section id="aiContainer" class="community-section hidden">
         <div class="ai-header-card">
           <div class="ai-guru-badge">🤖</div>
           <div style="flex:1;min-width:0">
-            <h3 style="margin:0">StudyVolet AI Guru</h3>
+            <div class="ai-title-row">
+              <h3 style="margin:0">StudyVolet AI Guru &amp; Mentor</h3>
+              <span id="aiStatusPill" class="ai-status-pill">🧠 Smart Mentor</span>
+            </div>
             <p class="muted-text" style="margin:2px 0 0">
-              Ask any Maths calculation, Quadratic equation, Science/Medical/NEET/JEE concept, UP Police Hindi, SSC/Railway GK, or teacher recommendation!
+              Koi bhi study doubt, calculation, timetable, motivation, backlog plan, quiz ya teacher suggestion poochhein — 24×7!
             </p>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div class="ai-header-actions">
             <select id="aiSectionSelect" class="select-compact" aria-label="Subject focus">
               <option value="general">All Sections</option>
               <option value="medical">🩺 Medical</option>
@@ -500,25 +503,43 @@
               <option value="uppp">👮 UP Police</option>
               <option value="railway">🚆 Railway</option>
             </select>
-            <button type="button" id="aiConfigKeyBtn" class="btn btn-ghost btn-sm admin-only hidden">🔑 Live Gemini Key</button>
+            <button type="button" id="aiClearChatBtn" class="btn btn-ghost btn-sm" title="Start fresh chat">🗑️ Clear</button>
+            <button type="button" id="aiConfigKeyBtn" class="btn btn-ghost btn-sm admin-only hidden">🔑 AI Settings</button>
           </div>
         </div>
 
-        <div class="chip-group" id="aiQuickChips">
-          <button type="button" class="chip" data-aiprompt="x^2 - 5x + 6 = 0">Solve x²-5x+6=0</button>
-          <button type="button" class="chip" data-aiprompt="25% of 480">25% of 480</button>
-          <button type="button" class="chip" data-aiprompt="Explain Ohm's Law and Kirchhoff's laws">Ohm's Law</button>
-          <button type="button" class="chip" data-aiprompt="Mitosis vs Meiosis and DNA">Mitosis vs Meiosis</button>
-          <button type="button" class="chip" data-aiprompt="समास और संधि के भेद बताओ">UP Police समास</button>
-          <button type="button" class="chip" data-aiprompt="Fundamental Rights Articles SSC Polity">SSC Polity Articles</button>
-          <button type="button" class="chip" data-aiprompt="Best free Indian teacher for SSC Maths">Best SSC Maths Teacher</button>
+        <div id="aiMentorStrip" class="ai-mentor-strip">
+          <div class="ai-mentor-strip-text">
+            <strong>💡 Daily Mentor Tip:</strong>
+            <span id="aiDailyTipText">Har din sirf 3 MUST-DO targets likho — streak tootne mat do!</span>
+          </div>
+          <span id="aiProgressPill" class="ai-progress-pill hidden"></span>
         </div>
 
-        <div class="chat-box">
+        <div class="ai-mode-bar" id="aiModeBar" role="group" aria-label="AI Guru mode">
+          <button type="button" class="ai-mode-btn active" data-aimode="auto">✨ Auto</button>
+          <button type="button" class="ai-mode-btn" data-aimode="tutor">🧑‍🏫 Tutor</button>
+          <button type="button" class="ai-mode-btn" data-aimode="mentor">🧭 Mentor</button>
+          <button type="button" class="ai-mode-btn" data-aimode="plan">📅 Study Plan</button>
+          <button type="button" class="ai-mode-btn" data-aimode="quiz">🧪 Quiz Me</button>
+          <button type="button" class="ai-mode-btn" data-aimode="suggestions">💡 Suggestions</button>
+        </div>
+
+        <div class="chip-group" id="aiQuickChips">
+          <button type="button" class="chip" data-aiprompt="Make a daily study timetable for my exam" data-aimode="plan">📅 Study Plan</button>
+          <button type="button" class="chip" data-aiprompt="Ask me a quiz question" data-aimode="quiz">🧪 Quiz Me</button>
+          <button type="button" class="chip" data-aiprompt="Give me personalized study suggestions" data-aimode="suggestions">💡 Suggestions</button>
+          <button type="button" class="chip" data-aiprompt="Padhai mein focus nahi lag raha aur backlog hai, mentor karo" data-aimode="mentor">🧭 Focus &amp; Backlog</button>
+          <button type="button" class="chip" data-aiprompt="x^2 - 5x + 6 = 0" data-aimode="tutor">Solve x²-5x+6=0</button>
+          <button type="button" class="chip" data-aiprompt="Explain Ohm's Law and Kirchhoff's laws" data-aimode="tutor">Ohm's Law</button>
+          <button type="button" class="chip" data-aiprompt="समास और संधि के भेद बताओ" data-aimode="tutor">UP Police समास</button>
+        </div>
+
+        <div class="chat-box ai-chat-box">
           <div id="aiMessagesList" class="chat-messages"></div>
           <form id="aiForm" class="chat-composer">
-            <input id="aiQuestionInput" type="text" maxlength="1500" required placeholder="Apna sawaal likhein (e.g., 2x^2+5x+2=0, Newton's law, SSC teacher)..." class="chat-msg-input">
-            <button type="submit" id="aiAskBtn" class="btn btn-primary">Ask AI Guru ✨</button>
+            <input id="aiQuestionInput" type="text" maxlength="2500" required placeholder="Kuchh bhi study-related poochhein — doubt, math, plan, stress, backlog, quiz..." class="chat-msg-input">
+            <button type="submit" id="aiAskBtn" class="btn btn-primary">Ask Guru ✨</button>
           </form>
         </div>
       </section>
@@ -680,12 +701,36 @@
       </div>
 
       <div class="tabs" id="studentAuthTabs" style="margin:0 18px">
-        <button type="button" class="tab active" data-sauth="otp">📲 OTP Login</button>
-        <button type="button" class="tab" data-sauth="password">🔑 Password Login</button>
+        <button type="button" class="tab active" data-sauth="bot">🤖 Bot Confirm</button>
+        <button type="button" class="tab" data-sauth="otp">📲 OTP Login</button>
+        <button type="button" class="tab" data-sauth="password">🔑 Password</button>
       </div>
 
+      <!-- Bot Confirmation Login Form -->
+      <form id="studentBotForm" class="form-body">
+        <div id="stuBotStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
+        <label class="field">
+          <span>Mobile Number (10 digits) *</span>
+          <input id="stuBotMobileInput" type="tel" inputmode="numeric" maxlength="15" required placeholder="e.g., 9876543210">
+        </label>
+        <label class="field">
+          <span>Your Full Name *</span>
+          <input id="stuBotNameInput" type="text" maxlength="50" required placeholder="e.g., Rahul Sharma">
+        </label>
+        <label class="field">
+          <span>Set Password (optional)</span>
+          <input id="stuBotPassInput" type="password" minlength="4" maxlength="32" placeholder="4+ chars">
+        </label>
+        <div id="botConfirmStatusBox" class="admin-reply-box hidden" style="font-weight:700"></div>
+        <div id="studentBotError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="studentLoginModal">Cancel</button>
+          <button type="submit" id="botConfirmBtn" class="btn btn-primary">🤖 Confirm Login via Bot →</button>
+        </div>
+      </form>
+
       <!-- OTP Login Form -->
-      <form id="studentOtpForm" class="form-body">
+      <form id="studentOtpForm" class="form-body hidden">
         <input type="hidden" id="stuStreamInput">
         <div id="stuStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
         <label class="field">
@@ -802,6 +847,7 @@
       <div class="tabs admin-tabs" id="adminPanelTabs">
         <button type="button" class="tab active" data-atab="overview">📊 Overview</button>
         <button type="button" class="tab" data-atab="subscriptions">💳 Subscriptions &amp; Keys</button>
+        <button type="button" class="tab" data-atab="bot">🤖 Login Bot</button>
         <button type="button" class="tab" data-atab="content">🗂️ Materials</button>
         <button type="button" class="tab" data-atab="settings">🎨 Site &amp; Backup</button>
         <button type="button" class="tab" data-atab="security">🔐 Security</button>
@@ -970,6 +1016,71 @@
               </thead>
               <tbody id="apMaterialsBody"></tbody>
             </table>
+          </div>
+        </div>
+
+        <div id="atab-bot" class="atab-pane hidden">
+          <form id="adminBotSettingsForm" class="admin-section-card" style="margin-bottom:14px">
+            <h4>🤖 User Login Confirmation Bot</h4>
+            <p class="muted-text" style="margin:0 0 10px">
+              Bot automatically confirms user logins &amp; activates branch access so you don't have to manually enter mobile numbers repeatedly.
+            </p>
+            <label class="checkbox-row">
+              <input id="botEnabledInput" type="checkbox" checked>
+              <span>Enable Login Confirmation Bot</span>
+            </label>
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Confirmation Mode</span>
+                <select id="botModeSelect">
+                  <option value="auto">⚡ Auto-Confirm Bot (Instant, zero manual work)</option>
+                  <option value="approval">🛡️ 1-Click / Telegram Bot Approval</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Auto-Activate Days (0 = Lifetime)</span>
+                <input id="botAutoDaysInput" type="number" min="0" max="3650" value="365">
+              </label>
+            </div>
+            <label class="checkbox-row">
+              <input id="botAutoSubInput" type="checkbox" checked>
+              <span>Auto-activate branch subscription when Bot confirms login</span>
+            </label>
+            <div class="form-row two-col" style="margin-top:8px">
+              <label class="field">
+                <span>Telegram Bot Token (optional, from @BotFather)</span>
+                <input id="botTgTokenInput" type="password" placeholder="123456:ABC-DEF...">
+              </label>
+              <label class="field">
+                <span>Telegram Admin Chat ID (optional)</span>
+                <input id="botTgChatIdInput" type="text" placeholder="e.g., 987654321">
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+              <button type="button" id="testTgBotBtn" class="btn btn-ghost btn-sm">📨 Test Telegram Bot</button>
+              <button type="submit" class="btn btn-primary btn-sm">Save Bot Settings</button>
+            </div>
+          </form>
+
+          <div class="admin-section-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <h4 style="margin:0">📋 Bot Confirmation Queue &amp; Logs</h4>
+              <button type="button" id="refreshBotQueueBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Mobile / Student</th>
+                    <th>Branch</th>
+                    <th>Status</th>
+                    <th>Confirmed By</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="apBotConfirmationsBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
@@ -1488,6 +1599,50 @@
         <div id="readerMediaContainer" class="reader-media"></div>
         <div id="readerBody" class="markdown-body"></div>
       </article>
+    </div>
+  </div>
+
+  <!-- AI Guru Settings Modal (Admin only) -->
+  <div id="aiSettingsModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2>🔑 AI Guru Brain Settings</h2>
+        <button type="button" class="icon-btn close-modal" data-close="aiSettingsModal">✕</button>
+      </div>
+      <form id="aiSettingsForm" class="form-body">
+        <p class="muted-text" style="margin:0;font-size:0.84rem">
+          Live LLM connect karne par AI Guru kisi bhi open-ended study question ka real-time jawab deta hai. Blank chhodne par built-in Smart Mentor &amp; Math Solver chalta hai.
+        </p>
+        <div id="aiCurrentProviderNote" class="ai-current-note"></div>
+        <label class="field">
+          <span>Google Gemini API Key (Recommended, Free tier)</span>
+          <input id="aiGeminiKeyInput" type="password" placeholder="AIza... (blank to keep/clear)">
+        </label>
+        <label class="field">
+          <span>Gemini Model</span>
+          <input id="aiGeminiModelInput" type="text" placeholder="gemini-2.5-flash">
+        </label>
+        <hr style="border:none;border-top:1px solid var(--border);margin:4px 0">
+        <p class="muted-text" style="margin:0;font-size:0.8rem">
+          <strong>Optional:</strong> OpenAI-compatible provider (Groq, OpenRouter, OpenAI, or Local Ollama <code>http://127.0.0.1:11434/v1</code>)
+        </p>
+        <label class="field">
+          <span>Custom Base URL</span>
+          <input id="aiCustomUrlInput" type="url" placeholder="https://api.groq.com/openai/v1">
+        </label>
+        <label class="field">
+          <span>Custom Model</span>
+          <input id="aiCustomModelInput" type="text" placeholder="llama-3.3-70b-versatile">
+        </label>
+        <label class="field">
+          <span>Custom API Key (optional for local Ollama)</span>
+          <input id="aiCustomKeyInput" type="password" placeholder="gsk_... / sk-...">
+        </label>
+        <div class="form-actions">
+          <button type="button" id="aiClearKeysBtn" class="btn btn-ghost btn-sm danger-text">Use Built-in Only</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
     </div>
   </div>
 
