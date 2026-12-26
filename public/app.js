@@ -717,6 +717,30 @@
     $('supportContainer').classList.toggle('hidden', !isSupport);
     $('emptyState').classList.add('hidden');
 
+    const visibleViewEl = [
+      $('homeContainer'),
+      $('batchesContainer'),
+      $('dppContainer'),
+      $('materialsContainer'),
+      $('videosContainer'),
+      $('teachersContainer'),
+      $('liveContainer'),
+      $('streamLoginContainer'),
+      $('subscriptionContainer'),
+      $('chatContainer'),
+      $('aiContainer'),
+      $('feedbackContainer'),
+      $('supportContainer')
+    ].find((el) => el && !el.classList.contains('hidden'));
+    if (visibleViewEl) {
+      visibleViewEl.classList.remove('sv-page-transition');
+      void visibleViewEl.offsetWidth;
+      visibleViewEl.classList.add('sv-page-transition');
+    }
+    if (window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
     if (state.chatPollTimer) {
       clearInterval(state.chatPollTimer);
       state.chatPollTimer = null;
