@@ -540,10 +540,10 @@ function seedInitialData() {
     ensureSubject.run(name, color, icon);
   }
 
-  const getSubId = (name) => {
-    const row = db.prepare('SELECT id FROM subjects WHERE name = ?').get(name);
-    return row ? row.id : null;
-  };
+  const subjectIdByName = new Map(
+    db.prepare('SELECT id, name FROM subjects').all().map((s) => [s.name, s.id])
+  );
+  const getSubId = (name) => subjectIdByName.get(name) ?? null;
   const csId = getSubId('Computer Science');
   const mathId = getSubId('Mathematics');
   const sciId = getSubId('Science');
@@ -551,9 +551,15 @@ function seedInitialData() {
   const boardId = getSubId('Board Classes (9–12)');
 
   // Idempotently seed all Indian & multilingual teachers
-  const existingTeachers = new Map(
-    db.prepare('SELECT id, name, section FROM teachers').all().map((t) => [t.name.toLowerCase(), t])
-  );
+  const teacherRows = db.prepare('SELECT id, name, section, language FROM teachers ORDER BY id ASC').all();
+  const existingTeachers = new Map(teacherRows.map((t) => [t.name.toLowerCase(), t]));
+  const teacherIdByLang = new Map();
+  for (const t of teacherRows) {
+    if (t.language && !teacherIdByLang.has(t.language)) {
+      teacherIdByLang.set(t.language, t.id);
+    }
+  }
+
   const insTeacher = db.prepare(`
     INSERT INTO teachers (name, subject, section, qualification, language, bio, avatar, contact_url)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -561,22 +567,27 @@ function seedInitialData() {
   const updTeacherSection = db.prepare('UPDATE teachers SET section = ? WHERE id = ?');
 
   for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS, ...MERCHANT_NAVY_TEACHERS]) {
-    const existing = existingTeachers.get(name.toLowerCase());
+    const key = name.toLowerCase();
+    const existing = existingTeachers.get(key);
     if (!existing) {
-      insTeacher.run(name, subject, section, qualification, language, bio, avatar, contactUrl);
+      const info = insTeacher.run(name, subject, section, qualification, language, bio, avatar, contactUrl);
+      const id = Number(info.lastInsertRowid);
+      existingTeachers.set(key, { id, name, section, language });
+      if (language && !teacherIdByLang.has(language)) {
+        teacherIdByLang.set(language, id);
+      }
     } else if ((!existing.section || existing.section === 'general') && section !== 'general') {
       updTeacherSection.run(section, existing.id);
+      existing.section = section;
     }
   }
 
   const getTeacherByName = (name) => {
-    const row = db.prepare('SELECT id FROM teachers WHERE LOWER(name) = LOWER(?) LIMIT 1').get(name);
+    if (!name) return null;
+    const row = existingTeachers.get(String(name).toLowerCase());
     return row ? row.id : null;
   };
-  const getTeacherId = (lang) => {
-    const row = db.prepare('SELECT id FROM teachers WHERE language = ? ORDER BY id ASC LIMIT 1').get(lang);
-    return row ? row.id : null;
-  };
+  const getTeacherId = (lang) => teacherIdByLang.get(lang) ?? null;
   const enTeacher = getTeacherId('English');
   const hiTeacher = getTeacherId('Hindi');
   const taTeacher = getTeacherId('Tamil');
@@ -1610,25 +1621,32 @@ function getStats({ publicOnly = false, stream } = {}) {
     ${where}
   `).get(...params);
 
-  const subCount = stream && STREAM_SUBJECT_NAME[stream]
-    ? db.prepare('SELECT COUNT(*) AS c FROM subjects WHERE name = ?').get(STREAM_SUBJECT_NAME[stream]).c
-    : db.prepare('SELECT COUNT(*) AS c FROM subjects').get().c;
-  const teachCount = stream && VALID_STREAMS.includes(stream)
-    ? db.prepare('SELECT COUNT(*) AS c FROM teachers WHERE LOWER(section) = LOWER(?)').get(stream).c
-    : db.prepare('SELECT COUNT(*) AS c FROM teachers').get().c;
-  const liveCount = stream && STREAM_SUBJECT_NAME[stream]
-    ? db.prepare("SELECT COUNT(*) AS c FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name = ? OR LOWER(t.section) = LOWER(?))").get(STREAM_SUBJECT_NAME[stream], stream).c
-    : db.prepare("SELECT COUNT(*) AS c FROM live_sessions WHERE status = 'live'").get().c;
-  const vidCount = stream && VALID_STREAMS.includes(stream)
-    ? db.prepare('SELECT COUNT(*) AS c FROM video_courses WHERE LOWER(category) = LOWER(?)').get(stream).c
-    : db.prepare('SELECT COUNT(*) AS c FROM video_courses').get().c;
+  const subName = stream && STREAM_SUBJECT_NAME[stream] ? STREAM_SUBJECT_NAME[stream] : null;
+  const streamFilter = stream && VALID_STREAMS.includes(stream) ? stream : null;
+
+  const counts = db.prepare(`
+    SELECT
+      ${subName ? '(SELECT COUNT(*) FROM subjects WHERE name = ?)' : '(SELECT COUNT(*) FROM subjects)'} AS subject_count,
+      ${streamFilter ? '(SELECT COUNT(*) FROM teachers WHERE LOWER(section) = LOWER(?))' : '(SELECT COUNT(*) FROM teachers)'} AS teacher_count,
+      ${subName
+        ? "(SELECT COUNT(*) FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name = ? OR LOWER(t.section) = LOWER(?)))"
+        : "(SELECT COUNT(*) FROM live_sessions WHERE status = 'live')"} AS live_now_count,
+      ${streamFilter ? '(SELECT COUNT(*) FROM video_courses WHERE LOWER(category) = LOWER(?))' : '(SELECT COUNT(*) FROM video_courses)'} AS video_count
+  `).get(
+    ...[
+      ...(subName ? [subName] : []),
+      ...(streamFilter ? [streamFilter] : []),
+      ...(subName ? [subName, stream] : []),
+      ...(streamFilter ? [streamFilter] : [])
+    ]
+  );
 
   return {
     ...matStats,
-    subject_count: subCount,
-    teacher_count: teachCount,
-    live_now_count: liveCount,
-    video_count: vidCount
+    subject_count: counts.subject_count,
+    teacher_count: counts.teacher_count,
+    live_now_count: counts.live_now_count,
+    video_count: counts.video_count
   };
 }
 
@@ -2400,20 +2418,16 @@ function searchCatalogForAi(query, section = 'general') {
 function getAiMentorContext(studentId = null, section = 'general') {
   const sec = VALID_STREAMS.includes(section) ? section : 'general';
   const dppStats = getDppStats(studentId);
-  const teacherCount =
-    sec !== 'general'
-      ? db.prepare('SELECT COUNT(*) AS c FROM teachers WHERE section = ?').get(sec).c
-      : db.prepare('SELECT COUNT(*) AS c FROM teachers').get().c;
-  const videoCount =
-    sec !== 'general'
-      ? db.prepare('SELECT COUNT(*) AS c FROM video_courses WHERE category = ?').get(sec).c
-      : db.prepare('SELECT COUNT(*) AS c FROM video_courses').get().c;
-  const dppCount =
-    sec !== 'general'
-      ? db.prepare('SELECT COUNT(*) AS c FROM dpp_questions WHERE stream = ?').get(sec).c
-      : db.prepare('SELECT COUNT(*) AS c FROM dpp_questions').get().c;
-  const materialCount = db.prepare('SELECT COUNT(*) AS c FROM materials WHERE is_public = 1').get().c;
-  const liveNowCount = db.prepare("SELECT COUNT(*) AS c FROM live_sessions WHERE status = 'live'").get().c;
+  const isStream = sec !== 'general';
+  const countsRow = db.prepare(`
+    SELECT
+      ${isStream ? '(SELECT COUNT(*) FROM teachers WHERE section = ?)' : '(SELECT COUNT(*) FROM teachers)'} AS teacherCount,
+      ${isStream ? '(SELECT COUNT(*) FROM video_courses WHERE category = ?)' : '(SELECT COUNT(*) FROM video_courses)'} AS videoCount,
+      ${isStream ? '(SELECT COUNT(*) FROM dpp_questions WHERE stream = ?)' : '(SELECT COUNT(*) FROM dpp_questions)'} AS dppCount,
+      (SELECT COUNT(*) FROM materials WHERE is_public = 1) AS materialCount,
+      (SELECT COUNT(*) FROM live_sessions WHERE status = 'live') AS liveNowCount
+  `).get(...(isStream ? [sec, sec, sec] : []));
+  const { teacherCount, videoCount, dppCount, materialCount, liveNowCount } = countsRow;
 
   let student = null;
   if (studentId) {
