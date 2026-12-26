@@ -130,6 +130,37 @@ class LatencyMonitor {
 
 const latencyMonitor = new LatencyMonitor();
 
+const TRACE_BUFFER_SIZE = 200;
+const recentTraces = [];
+
+function extractTraceContext(req) {
+  const tp = String(req.headers.traceparent || '').trim();
+  const tpMatch = tp.match(/^00-([a-f0-9]{32})-([a-f0-9]{16})-[a-f0-9]{2}$/i);
+  if (tpMatch) {
+    return {
+      traceId: tpMatch[1].toLowerCase(),
+      parentSpanId: tpMatch[2].toLowerCase(),
+      spanId: crypto.randomBytes(8).toString('hex')
+    };
+  }
+  const rawReqId = String(req.headers['x-request-id'] || '').trim();
+  const traceId = /^[a-zA-Z0-9_-]{8,64}$/.test(rawReqId)
+    ? rawReqId
+    : crypto.randomBytes(16).toString('hex');
+  return {
+    traceId,
+    parentSpanId: null,
+    spanId: crypto.randomBytes(8).toString('hex')
+  };
+}
+
+function recordTrace(entry) {
+  recentTraces.push(entry);
+  if (recentTraces.length > TRACE_BUFFER_SIZE) {
+    recentTraces.shift();
+  }
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -847,6 +878,23 @@ async function handleApi(req, res, urlObj) {
       latency: latencyMonitor.getDetailed(),
       redis: cache.getStatus()
     });
+    return true;
+  }
+
+  if (pathname === '/api/admin/traces' && method === 'GET') {
+    if (!requirePermission(req, res, 'admin:overview')) return true;
+    const qTraceId = String(urlObj.searchParams.get('traceId') || '').trim().toLowerCase();
+    const qPath = String(urlObj.searchParams.get('path') || '').trim().toLowerCase();
+    const qStatus = Number(urlObj.searchParams.get('status') || 0);
+    const limit = Math.max(1, Math.min(200, Number(urlObj.searchParams.get('limit') || 50)));
+
+    let filtered = recentTraces;
+    if (qTraceId) filtered = filtered.filter((t) => t.traceId.toLowerCase().includes(qTraceId));
+    if (qPath) filtered = filtered.filter((t) => t.path.toLowerCase().includes(qPath));
+    if (qStatus > 0) filtered = filtered.filter((t) => t.statusCode >= qStatus);
+
+    const traces = filtered.slice(-limit).reverse();
+    sendJson(res, 200, { count: traces.length, traces });
     return true;
   }
 
@@ -2200,10 +2248,32 @@ async function handleApi(req, res, urlObj) {
 
 const server = http.createServer(async (req, res) => {
   const startNs = process.hrtime.bigint();
+  const trace = extractTraceContext(req);
+  res.setHeader('X-Request-Id', trace.traceId);
+  if (/^[a-f0-9]{32}$/.test(trace.traceId)) {
+    res.setHeader('traceparent', `00-${trace.traceId}-${trace.spanId}-01`);
+  }
+
   let reqPathname = '/';
   res.on('finish', () => {
-    const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
-    latencyMonitor.record(req.method || 'GET', reqPathname, res.statusCode || 200, durationMs);
+    const durationMs = Number((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(2));
+    const statusCode = res.statusCode || 200;
+    latencyMonitor.record(req.method || 'GET', reqPathname, statusCode, durationMs);
+    recordTrace({
+      traceId: trace.traceId,
+      spanId: trace.spanId,
+      parentSpanId: trace.parentSpanId,
+      method: req.method || 'GET',
+      path: reqPathname,
+      statusCode,
+      durationMs,
+      cacheStatus: res.getHeader('X-Cache') || null,
+      ip: getClientIp(req),
+      timestamp: new Date().toISOString()
+    });
+    if (statusCode >= 500) {
+      console.error(`[trace:${trace.traceId}] ${req.method} ${reqPathname} -> ${statusCode} (${durationMs}ms)`);
+    }
   });
 
   try {
