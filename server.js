@@ -22,6 +22,114 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STUDENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const authAttempts = new Map();
 
+const SLOW_REQUEST_MS = Number(process.env.SLOW_REQUEST_MS || 1000);
+const LATENCY_WINDOW_SIZE = 1000;
+const ROUTE_LATENCY_WINDOW_SIZE = 250;
+
+function normalizeRouteKey(method, pathname) {
+  const cleanPath = String(pathname || '/')
+    .replace(/\/\d+(?=\/|$)/g, '/:id')
+    .replace(/^\/uploads\/.+$/, '/uploads/:file');
+  return `${method} ${cleanPath}`;
+}
+
+function computePercentile(sorted, p) {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return Number(sorted[idx].toFixed(2));
+}
+
+function summarizeSamples(samples, totalCount, errorCount, slowCount) {
+  if (samples.length === 0) {
+    return {
+      totalRequests: totalCount,
+      windowSamples: 0,
+      p50Ms: 0,
+      p95Ms: 0,
+      p99Ms: 0,
+      avgMs: 0,
+      maxMs: 0,
+      errorRatePct: 0,
+      slowRequests: slowCount
+    };
+  }
+  const sorted = [...samples].sort((a, b) => a - b);
+  const sum = sorted.reduce((acc, v) => acc + v, 0);
+  return {
+    totalRequests: totalCount,
+    windowSamples: sorted.length,
+    p50Ms: computePercentile(sorted, 50),
+    p95Ms: computePercentile(sorted, 95),
+    p99Ms: computePercentile(sorted, 99),
+    avgMs: Number((sum / sorted.length).toFixed(2)),
+    maxMs: Number(sorted[sorted.length - 1].toFixed(2)),
+    errorRatePct: totalCount > 0 ? Number(((errorCount / totalCount) * 100).toFixed(2)) : 0,
+    slowRequests: slowCount
+  };
+}
+
+class LatencyMonitor {
+  constructor() {
+    this.samples = [];
+    this.totalCount = 0;
+    this.errorCount = 0;
+    this.slowCount = 0;
+    this.routes = new Map();
+  }
+
+  record(method, pathname, statusCode, durationMs) {
+    const isErr = statusCode >= 500;
+    const isSlow = durationMs >= SLOW_REQUEST_MS;
+    this.totalCount += 1;
+    if (isErr) this.errorCount += 1;
+    if (isSlow) {
+      this.slowCount += 1;
+      console.warn(`[latency] Slow request: ${method} ${pathname} -> ${statusCode} in ${durationMs.toFixed(1)}ms`);
+    }
+
+    this.samples.push(durationMs);
+    if (this.samples.length > LATENCY_WINDOW_SIZE) this.samples.shift();
+
+    const key = normalizeRouteKey(method, pathname);
+    let r = this.routes.get(key);
+    if (!r) {
+      if (this.routes.size >= 200) {
+        const firstKey = this.routes.keys().next().value;
+        this.routes.delete(firstKey);
+      }
+      r = { samples: [], totalCount: 0, errorCount: 0, slowCount: 0 };
+      this.routes.set(key, r);
+    }
+    r.totalCount += 1;
+    if (isErr) r.errorCount += 1;
+    if (isSlow) r.slowCount += 1;
+    r.samples.push(durationMs);
+    if (r.samples.length > ROUTE_LATENCY_WINDOW_SIZE) r.samples.shift();
+  }
+
+  getSummary() {
+    return summarizeSamples(this.samples, this.totalCount, this.errorCount, this.slowCount);
+  }
+
+  getDetailed() {
+    const byRoute = [];
+    for (const [route, r] of this.routes.entries()) {
+      byRoute.push({
+        route,
+        ...summarizeSamples(r.samples, r.totalCount, r.errorCount, r.slowCount)
+      });
+    }
+    byRoute.sort((a, b) => b.p95Ms - a.p95Ms);
+    return {
+      global: this.getSummary(),
+      slowThresholdMs: SLOW_REQUEST_MS,
+      byRoute: byRoute.slice(0, 30)
+    };
+  }
+}
+
+const latencyMonitor = new LatencyMonitor();
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -724,6 +832,21 @@ async function handleApi(req, res, urlObj) {
     if (!requirePermission(req, res, 'cache:manage')) return true;
     const pingOk = await cache.ping();
     sendJson(res, 200, { ping: pingOk, cache: cache.getStatus() });
+    return true;
+  }
+
+  if (pathname === '/api/admin/metrics' && method === 'GET') {
+    if (!requirePermission(req, res, 'admin:overview')) return true;
+    const mem = process.memoryUsage();
+    sendJson(res, 200, {
+      uptimeSec: Math.round(process.uptime()),
+      memoryMB: {
+        rss: Math.round(mem.rss / (1024 * 1024)),
+        heapUsed: Math.round(mem.heapUsed / (1024 * 1024))
+      },
+      latency: latencyMonitor.getDetailed(),
+      redis: cache.getStatus()
+    });
     return true;
   }
 
@@ -2046,14 +2169,23 @@ async function handleApi(req, res, urlObj) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const startNs = process.hrtime.bigint();
+  let reqPathname = '/';
+  res.on('finish', () => {
+    const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
+    latencyMonitor.record(req.method || 'GET', reqPathname, res.statusCode || 200, durationMs);
+  });
+
   try {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    reqPathname = urlObj.pathname;
 
     if (urlObj.pathname === '/health' || urlObj.pathname === '/api/health') {
       sendJson(res, 200, {
         ok: true,
         service: 'study-volet',
         uptime: Math.round(process.uptime()),
+        latency: latencyMonitor.getSummary(),
         redis: cache.getStatus()
       });
       return;
