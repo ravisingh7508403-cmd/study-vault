@@ -499,7 +499,7 @@ async function handleApi(req, res, urlObj) {
   if (pathname === '/api/admin/bot' && method === 'GET') {
     if (!requireAdmin(req, res)) return true;
     sendJson(res, 200, {
-      botSettings: db.getBotSettings({ includeSecret: true }),
+      botSettings: db.getBotSettings({ includeSecret: false }),
       confirmations: db.listBotConfirmationsAdmin()
     });
     return true;

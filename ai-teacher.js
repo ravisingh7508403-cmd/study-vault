@@ -1248,12 +1248,21 @@ function getAiProviderStatus() {
     model = customModel;
   }
 
+  const maskKey = (k) => {
+    const s = String(k || '').trim();
+    if (!s) return '';
+    return s.length <= 6 ? '••••••' : `${'•'.repeat(8)}${s.slice(-4)}`;
+  };
+
   return {
     liveAiEnabled: hasGemini || hasCustomLlm,
     provider,
     model,
     hasGemini,
     hasCustomLlm,
+    hasCustomApiKey: Boolean(customApiKey),
+    geminiKeyMasked: maskKey(geminiKey),
+    customApiKeyMasked: maskKey(customApiKey),
     geminiModel,
     customBaseUrl,
     customModel
@@ -1294,7 +1303,7 @@ async function callExternalGemini(question, history, systemPrompt) {
   if (!apiKey) return null;
 
   const model = process.env.GEMINI_MODEL || db.getSetting('gemini_model') || 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const contents = [];
   if (Array.isArray(history)) {
@@ -1313,7 +1322,10 @@ async function callExternalGemini(question, history, systemPrompt) {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
       signal: controller.signal,
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },

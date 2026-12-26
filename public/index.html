@@ -1049,7 +1049,7 @@
             <div class="form-row two-col" style="margin-top:8px">
               <label class="field">
                 <span>Telegram Bot Token (optional, from @BotFather)</span>
-                <input id="botTgTokenInput" type="password" placeholder="123456:ABC-DEF...">
+                <input id="botTgTokenInput" type="password" autocomplete="off" placeholder="123456:ABC-DEF...">
               </label>
               <label class="field">
                 <span>Telegram Admin Chat ID (optional)</span>
@@ -1616,7 +1616,7 @@
         <div id="aiCurrentProviderNote" class="ai-current-note"></div>
         <label class="field">
           <span>Google Gemini API Key (Recommended, Free tier)</span>
-          <input id="aiGeminiKeyInput" type="password" placeholder="AIza... (blank to keep/clear)">
+          <input id="aiGeminiKeyInput" type="password" autocomplete="off" placeholder="AIza... (blank to keep/clear)">
         </label>
         <label class="field">
           <span>Gemini Model</span>
@@ -1636,7 +1636,7 @@
         </label>
         <label class="field">
           <span>Custom API Key (optional for local Ollama)</span>
-          <input id="aiCustomKeyInput" type="password" placeholder="gsk_... / sk-...">
+          <input id="aiCustomKeyInput" type="password" autocomplete="off" placeholder="gsk_... / sk-...">
         </label>
         <div class="form-actions">
           <button type="button" id="aiClearKeysBtn" class="btn btn-ghost btn-sm danger-text">Use Built-in Only</button>

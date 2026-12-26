@@ -2065,7 +2065,12 @@
     if ($('botModeSelect')) $('botModeSelect').value = cfg.bot_mode === 'approval' ? 'approval' : 'auto';
     if ($('botAutoSubInput')) $('botAutoSubInput').checked = cfg.bot_auto_approve_sub !== false;
     if ($('botAutoDaysInput')) $('botAutoDaysInput').value = cfg.bot_auto_approve_days ?? 365;
-    if ($('botTgTokenInput')) $('botTgTokenInput').value = cfg.telegram_bot_token || '';
+    if ($('botTgTokenInput')) {
+      $('botTgTokenInput').value = '';
+      $('botTgTokenInput').placeholder = cfg.has_telegram_bot_token
+        ? `Saved (${cfg.telegram_bot_token_masked || '••••••••'}) — leave blank to keep`
+        : '123456:ABC-DEF...';
+    }
     if ($('botTgChatIdInput')) $('botTgChatIdInput').value = cfg.telegram_admin_chat_id || '';
 
     const tbody = $('apBotConfirmationsBody');
@@ -3696,17 +3701,19 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       $('adminBotSettingsForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
+          const botPayload = {
+            bot_enabled: $('botEnabledInput').checked,
+            bot_mode: $('botModeSelect').value,
+            bot_auto_approve_sub: $('botAutoSubInput').checked,
+            bot_auto_approve_days: Number($('botAutoDaysInput').value || 0),
+            telegram_admin_chat_id: $('botTgChatIdInput').value.trim()
+          };
+          const nextTgToken = $('botTgTokenInput').value.trim();
+          if (nextTgToken) botPayload.telegram_bot_token = nextTgToken;
           const res = await api('/api/admin/bot', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              bot_enabled: $('botEnabledInput').checked,
-              bot_mode: $('botModeSelect').value,
-              bot_auto_approve_sub: $('botAutoSubInput').checked,
-              bot_auto_approve_days: Number($('botAutoDaysInput').value || 0),
-              telegram_bot_token: $('botTgTokenInput').value.trim(),
-              telegram_admin_chat_id: $('botTgChatIdInput').value.trim()
-            })
+            body: JSON.stringify(botPayload)
           });
           state.adminBotSettings = res.botSettings;
           state.adminBotConfirmations = res.confirmations || [];

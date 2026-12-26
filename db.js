@@ -475,6 +475,13 @@ function getSiteSettings() {
   };
 }
 
+function maskSecret(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (s.length <= 6) return '••••••';
+  return `${'•'.repeat(8)}${s.slice(-4)}`;
+}
+
 function getBotSettings({ includeSecret = false } = {}) {
   const token = (process.env.TELEGRAM_BOT_TOKEN || getSetting('telegram_bot_token') || '').trim();
   const chatId = (process.env.TELEGRAM_ADMIN_CHAT_ID || getSetting('telegram_admin_chat_id') || '').trim();
@@ -484,6 +491,8 @@ function getBotSettings({ includeSecret = false } = {}) {
     bot_auto_approve_sub: getSetting('bot_auto_approve_sub') !== '0',
     bot_auto_approve_days: Math.max(0, Number(getSetting('bot_auto_approve_days') || 365)),
     telegram_configured: Boolean(token && chatId),
+    has_telegram_bot_token: Boolean(token),
+    telegram_bot_token_masked: maskSecret(token),
     telegram_admin_chat_id: chatId
   };
   if (includeSecret) {
@@ -506,13 +515,15 @@ function updateBotSettings(data) {
     const days = Math.max(0, Math.min(3650, parseInt(data.bot_auto_approve_days, 10) || 0));
     setSetting('bot_auto_approve_days', String(days));
   }
-  if (data.telegram_bot_token !== undefined) {
-    setSetting('telegram_bot_token', String(data.telegram_bot_token || '').trim());
+  if (data.clear_telegram_bot_token === true) {
+    setSetting('telegram_bot_token', '');
+  } else if (typeof data.telegram_bot_token === 'string' && data.telegram_bot_token.trim()) {
+    setSetting('telegram_bot_token', data.telegram_bot_token.trim());
   }
   if (data.telegram_admin_chat_id !== undefined) {
     setSetting('telegram_admin_chat_id', String(data.telegram_admin_chat_id || '').trim());
   }
-  return getBotSettings({ includeSecret: true });
+  return getBotSettings({ includeSecret: false });
 }
 
 function updateSiteSettings(data) {
