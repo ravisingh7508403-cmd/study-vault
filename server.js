@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const db = require('./db');
+const cache = require('./redis-cache');
 const { askAiTeacher, getProactiveSuggestions, getAiProviderStatus } = require('./ai-teacher');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -61,6 +62,11 @@ function sendJson(res, status, payload, extraHeaders = {}) {
 
 function sendError(res, status, message) {
   sendJson(res, status, { error: message });
+}
+
+async function sendCachedJson(res, cacheKey, ttlSec, loaderFn) {
+  const { value, hit } = await cache.wrap(cacheKey, ttlSec, loaderFn);
+  sendJson(res, 200, value, { 'X-Cache': hit ? 'HIT' : 'MISS' });
 }
 
 function parseCookies(req) {
@@ -330,6 +336,7 @@ async function handleUpload(req, res) {
     is_public: isPublic
   });
 
+  await cache.invalidatePrefix('materials:', 'sitemap:');
   sendJson(res, 201, { material });
 }
 
@@ -350,7 +357,7 @@ async function handleApi(req, res, urlObj) {
   const lockedStream = studentSession ? studentSession.stream : undefined;
 
   if (pathname === '/api/settings' && method === 'GET') {
-    sendJson(res, 200, { settings: db.getSiteSettings() });
+    await sendCachedJson(res, 'settings:site', 300, () => ({ settings: db.getSiteSettings() }));
     return true;
   }
 
@@ -470,7 +477,22 @@ async function handleApi(req, res, urlObj) {
     if (!requireAdmin(req, res)) return true;
     const body = await readJsonBody(req);
     const settings = db.updateSiteSettings(body);
+    await cache.del('settings:site');
     sendJson(res, 200, { settings });
+    return true;
+  }
+
+  if (pathname === '/api/admin/cache' && method === 'GET') {
+    if (!requireAdmin(req, res)) return true;
+    const pingOk = await cache.ping();
+    sendJson(res, 200, { ping: pingOk, cache: cache.getStatus() });
+    return true;
+  }
+
+  if (pathname === '/api/admin/cache/clear' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    const cleared = await cache.invalidatePrefix('');
+    sendJson(res, 200, { cleared, cache: cache.getStatus() });
     return true;
   }
 
@@ -571,6 +593,7 @@ async function handleApi(req, res, urlObj) {
       for (const file of result.deletedFiles) {
         removeUploadedFile(file);
       }
+      await cache.invalidatePrefix('materials:', 'material:', 'sitemap:');
       sendJson(res, 200, { affected: result.affected });
     } catch (err) {
       sendError(res, 400, err.message);
@@ -582,6 +605,7 @@ async function handleApi(req, res, urlObj) {
     if (!requireAdmin(req, res)) return true;
     const body = await readJsonBody(req, 10 * 1024 * 1024);
     const result = db.importBackup(body);
+    await cache.invalidatePrefix('');
     sendJson(res, 200, result);
     return true;
   }
@@ -680,7 +704,10 @@ async function handleApi(req, res, urlObj) {
       sendJson(res, 200, { subjects: [], locked: true });
       return true;
     }
-    sendJson(res, 200, { subjects: db.listSubjects({ publicOnly: !isAdmin, stream: lockedStream }) });
+    const cacheKey = `subjects:${isAdmin ? 'admin' : 'pub'}:${lockedStream || 'all'}`;
+    await sendCachedJson(res, cacheKey, 120, () => ({
+      subjects: db.listSubjects({ publicOnly: !isAdmin, stream: lockedStream })
+    }));
     return true;
   }
 
@@ -698,6 +725,7 @@ async function handleApi(req, res, urlObj) {
         color: String(body.color || '#4f46e5').trim(),
         icon: String(body.icon || '📚').trim()
       });
+      await cache.invalidatePrefix('subjects:', 'materials:');
       sendJson(res, 201, { subject });
     } catch (err) {
       if (String(err.message).includes('UNIQUE')) {
@@ -721,6 +749,7 @@ async function handleApi(req, res, urlObj) {
           sendError(res, 404, 'Subject not found.');
           return true;
         }
+        await cache.invalidatePrefix('subjects:', 'materials:');
         sendJson(res, 200, { subject });
       } catch (err) {
         if (String(err.message).includes('UNIQUE')) {
@@ -737,6 +766,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Subject not found.');
         return true;
       }
+      await cache.invalidatePrefix('subjects:', 'materials:');
       sendJson(res, 200, { deleted: true });
       return true;
     }
@@ -750,7 +780,10 @@ async function handleApi(req, res, urlObj) {
     }
     const language = urlObj.searchParams.get('language') || undefined;
     const section = lockedStream || urlObj.searchParams.get('section') || undefined;
-    sendJson(res, 200, { teachers: db.listTeachers({ publicOnly: !isAdmin, language, section }) });
+    const cacheKey = `teachers:${isAdmin ? 'admin' : 'pub'}:${section || 'all'}:${language || 'all'}`;
+    await sendCachedJson(res, cacheKey, 120, () => ({
+      teachers: db.listTeachers({ publicOnly: !isAdmin, language, section })
+    }));
     return true;
   }
 
@@ -789,6 +822,7 @@ async function handleApi(req, res, urlObj) {
       telegram_url: telegramUrl,
       twitter_url: twitterUrl
     });
+    await cache.invalidatePrefix('teachers:', 'materials:', 'videos:', 'live:');
     sendJson(res, 201, { teacher });
     return true;
   }
@@ -826,6 +860,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Teacher not found.');
         return true;
       }
+      await cache.invalidatePrefix('teachers:', 'materials:', 'videos:', 'live:');
       sendJson(res, 200, { teacher });
       return true;
     }
@@ -835,6 +870,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Teacher not found.');
         return true;
       }
+      await cache.invalidatePrefix('teachers:', 'materials:', 'videos:', 'live:');
       sendJson(res, 200, { deleted: true });
       return true;
     }
@@ -846,7 +882,9 @@ async function handleApi(req, res, urlObj) {
       sendJson(res, 200, { liveSessions: [], locked: true });
       return true;
     }
-    sendJson(res, 200, { liveSessions: db.listLiveSessions({ stream: lockedStream }) });
+    await sendCachedJson(res, `live:${lockedStream || 'all'}`, 60, () => ({
+      liveSessions: db.listLiveSessions({ stream: lockedStream })
+    }));
     return true;
   }
 
@@ -872,6 +910,7 @@ async function handleApi(req, res, urlObj) {
       scheduled_at: String(body.scheduled_at || '').trim(),
       status: body.status || 'upcoming'
     });
+    await cache.invalidatePrefix('live:', 'materials:');
     sendJson(res, 201, { session });
     return true;
   }
@@ -899,6 +938,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Live session not found.');
         return true;
       }
+      await cache.invalidatePrefix('live:', 'materials:');
       sendJson(res, 200, { session });
       return true;
     }
@@ -908,6 +948,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Live session not found.');
         return true;
       }
+      await cache.invalidatePrefix('live:', 'materials:');
       sendJson(res, 200, { deleted: true });
       return true;
     }
@@ -926,7 +967,8 @@ async function handleApi(req, res, urlObj) {
       teacher_id: urlObj.searchParams.get('teacher_id') || undefined,
       q: urlObj.searchParams.get('q') || undefined
     };
-    sendJson(res, 200, { videos: db.listVideos(filters) });
+    const cacheKey = `videos:${filters.category || 'all'}:${filters.language || 'all'}:${filters.branch || 'all'}:${filters.teacher_id || 'all'}:${encodeURIComponent(filters.q || '')}`;
+    await sendCachedJson(res, cacheKey, 120, () => ({ videos: db.listVideos(filters) }));
     return true;
   }
 
@@ -956,6 +998,7 @@ async function handleApi(req, res, urlObj) {
       video_url: videoUrl,
       tags: String(body.tags || '').trim()
     });
+    await cache.invalidatePrefix('videos:', 'materials:');
     sendJson(res, 201, { video });
     return true;
   }
@@ -983,6 +1026,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Video course not found.');
         return true;
       }
+      await cache.invalidatePrefix('videos:', 'materials:');
       sendJson(res, 200, { video });
       return true;
     }
@@ -992,6 +1036,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Video course not found.');
         return true;
       }
+      await cache.invalidatePrefix('videos:', 'materials:');
       sendJson(res, 200, { deleted: true });
       return true;
     }
@@ -1332,8 +1377,9 @@ async function handleApi(req, res, urlObj) {
   // StudyVolet DPP (Daily Practice Problems) & Mock Tests
   if (pathname === '/api/dpp' && method === 'GET') {
     const stream = urlObj.searchParams.get('stream') || 'all';
-    const questions = db.listDppQuestions({ stream });
-    sendJson(res, 200, { questions });
+    await sendCachedJson(res, `dpp:${stream}`, 180, () => ({
+      questions: db.listDppQuestions({ stream })
+    }));
     return true;
   }
 
@@ -1345,6 +1391,7 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const created = db.createDppQuestion(body);
+    await cache.invalidatePrefix('dpp:');
     sendJson(res, 201, { question: created });
     return true;
   }
@@ -1381,12 +1428,25 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const student = getStudentRequest(req);
+    if (history.length === 0 && !quizContext) {
+      const qHash = crypto.createHash('sha256').update(question.toLowerCase()).digest('hex').slice(0, 24);
+      const aiKey = `ai:${section}:${mode}:${qHash}`;
+      const { value, hit } = await cache.wrap(aiKey, 600, () =>
+        askAiTeacher(question, section, history, {
+          mode,
+          studentId: student ? student.id : null,
+          quizContext
+        })
+      );
+      sendJson(res, 200, value, { 'X-Cache': hit ? 'HIT' : 'MISS' });
+      return true;
+    }
     const result = await askAiTeacher(question, section, history, {
       mode,
       studentId: student ? student.id : null,
       quizContext
     });
-    sendJson(res, 200, result);
+    sendJson(res, 200, result, { 'X-Cache': 'BYPASS' });
     return true;
   }
 
@@ -1580,10 +1640,22 @@ async function handleApi(req, res, urlObj) {
       q: urlObj.searchParams.get('q') || undefined,
       sort: urlObj.searchParams.get('sort') || undefined
     };
-    sendJson(res, 200, {
+    const cacheKey = [
+      'materials',
+      isAdmin ? 'admin' : 'pub',
+      lockedStream || 'all',
+      filters.subject_id || '',
+      filters.teacher_id || '',
+      filters.type || '',
+      filters.status || '',
+      filters.pinned || '',
+      encodeURIComponent(filters.q || ''),
+      filters.sort || ''
+    ].join(':');
+    await sendCachedJson(res, cacheKey, 60, () => ({
       materials: db.listMaterials(filters),
       stats: db.getStats({ publicOnly: !isAdmin, stream: lockedStream })
-    });
+    }));
     return true;
   }
 
@@ -1624,6 +1696,7 @@ async function handleApi(req, res, urlObj) {
       pinned: Boolean(body.pinned),
       is_public: body.is_public !== false
     });
+    await cache.invalidatePrefix('materials:', 'sitemap:');
     sendJson(res, 201, { material });
     return true;
   }
@@ -1641,6 +1714,7 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const updated = db.updateMaterial(id, { mark_read: true });
+    await cache.invalidatePrefix('materials:', `material:${id}:`);
     sendJson(res, 200, { material: updated });
     return true;
   }
@@ -1653,12 +1727,19 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 403, 'Active branch subscription required.');
         return true;
       }
+      const cacheKey = `material:${id}:${isAdmin ? 'admin' : 'pub'}`;
+      const cached = await cache.getJson(cacheKey);
+      if (cached) {
+        sendJson(res, 200, { material: cached }, { 'X-Cache': 'HIT' });
+        return true;
+      }
       const material = db.getMaterialById(id);
       if (!material || (!isAdmin && !material.is_public)) {
         sendError(res, 404, 'Material not found.');
         return true;
       }
-      sendJson(res, 200, { material });
+      await cache.setJson(cacheKey, material, 120);
+      sendJson(res, 200, { material }, { 'X-Cache': 'MISS' });
       return true;
     }
     if (method === 'PATCH') {
@@ -1685,6 +1766,7 @@ async function handleApi(req, res, urlObj) {
         sendError(res, 404, 'Material not found.');
         return true;
       }
+      await cache.invalidatePrefix('materials:', `material:${id}:`, 'sitemap:');
       sendJson(res, 200, { material: updated });
       return true;
     }
@@ -1696,6 +1778,7 @@ async function handleApi(req, res, urlObj) {
         return true;
       }
       removeUploadedFile(removed.file_path);
+      await cache.invalidatePrefix('materials:', `material:${id}:`, 'sitemap:');
       sendJson(res, 200, { deleted: true });
       return true;
     }
@@ -1729,7 +1812,12 @@ const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
     if (urlObj.pathname === '/health' || urlObj.pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, service: 'study-volet', uptime: Math.round(process.uptime()) });
+      sendJson(res, 200, {
+        ok: true,
+        service: 'study-volet',
+        uptime: Math.round(process.uptime()),
+        redis: cache.getStatus()
+      });
       return;
     }
 
@@ -1751,16 +1839,23 @@ const server = http.createServer(async (req, res) => {
 
     if (urlObj.pathname === '/sitemap.xml') {
       const baseUrl = getBaseUrl(req);
-      const items = db.listPublicForSitemap();
-      const urls = [
-        `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
-        ...items.map((item) => {
-          const lastmod = String(item.updated_at || '').slice(0, 10);
-          return `  <url><loc>${baseUrl}/?material=${item.id}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>0.8</priority></url>`;
-        })
-      ];
-      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
-      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+      const sitemapKey = `sitemap:${baseUrl}`;
+      let xml = await cache.getText(sitemapKey);
+      let cacheStatus = 'HIT';
+      if (!xml) {
+        cacheStatus = 'MISS';
+        const items = db.listPublicForSitemap();
+        const urls = [
+          `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+          ...items.map((item) => {
+            const lastmod = String(item.updated_at || '').slice(0, 10);
+            return `  <url><loc>${baseUrl}/?material=${item.id}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>0.8</priority></url>`;
+          })
+        ];
+        xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+        await cache.setText(sitemapKey, xml, 300);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'X-Cache': cacheStatus });
       res.end(xml);
       return;
     }
@@ -1972,3 +2067,10 @@ server.listen(PORT, HOST, () => {
   console.log(`StudyVolet server running on port ${PORT}`);
   setInterval(pollTelegramBotOnce, 3000);
 });
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    cache.close();
+    server.close(() => process.exit(0));
+  });
+}

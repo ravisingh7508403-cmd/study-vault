@@ -1,7 +1,7 @@
 FROM node:24-alpine
 
 WORKDIR /app
-COPY package.json server.js db.js ./
+COPY package.json server.js db.js redis-cache.js ai-teacher.js ./
 COPY public ./public
 
 RUN mkdir -p /var/data/db /var/data/uploads
