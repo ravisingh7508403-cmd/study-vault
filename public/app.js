@@ -449,7 +449,39 @@
     state.videoBranchFilter = sel.value;
   }
 
+  function renderSkeletonCards(container, count = 6) {
+    if (!container) return;
+    const cards = Array.from({ length: count }, () => `
+      <div class="sv-skeleton-card" aria-hidden="true">
+        <div class="sv-skeleton sv-skeleton-line badge"></div>
+        <div class="sv-skeleton sv-skeleton-line title"></div>
+        <div class="sv-skeleton sv-skeleton-line"></div>
+        <div class="sv-skeleton sv-skeleton-line mid"></div>
+        <div class="sv-skeleton sv-skeleton-line short"></div>
+      </div>
+    `).join('');
+    container.innerHTML = cards;
+  }
+
+  function renderSkeletonPanel(container) {
+    if (!container) return;
+    container.innerHTML = `
+      <div class="sv-skeleton-card" aria-hidden="true">
+        <div class="sv-skeleton sv-skeleton-line badge"></div>
+        <div class="sv-skeleton sv-skeleton-line title"></div>
+        <div class="sv-skeleton sv-skeleton-line"></div>
+        <div class="sv-skeleton sv-skeleton-line mid"></div>
+        <div class="sv-skeleton sv-skeleton-line short"></div>
+      </div>
+    `;
+  }
+
   async function loadMaterials() {
+    const isLib = !['teachers', 'live', 'stream-login', 'chat', 'ai-teacher', 'feedback', 'support', 'home', 'batches', 'dpp'].includes(state.view) && !state.view.startsWith('videos');
+    if (isLib) {
+      $('emptyState').classList.add('hidden');
+      renderSkeletonCards($('materialsContainer'), 6);
+    }
     const params = new URLSearchParams();
     if (state.view === 'pinned') {
       params.set('pinned', '1');
@@ -477,7 +509,6 @@
     state.materials = materials;
     state.stats = stats || state.stats;
     renderStats();
-    const isLib = !['teachers', 'live', 'stream-login', 'chat', 'ai-teacher', 'feedback', 'support'].includes(state.view) && !state.view.startsWith('videos');
     if (isLib) {
       renderMaterials();
     }
@@ -4307,6 +4338,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
   async function loadAndRenderDpp() {
     const stream = effectiveGoalStream();
+    renderSkeletonPanel($('dppContainer'));
     try {
       const [qData, statsData] = await Promise.all([
         api(`/api/dpp?stream=${encodeURIComponent(stream)}`),

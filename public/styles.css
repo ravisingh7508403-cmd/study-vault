@@ -2372,8 +2372,60 @@ html, body {
   will-change: opacity, transform;
 }
 
+@keyframes svSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.sv-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.14) 25%,
+    rgba(148, 163, 184, 0.28) 50%,
+    rgba(148, 163, 184, 0.14) 75%
+  );
+  background-size: 200% 100%;
+  animation: svSkeletonShimmer 1.3s infinite linear;
+  border-radius: 8px;
+}
+
+.sv-skeleton-card {
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sv-skeleton-line {
+  height: 12px;
+  width: 100%;
+}
+
+.sv-skeleton-line.badge {
+  height: 20px;
+  width: 34%;
+  border-radius: 999px;
+}
+
+.sv-skeleton-line.title {
+  height: 18px;
+  width: 78%;
+}
+
+.sv-skeleton-line.mid {
+  width: 62%;
+}
+
+.sv-skeleton-line.short {
+  width: 40%;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sv-page-transition {
+  .sv-page-transition,
+  .sv-skeleton {
     animation: none;
   }
 }
