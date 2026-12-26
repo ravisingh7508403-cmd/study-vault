@@ -355,6 +355,10 @@ if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'rail
   `);
 }
 
+function escapeLike(value) {
+  return String(value || '').replace(/[\\%_]/g, '\\$&');
+}
+
 function getSetting(key) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? row.value : null;
@@ -1172,14 +1176,14 @@ function listVideos(filters = {}) {
     params.push(Number(filters.teacher_id));
   }
   if (filters.q && filters.q.trim() !== '') {
-    const q = `%${filters.q.trim()}%`;
+    const q = `%${escapeLike(filters.q.trim().slice(0, 200))}%`;
     clauses.push(`(
-      v.title LIKE ? OR
-      v.description LIKE ? OR
-      v.branch LIKE ? OR
-      v.language LIKE ? OR
-      v.tags LIKE ? OR
-      t.name LIKE ?
+      v.title LIKE ? ESCAPE '\\' OR
+      v.description LIKE ? ESCAPE '\\' OR
+      v.branch LIKE ? ESCAPE '\\' OR
+      v.language LIKE ? ESCAPE '\\' OR
+      v.tags LIKE ? ESCAPE '\\' OR
+      t.name LIKE ? ESCAPE '\\'
     )`);
     params.push(q, q, q, q, q, q);
   }
@@ -1340,14 +1344,14 @@ function listMaterials(filters = {}) {
     clauses.push('m.pinned = 1');
   }
   if (filters.q && filters.q.trim() !== '') {
-    const q = `%${filters.q.trim()}%`;
+    const q = `%${escapeLike(filters.q.trim().slice(0, 200))}%`;
     clauses.push(`(
-      m.title LIKE ? OR
-      m.content LIKE ? OR
-      m.tags LIKE ? OR
-      m.file_name LIKE ? OR
-      m.url LIKE ? OR
-      t.name LIKE ?
+      m.title LIKE ? ESCAPE '\\' OR
+      m.content LIKE ? ESCAPE '\\' OR
+      m.tags LIKE ? ESCAPE '\\' OR
+      m.file_name LIKE ? ESCAPE '\\' OR
+      m.url LIKE ? ESCAPE '\\' OR
+      t.name LIKE ? ESCAPE '\\'
     )`);
     params.push(q, q, q, q, q, q);
   }
@@ -1481,7 +1485,9 @@ function deleteMaterial(id) {
 }
 
 function bulkActionMaterials(ids, action) {
-  const cleanIds = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const cleanIds = Array.from(
+    new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))
+  ).slice(0, 500);
   if (cleanIds.length === 0) return { affected: 0, deletedFiles: [] };
 
   const placeholders = cleanIds.map(() => '?').join(',');
