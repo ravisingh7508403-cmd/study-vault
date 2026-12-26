@@ -633,6 +633,70 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  const rawIdemKey = req.headers['idempotency-key'];
+  let idemScopeKey = null;
+  if (rawIdemKey !== undefined && ['POST', 'PATCH', 'DELETE'].includes(method)) {
+    const idemKey = String(rawIdemKey || '').trim();
+    if (!/^[a-zA-Z0-9_.:-]{8,128}$/.test(idemKey)) {
+      sendError(res, 400, 'Invalid Idempotency-Key header (must be 8-128 safe characters).');
+      return true;
+    }
+    idemScopeKey = crypto
+      .createHash('sha256')
+      .update(`${method}:${pathname}:${getClientIp(req)}:${idemKey}`)
+      .digest('hex')
+      .slice(0, 32);
+
+    const existing = await cache.getIdempotency(idemScopeKey);
+    if (existing) {
+      if (existing.state === 'in_flight') {
+        sendError(res, 409, 'A request with this Idempotency-Key is already in progress.');
+        return true;
+      }
+      if (existing.state === 'completed') {
+        const bodyBuf = Buffer.from(existing.bodyText || '{}', 'utf8');
+        res.writeHead(existing.statusCode || 200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': bodyBuf.length,
+          'Cache-Control': 'no-store',
+          'Idempotency-Key': idemKey,
+          'X-Idempotency-Replayed': 'true'
+        });
+        res.end(bodyBuf);
+        return true;
+      }
+    }
+
+    const locked = await cache.acquireIdempotencyLock(idemScopeKey, 30);
+    if (!locked) {
+      sendError(res, 409, 'Duplicate concurrent request for this Idempotency-Key.');
+      return true;
+    }
+
+    res.setHeader('Idempotency-Key', idemKey);
+    const origWriteHead = res.writeHead.bind(res);
+    const origEnd = res.end.bind(res);
+    let capturedStatus = 200;
+    const chunks = [];
+
+    res.writeHead = (statusCode, ...args) => {
+      capturedStatus = statusCode;
+      return origWriteHead(statusCode, ...args);
+    };
+    res.end = (chunk, encoding, cb) => {
+      if (chunk) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), encoding || 'utf8'));
+      }
+      const fullBody = Buffer.concat(chunks).toString('utf8');
+      if (capturedStatus >= 500) {
+        cache.releaseIdempotencyLock(idemScopeKey).catch(() => {});
+      } else if (capturedStatus !== 429) {
+        cache.saveIdempotencyResult(idemScopeKey, capturedStatus, fullBody, 86400).catch(() => {});
+      }
+      return origEnd(chunk, encoding, cb);
+    };
+  }
+
   const auth = getAuthContext(req);
   const isAdmin = auth.isStaff;
   const studentSession = auth.student;

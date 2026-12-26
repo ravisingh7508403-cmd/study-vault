@@ -234,3 +234,39 @@ test('metrics, automatic backups, and rate limiting work end-to-end', async () =
   }
   assert.equal(got429, true);
 });
+
+test('Idempotency-Key replays mutation response without duplicating records', async () => {
+  const idemKey = 'idem-subject-create-001';
+  const r1 = await fetch(`${BASE_URL}/api/subjects`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: adminCookie,
+      'Idempotency-Key': idemKey
+    },
+    body: JSON.stringify({ name: 'Idempotent Physics' })
+  });
+  assert.equal(r1.status, 201);
+  assert.equal(r1.headers.get('idempotency-key'), idemKey);
+  assert.equal(r1.headers.get('x-idempotency-replayed'), null);
+  const b1 = await r1.json();
+
+  const r2 = await fetch(`${BASE_URL}/api/subjects`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: adminCookie,
+      'Idempotency-Key': idemKey
+    },
+    body: JSON.stringify({ name: 'Idempotent Physics' })
+  });
+  assert.equal(r2.status, 201);
+  assert.equal(r2.headers.get('x-idempotency-replayed'), 'true');
+  const b2 = await r2.json();
+  assert.equal(b2.subject.id, b1.subject.id);
+
+  await fetch(`${BASE_URL}/api/subjects/${b1.subject.id}`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie }
+  });
+});

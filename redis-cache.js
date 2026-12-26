@@ -107,6 +107,7 @@ class RedisCache {
     this.reconnectTimer = null;
     this.backoffMs = 500;
     this.memoryRateLimits = new Map();
+    this.memoryIdempotency = new Map();
     this.stats = {
       hits: 0,
       misses: 0,
@@ -397,6 +398,66 @@ class RedisCache {
       resetAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
       source: 'memory'
     };
+  }
+
+  async getIdempotency(scopeKey) {
+    const fullKey = `idem:${scopeKey}`;
+    if (this.config.enabled && this.connected) {
+      return await this.getJson(fullKey);
+    }
+    const entry = this.memoryIdempotency.get(fullKey);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.memoryIdempotency.delete(fullKey);
+      return null;
+    }
+    return entry.value;
+  }
+
+  async acquireIdempotencyLock(scopeKey, lockTtlSec = 30) {
+    const fullKey = `idem:${scopeKey}`;
+    const lockVal = { state: 'in_flight', createdAt: Date.now() };
+    if (this.config.enabled && this.connected) {
+      const res = await this.command(['SET', this.key(fullKey), JSON.stringify(lockVal), 'NX', 'EX', lockTtlSec]);
+      return res === 'OK';
+    }
+    const existing = this.memoryIdempotency.get(fullKey);
+    if (existing && Date.now() <= existing.expiresAt) {
+      return false;
+    }
+    this.memoryIdempotency.set(fullKey, {
+      value: lockVal,
+      expiresAt: Date.now() + lockTtlSec * 1000
+    });
+    return true;
+  }
+
+  async saveIdempotencyResult(scopeKey, statusCode, bodyText, ttlSec = 86400) {
+    const fullKey = `idem:${scopeKey}`;
+    const val = { state: 'completed', statusCode, bodyText };
+    if (this.config.enabled && this.connected) {
+      await this.setJson(fullKey, val, ttlSec);
+      return;
+    }
+    if (this.memoryIdempotency.size > 2000) {
+      const now = Date.now();
+      for (const [k, v] of this.memoryIdempotency) {
+        if (now > v.expiresAt) this.memoryIdempotency.delete(k);
+      }
+    }
+    this.memoryIdempotency.set(fullKey, {
+      value: val,
+      expiresAt: Date.now() + ttlSec * 1000
+    });
+  }
+
+  async releaseIdempotencyLock(scopeKey) {
+    const fullKey = `idem:${scopeKey}`;
+    if (this.config.enabled && this.connected) {
+      await this.del(fullKey);
+      return;
+    }
+    this.memoryIdempotency.delete(fullKey);
   }
 
   getStatus() {
