@@ -482,7 +482,7 @@ html, body {
 /* Material Cards */
 .materials-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 14px;
 }
 
@@ -1349,7 +1349,7 @@ html, body {
 /* Teachers Grid */
 .teachers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 14px;
 }
 
@@ -1414,7 +1414,7 @@ html, body {
 /* Live Grid */
 .live-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 16px;
 }
 
@@ -1615,7 +1615,7 @@ html, body {
 
 .two-col-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 16px;
   align-items: start;
 }
@@ -1811,7 +1811,7 @@ html, body {
 
 .sv-batch-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 14px;
 }
 
@@ -2065,7 +2065,7 @@ html, body {
 
 .sem-section-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 14px;
 }
 
@@ -2305,5 +2305,67 @@ html, body {
   }
   .chat-bubble {
     max-width: 96%;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .search-wrap,
+  .topbar-search {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+  .main-area {
+    padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .sv-bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .modal-card,
+  .reader-card,
+  .admin-card {
+    width: calc(100vw - 16px);
+    max-width: 100%;
+    max-height: 92dvh;
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .pdf-frame {
+    height: 62dvh;
+    min-height: 360px;
+  }
+  .chips-row,
+  .tabs,
+  .filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .chips-row::-webkit-scrollbar,
+  .tabs::-webkit-scrollbar,
+  .filter-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .markdown-body table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .main-area {
+    padding: 10px 10px calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+  .btn {
+    padding: 8px 11px;
+    font-size: 0.85rem;
+  }
+  .stats-grid,
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
