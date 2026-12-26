@@ -203,6 +203,12 @@ test('SQLi/LIKE payloads are safe and API keys remain masked on server', async (
   }).then((r) => r.json());
   assert.equal('geminiKey' in aiKeyRes, false);
   assert.equal('customApiKey' in aiKeyRes, false);
+
+  const storageRes = await fetch(`${BASE_URL}/api/admin/storage`, {
+    headers: { Cookie: adminCookie }
+  }).then((r) => r.json());
+  assert.equal(typeof storageRes.storage.configured, 'boolean');
+  assert.equal('key' in storageRes.storage, false);
 });
 
 test('metrics, automatic backups, and rate limiting work end-to-end', async () => {

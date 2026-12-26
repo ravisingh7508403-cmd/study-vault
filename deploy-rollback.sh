@@ -79,6 +79,7 @@ if [ ! -f "$LAST_GOOD_FILE" ] && [ "$CURRENT_COMMIT" != "unknown" ]; then
   echo "$CURRENT_COMMIT" > "$LAST_GOOD_FILE"
 fi
 
+node supabase-sync.js --restore || true
 backup_db
 
 if ! run_smoke_checks; then

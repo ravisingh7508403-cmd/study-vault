@@ -2755,6 +2755,15 @@ const BACKUPS_DIR = process.env.BACKUPS_DIR
 const BACKUP_MAX_KEEP = Math.max(2, Number(process.env.BACKUP_MAX_KEEP || 14));
 const BACKUP_INTERVAL_MS = Math.max(60 * 1000, Number(process.env.BACKUP_INTERVAL_MS || 6 * 60 * 60 * 1000));
 
+function checkpointWal() {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function listAutoBackups() {
   fs.mkdirSync(BACKUPS_DIR, { recursive: true });
   return fs.readdirSync(BACKUPS_DIR)
@@ -2943,5 +2952,6 @@ module.exports = {
   listAutoBackups,
   createAutoBackup,
   restoreAutoBackup,
-  startBackupScheduler
+  startBackupScheduler,
+  checkpointWal
 };

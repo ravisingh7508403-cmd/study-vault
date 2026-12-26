@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const db = require('./db');
 const cache = require('./redis-cache');
+const supabaseSync = require('./supabase-sync');
 const { askAiTeacher, getProactiveSuggestions, getAiProviderStatus } = require('./ai-teacher');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -494,6 +495,7 @@ async function handleUpload(req, res) {
 
   const arrayBuffer = await file.arrayBuffer();
   await fs.promises.writeFile(targetPath, Buffer.from(arrayBuffer));
+  supabaseSync.uploadFile(storedName, targetPath, mime).catch(() => {});
 
   const title = String(formData.get('title') || '').trim() || originalName;
   const subjectIdRaw = String(formData.get('subject_id') || '').trim();
@@ -525,6 +527,7 @@ async function handleUpload(req, res) {
   });
 
   await cache.invalidatePrefix('materials:', 'sitemap:');
+  supabaseSync.scheduleDbSync(db.checkpointWal, 2500);
   sendJson(res, 201, { material });
 }
 
@@ -1110,6 +1113,19 @@ async function handleApi(req, res, urlObj) {
     } catch (err) {
       sendError(res, 400, err.message);
     }
+    return true;
+  }
+
+  if (pathname === '/api/admin/storage' && method === 'GET') {
+    if (!requirePermission(req, res, 'backup:manage')) return true;
+    sendJson(res, 200, { storage: supabaseSync.getStatus() });
+    return true;
+  }
+
+  if (pathname === '/api/admin/storage/sync' && method === 'POST') {
+    if (!requirePermission(req, res, 'backup:manage')) return true;
+    const ok = await supabaseSync.syncDbNow(db.checkpointWal);
+    sendJson(res, ok ? 200 : 503, { synced: ok, storage: supabaseSync.getStatus() });
     return true;
   }
 
@@ -2350,7 +2366,8 @@ const server = http.createServer(async (req, res) => {
         service: 'study-volet',
         uptime: Math.round(process.uptime()),
         latency: latencyMonitor.getSummary(),
-        redis: cache.getStatus()
+        redis: cache.getStatus(),
+        storage: supabaseSync.getStatus()
       });
       return;
     }
@@ -2359,6 +2376,8 @@ const server = http.createServer(async (req, res) => {
       const handled = await handleApi(req, res, urlObj);
       if (!handled) {
         sendError(res, 404, 'API endpoint not found.');
+      } else if (['POST', 'PATCH', 'DELETE'].includes(req.method) && (res.statusCode || 200) < 400) {
+        supabaseSync.scheduleDbSync(db.checkpointWal, 2500);
       }
       return;
     }
@@ -2413,6 +2432,9 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const downloadName = wantsDownload ? (urlObj.searchParams.get('name') || path.basename(target)) : null;
+      if (!fs.existsSync(target)) {
+        await supabaseSync.restoreFileIfMissing(rel, target);
+      }
       serveFile(res, target, { downloadName });
       return;
     }
@@ -2600,11 +2622,15 @@ async function pollTelegramBotOnce() {
 server.listen(PORT, HOST, () => {
   console.log(`StudyVolet server running on port ${PORT}`);
   db.startBackupScheduler();
+  supabaseSync.startScheduler(db.checkpointWal);
   setInterval(pollTelegramBotOnce, 3000);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => {
+  process.on(sig, async () => {
+    try {
+      await supabaseSync.syncDbNow(db.checkpointWal);
+    } catch {}
     cache.close();
     server.close(() => process.exit(0));
   });
