@@ -106,6 +106,7 @@ class RedisCache {
     this.pending = [];
     this.reconnectTimer = null;
     this.backoffMs = 500;
+    this.memoryRateLimits = new Map();
     this.stats = {
       hits: 0,
       misses: 0,
@@ -348,6 +349,54 @@ class RedisCache {
     if (!this.config.enabled) return false;
     const res = await this.command(['PING']);
     return res === 'PONG';
+  }
+
+  /**
+   * Fixed-window rate limiter backed by Redis with automatic in-memory fallback.
+   */
+  async consumeRateLimit(bucket, identifier, maxRequests, windowSec) {
+    const safeId = String(identifier || 'unknown').replace(/[^a-zA-Z0-9._:-]/g, '_');
+    const rlKey = `rl:${bucket}:${safeId}`;
+
+    if (this.config.enabled && this.connected) {
+      const count = await this.command(['INCR', this.key(rlKey)]);
+      if (typeof count === 'number') {
+        let ttl = await this.command(['TTL', this.key(rlKey)]);
+        if (count === 1 || ttl === -1) {
+          await this.command(['EXPIRE', this.key(rlKey), windowSec]);
+          ttl = windowSec;
+        }
+        const resetAfterSec = Math.max(1, Number(ttl > 0 ? ttl : windowSec));
+        return {
+          allowed: count <= maxRequests,
+          limit: maxRequests,
+          remaining: Math.max(0, maxRequests - count),
+          resetAfterSec,
+          source: 'redis'
+        };
+      }
+    }
+
+    const now = Date.now();
+    let entry = this.memoryRateLimits.get(rlKey);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 1, resetAt: now + windowSec * 1000 };
+      this.memoryRateLimits.set(rlKey, entry);
+    } else {
+      entry.count += 1;
+    }
+    if (this.memoryRateLimits.size > 5000) {
+      for (const [k, v] of this.memoryRateLimits) {
+        if (now > v.resetAt) this.memoryRateLimits.delete(k);
+      }
+    }
+    return {
+      allowed: entry.count <= maxRequests,
+      limit: maxRequests,
+      remaining: Math.max(0, maxRequests - entry.count),
+      resetAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+      source: 'memory'
+    };
   }
 
   getStatus() {

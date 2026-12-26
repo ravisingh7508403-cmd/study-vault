@@ -348,9 +348,61 @@ function requireAdmin(req, res) {
   return true;
 }
 
+function getRateLimitRule(pathname, method) {
+  if (method === 'POST' && pathname === '/api/ai/ask') {
+    return { bucket: 'ai', max: 20, windowSec: 60 };
+  }
+  if (
+    method === 'POST' &&
+    [
+      '/api/auth/login',
+      '/api/auth/recover',
+      '/api/student/send-otp',
+      '/api/student/verify-otp',
+      '/api/student/login',
+      '/api/student/bot-confirm'
+    ].includes(pathname)
+  ) {
+    return { bucket: 'auth', max: 20, windowSec: 600 };
+  }
+  if (
+    method === 'POST' &&
+    [
+      '/api/feedback',
+      '/api/support',
+      '/api/chat',
+      '/api/dpp/submit',
+      '/api/student/subscription/request',
+      '/api/student/subscription/redeem'
+    ].includes(pathname)
+  ) {
+    return { bucket: 'write', max: 30, windowSec: 60 };
+  }
+  return { bucket: 'api', max: 180, windowSec: 60 };
+}
+
 async function handleApi(req, res, urlObj) {
   const pathname = urlObj.pathname;
   const method = req.method;
+
+  const rlRule = getRateLimitRule(pathname, method);
+  const rl = await cache.consumeRateLimit(rlRule.bucket, getClientIp(req), rlRule.max, rlRule.windowSec);
+  res.setHeader('X-RateLimit-Limit', String(rl.limit));
+  res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+  res.setHeader('X-RateLimit-Reset', String(rl.resetAfterSec));
+  if (!rl.allowed) {
+    sendJson(
+      res,
+      429,
+      {
+        error: `Too many requests. Please try again in ${rl.resetAfterSec}s.`,
+        retryAfterSec: rl.resetAfterSec
+      },
+      { 'Retry-After': String(rl.resetAfterSec) }
+    );
+    return true;
+  }
+
   const isAdmin = isAdminRequest(req);
   const studentSession = !isAdmin ? getStudentRequest(req) : null;
   const hasBranchAccess = Boolean(isAdmin || (studentSession && studentSession.hasActiveSubscription));
