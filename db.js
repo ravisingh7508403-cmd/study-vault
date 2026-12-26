@@ -1495,6 +1495,18 @@ function deleteMaterial(id) {
   return existing;
 }
 
+function withTransaction(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const res = fn();
+    db.exec('COMMIT');
+    return res;
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+}
+
 function bulkActionMaterials(ids, action) {
   const cleanIds = Array.from(
     new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))
@@ -1503,11 +1515,13 @@ function bulkActionMaterials(ids, action) {
 
   const placeholders = cleanIds.map(() => '?').join(',');
   if (action === 'delete') {
-    const rows = db.prepare(
-      `SELECT file_path FROM materials WHERE id IN (${placeholders}) AND file_path != ''`
-    ).all(...cleanIds);
-    const res = db.prepare(`DELETE FROM materials WHERE id IN (${placeholders})`).run(...cleanIds);
-    return { affected: res.changes, deletedFiles: rows.map((r) => r.file_path) };
+    return withTransaction(() => {
+      const rows = db.prepare(
+        `SELECT file_path FROM materials WHERE id IN (${placeholders}) AND file_path != ''`
+      ).all(...cleanIds);
+      const res = db.prepare(`DELETE FROM materials WHERE id IN (${placeholders})`).run(...cleanIds);
+      return { affected: res.changes, deletedFiles: rows.map((r) => r.file_path) };
+    });
   }
 
   let sql;
