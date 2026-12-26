@@ -3364,31 +3364,52 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       else renderMaterials();
     });
 
-    let searchTimer;
-    $('searchInput').addEventListener('input', (e) => {
-      state.searchQuery = e.target.value;
-      $('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        if (state.view === 'home') renderHomeView();
-        else if (state.view === 'batches') renderBatchesView();
-        else if (state.view === 'teachers' || (state.view === 'doubts' && state.doubtsTab === 'teachers')) renderTeachersView();
-        else if (state.view === 'live') renderLiveView();
-        else if (state.view.startsWith('videos')) renderVideosView();
-        else loadMaterials();
-      }, 180);
-    });
+    const debounce = (fn, delay = 250) => {
+      let timer = null;
+      const debounced = (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          fn(...args);
+        }, delay);
+      };
+      debounced.cancel = () => {
+        clearTimeout(timer);
+        timer = null;
+      };
+      return debounced;
+    };
 
-    $('clearSearchBtn').addEventListener('click', () => {
-      $('searchInput').value = '';
-      state.searchQuery = '';
-      $('clearSearchBtn').classList.add('hidden');
+    const runSearch = () => {
       if (state.view === 'home') renderHomeView();
       else if (state.view === 'batches') renderBatchesView();
       else if (state.view === 'teachers' || (state.view === 'doubts' && state.doubtsTab === 'teachers')) renderTeachersView();
       else if (state.view === 'live') renderLiveView();
       else if (state.view.startsWith('videos')) renderVideosView();
       else loadMaterials();
+    };
+
+    const debouncedSearch = debounce(runSearch, 250);
+
+    $('searchInput').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      $('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
+      debouncedSearch();
+    });
+
+    $('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        debouncedSearch.cancel();
+        runSearch();
+      }
+    });
+
+    $('clearSearchBtn').addEventListener('click', () => {
+      debouncedSearch.cancel();
+      $('searchInput').value = '';
+      state.searchQuery = '';
+      $('clearSearchBtn').classList.add('hidden');
+      runSearch();
     });
 
     document.querySelectorAll('#videoCategoryChips .chip').forEach((chip) => {
@@ -3466,7 +3487,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
     $('apQuickAddTeacher').addEventListener('click', () => openTeacherModal());
     $('apQuickAddLive').addEventListener('click', () => openLiveModal());
-    $('apSearchInput').addEventListener('input', renderAdminTable);
+    $('apSearchInput').addEventListener('input', debounce(renderAdminTable, 220));
     $('apSelectAll').addEventListener('change', (e) => {
       document.querySelectorAll('.ap-row-check').forEach((cb) => {
         cb.checked = e.target.checked;
