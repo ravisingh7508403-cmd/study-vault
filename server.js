@@ -971,6 +971,36 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  if (pathname === '/api/admin/backups' && method === 'GET') {
+    if (!requirePermission(req, res, 'backup:manage')) return true;
+    sendJson(res, 200, {
+      backups: db.listAutoBackups(),
+      intervalHours: Number((db.BACKUP_INTERVAL_MS / (60 * 60 * 1000)).toFixed(2)),
+      maxKeep: db.BACKUP_MAX_KEEP
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/backups/run' && method === 'POST') {
+    if (!requirePermission(req, res, 'backup:manage')) return true;
+    const backup = db.createAutoBackup('manual');
+    sendJson(res, 201, { backup, backups: db.listAutoBackups() });
+    return true;
+  }
+
+  if (pathname === '/api/admin/backups/restore' && method === 'POST') {
+    if (!requirePermission(req, res, 'backup:manage')) return true;
+    const body = await readJsonBody(req);
+    try {
+      const result = db.restoreAutoBackup(body.filename);
+      await cache.invalidatePrefix('');
+      sendJson(res, 200, { ...result, backups: db.listAutoBackups() });
+    } catch (err) {
+      sendError(res, 400, err.message);
+    }
+    return true;
+  }
+
   // Admin Subscriptions & Activation Keys
   if (pathname === '/api/admin/subscriptions' && method === 'GET') {
     if (!requirePermission(req, res, 'subscriptions:manage')) return true;
@@ -2435,6 +2465,7 @@ async function pollTelegramBotOnce() {
 
 server.listen(PORT, HOST, () => {
   console.log(`StudyVolet server running on port ${PORT}`);
+  db.startBackupScheduler();
   setInterval(pollTelegramBotOnce, 3000);
 });
 

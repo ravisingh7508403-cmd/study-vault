@@ -2749,6 +2749,101 @@ function verifyRbacLogin(username, password) {
   return { id: row.id, username: row.username, role: row.role };
 }
 
+const BACKUPS_DIR = process.env.BACKUPS_DIR
+  ? path.resolve(process.env.BACKUPS_DIR)
+  : path.join(DATA_DIR, 'backups');
+const BACKUP_MAX_KEEP = Math.max(2, Number(process.env.BACKUP_MAX_KEEP || 14));
+const BACKUP_INTERVAL_MS = Math.max(60 * 1000, Number(process.env.BACKUP_INTERVAL_MS || 6 * 60 * 60 * 1000));
+
+function listAutoBackups() {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  return fs.readdirSync(BACKUPS_DIR)
+    .filter((name) => /^studyvault-[\w.-]+\.db$/.test(name))
+    .map((name) => {
+      const fullPath = path.join(BACKUPS_DIR, name);
+      const stat = fs.statSync(fullPath);
+      return {
+        filename: name,
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function createAutoBackup(tag = 'auto') {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch {
+    // Ignore if journal mode is not WAL
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const safeTag = String(tag || 'auto').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'auto';
+  const filename = `studyvault-${stamp}-${safeTag}.db`;
+  const destPath = path.join(BACKUPS_DIR, filename);
+  fs.copyFileSync(DB_PATH, destPath);
+
+  const all = listAutoBackups();
+  if (all.length > BACKUP_MAX_KEEP) {
+    for (const old of all.slice(BACKUP_MAX_KEEP)) {
+      try {
+        fs.unlinkSync(path.join(BACKUPS_DIR, old.filename));
+      } catch {}
+    }
+  }
+
+  const stat = fs.statSync(destPath);
+  return {
+    filename,
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString()
+  };
+}
+
+function restoreAutoBackup(filename) {
+  const cleanName = path.basename(String(filename || ''));
+  if (!/^studyvault-[\w.-]+\.db$/.test(cleanName)) {
+    throw new Error('Invalid backup filename.');
+  }
+  const srcPath = path.join(BACKUPS_DIR, cleanName);
+  if (!fs.existsSync(srcPath)) {
+    throw new Error('Backup file not found.');
+  }
+  createAutoBackup('pre-restore');
+  fs.copyFileSync(srcPath, DB_PATH);
+  for (const suffix of ['-wal', '-shm']) {
+    const f = `${DB_PATH}${suffix}`;
+    if (fs.existsSync(f)) {
+      try { fs.unlinkSync(f); } catch {}
+    }
+  }
+  return { restoredFrom: cleanName };
+}
+
+function startBackupScheduler() {
+  const existing = listAutoBackups();
+  const latestMs = existing.length > 0 ? Date.parse(existing[0].createdAt) : 0;
+  if (!latestMs || Date.now() - latestMs >= BACKUP_INTERVAL_MS) {
+    try {
+      const created = createAutoBackup('auto');
+      console.log(`[backup] Created automatic backup: ${created.filename} (${created.sizeBytes} bytes)`);
+    } catch (err) {
+      console.error('[backup] Initial backup failed:', err.message);
+    }
+  }
+  const timer = setInterval(() => {
+    try {
+      const created = createAutoBackup('auto');
+      console.log(`[backup] Created scheduled backup: ${created.filename} (${created.sizeBytes} bytes)`);
+    } catch (err) {
+      console.error('[backup] Scheduled backup failed:', err.message);
+    }
+  }, BACKUP_INTERVAL_MS);
+  if (typeof timer.unref === 'function') timer.unref();
+  return timer;
+}
+
 module.exports = {
   DATA_DIR,
   getSetting,
@@ -2841,5 +2936,12 @@ module.exports = {
   createRbacAccount,
   updateRbacAccount,
   deleteRbacAccount,
-  verifyRbacLogin
+  verifyRbacLogin,
+  BACKUPS_DIR,
+  BACKUP_MAX_KEEP,
+  BACKUP_INTERVAL_MS,
+  listAutoBackups,
+  createAutoBackup,
+  restoreAutoBackup,
+  startBackupScheduler
 };
