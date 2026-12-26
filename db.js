@@ -258,6 +258,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_chat_room ON chat_messages(room, id);
   CREATE INDEX IF NOT EXISTS idx_support_code ON support_tickets(ticket_code);
 
+  CREATE TABLE IF NOT EXISTS rbac_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    role TEXT NOT NULL DEFAULT 'moderator' CHECK(role IN ('admin', 'moderator', 'teacher')),
+    password_hash TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    last_login_at TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS dpp_questions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stream TEXT NOT NULL DEFAULT 'general',
@@ -2600,6 +2611,130 @@ function getDppStats(studentId = null) {
   return { totalAttempts, totalSolved, totalCorrect, avgAccuracy, recent: rows };
 }
 
+const VALID_RBAC_ROLES = ['admin', 'moderator', 'teacher'];
+
+const ROLE_PERMISSIONS = {
+  guest: ['catalog:read'],
+  student: [
+    'catalog:read',
+    'dpp:submit',
+    'ai:ask',
+    'chat:write',
+    'feedback:write',
+    'support:write',
+    'subscription:self'
+  ],
+  teacher: [
+    'catalog:read',
+    'content:write',
+    'dpp:write',
+    'dpp:submit',
+    'ai:ask',
+    'chat:write',
+    'chat:moderate',
+    'feedback:write',
+    'feedback:reply',
+    'support:write',
+    'support:manage',
+    'admin:overview'
+  ],
+  moderator: [
+    'catalog:read',
+    'content:write',
+    'dpp:write',
+    'dpp:submit',
+    'ai:ask',
+    'chat:write',
+    'chat:moderate',
+    'feedback:write',
+    'feedback:reply',
+    'support:write',
+    'support:manage',
+    'admin:overview'
+  ],
+  admin: ['*']
+};
+
+function hasPermission(role, permission) {
+  const perms = ROLE_PERMISSIONS[role];
+  if (!perms) return false;
+  return perms.includes('*') || perms.includes(permission);
+}
+
+function listRbacAccounts() {
+  return db.prepare(`
+    SELECT id, username, role, is_active, last_login_at, created_at, updated_at
+    FROM rbac_accounts
+    ORDER BY id DESC
+  `).all().map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+}
+
+function createRbacAccount({ username, role, password }) {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUser)) {
+    throw new Error('Username must be 3-32 chars (letters, numbers, _, ., -).');
+  }
+  const cleanRole = String(role || 'moderator').trim().toLowerCase();
+  if (!VALID_RBAC_ROLES.includes(cleanRole)) {
+    throw new Error(`Role must be one of: ${VALID_RBAC_ROLES.join(', ')}`);
+  }
+  const cleanPass = String(password || '');
+  if (cleanPass.length < 6) {
+    throw new Error('Password must be at least 6 characters.');
+  }
+  const info = db.prepare(`
+    INSERT INTO rbac_accounts (username, role, password_hash)
+    VALUES (?, ?, ?)
+  `).run(cleanUser, cleanRole, hashPassword(cleanPass));
+  return db.prepare('SELECT id, username, role, is_active, last_login_at, created_at, updated_at FROM rbac_accounts WHERE id = ?').get(info.lastInsertRowid);
+}
+
+function updateRbacAccount(id, data) {
+  const existing = db.prepare('SELECT * FROM rbac_accounts WHERE id = ?').get(Number(id));
+  if (!existing) return null;
+
+  const nextRole = data.role !== undefined ? String(data.role).trim().toLowerCase() : existing.role;
+  if (!VALID_RBAC_ROLES.includes(nextRole)) {
+    throw new Error(`Role must be one of: ${VALID_RBAC_ROLES.join(', ')}`);
+  }
+  const nextActive = data.is_active !== undefined ? (data.is_active ? 1 : 0) : existing.is_active;
+  let nextHash = existing.password_hash;
+  if (data.password !== undefined && String(data.password) !== '') {
+    if (String(data.password).length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    nextHash = hashPassword(String(data.password));
+  }
+
+  db.prepare(`
+    UPDATE rbac_accounts
+    SET role = ?, is_active = ?, password_hash = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(nextRole, nextActive, nextHash, existing.id);
+
+  const updated = db.prepare('SELECT id, username, role, is_active, last_login_at, created_at, updated_at FROM rbac_accounts WHERE id = ?').get(existing.id);
+  return { ...updated, is_active: Boolean(updated.is_active) };
+}
+
+function deleteRbacAccount(id) {
+  return db.prepare('DELETE FROM rbac_accounts WHERE id = ?').run(Number(id)).changes > 0;
+}
+
+function verifyRbacLogin(username, password) {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!cleanUser || !password) return null;
+  const row = db.prepare('SELECT * FROM rbac_accounts WHERE username = ?').get(cleanUser);
+  if (!row || !row.is_active) return null;
+  if (!verifyPassword(String(password), row.password_hash)) return null;
+  if (needsRehash(row.password_hash)) {
+    db.prepare("UPDATE rbac_accounts SET password_hash = ?, last_login_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
+      .run(hashPassword(String(password)), row.id);
+  } else {
+    db.prepare("UPDATE rbac_accounts SET last_login_at = datetime('now') WHERE id = ?").run(row.id);
+  }
+  return { id: row.id, username: row.username, role: row.role };
+}
+
 module.exports = {
   DATA_DIR,
   getSetting,
@@ -2684,5 +2819,13 @@ module.exports = {
   listDppQuestions,
   createDppQuestion,
   submitDppAttempt,
-  getDppStats
+  getDppStats,
+  VALID_RBAC_ROLES,
+  ROLE_PERMISSIONS,
+  hasPermission,
+  listRbacAccounts,
+  createRbacAccount,
+  updateRbacAccount,
+  deleteRbacAccount,
+  verifyRbacLogin
 };

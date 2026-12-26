@@ -87,9 +87,11 @@ function parseCookies(req) {
   return out;
 }
 
-function createSessionToken() {
+function createSessionToken(staffUser = null) {
   const exp = Date.now() + SESSION_TTL_MS;
-  const payload = `admin.${exp}`;
+  const payload = staffUser
+    ? `rbac.${staffUser.id}.${staffUser.role}.${encodeURIComponent(staffUser.username)}.${exp}`
+    : `admin.${exp}`;
   const sig = crypto
     .createHmac('sha256', db.getSessionSecret())
     .update(payload)
@@ -98,28 +100,55 @@ function createSessionToken() {
 }
 
 function verifySessionToken(token) {
-  if (!token || typeof token !== 'string') return false;
+  if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
-  if (parts.length !== 3) return false;
-  const [role, expStr, sig] = parts;
-  if (role !== 'admin') return false;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) return false;
 
-  const expected = crypto
-    .createHmac('sha256', db.getSessionSecret())
-    .update(`${role}.${expStr}`)
-    .digest('hex');
+  if (parts.length === 3) {
+    const [role, expStr, sig] = parts;
+    if (role !== 'admin') return null;
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp) || Date.now() > exp) return null;
 
-  const sigBuf = Buffer.from(sig, 'hex');
-  const expBuf = Buffer.from(expected, 'hex');
-  if (sigBuf.length !== expBuf.length) return false;
-  return crypto.timingSafeEqual(sigBuf, expBuf);
+    const expected = crypto
+      .createHmac('sha256', db.getSessionSecret())
+      .update(`${role}.${expStr}`)
+      .digest('hex');
+
+    const sigBuf = Buffer.from(sig, 'hex');
+    const expBuf = Buffer.from(expected, 'hex');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    return { id: null, role: 'admin', username: 'superadmin' };
+  }
+
+  if (parts.length === 6 && parts[0] === 'rbac') {
+    const [prefix, idStr, role, encUser, expStr, sig] = parts;
+    if (!db.VALID_RBAC_ROLES.includes(role)) return null;
+    const id = Number(idStr);
+    const exp = Number(expStr);
+    if (!Number.isInteger(id) || !Number.isFinite(exp) || Date.now() > exp) return null;
+
+    const payload = `${prefix}.${idStr}.${role}.${encUser}.${expStr}`;
+    const expected = crypto
+      .createHmac('sha256', db.getSessionSecret())
+      .update(payload)
+      .digest('hex');
+
+    const sigBuf = Buffer.from(sig, 'hex');
+    const expBuf = Buffer.from(expected, 'hex');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    return { id, role, username: decodeURIComponent(encUser) };
+  }
+
+  return null;
+}
+
+function getStaffSession(req) {
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[COOKIE_NAME]);
 }
 
 function isAdminRequest(req) {
-  const cookies = parseCookies(req);
-  return verifySessionToken(cookies[COOKIE_NAME]);
+  return Boolean(getStaffSession(req));
 }
 
 function createStudentToken(student) {
@@ -360,12 +389,54 @@ async function handleUpload(req, res) {
   sendJson(res, 201, { material });
 }
 
-function requireAdmin(req, res) {
-  if (!isAdminRequest(req)) {
-    sendError(res, 401, 'Admin login required.');
-    return false;
+function getAuthContext(req) {
+  const staff = getStaffSession(req);
+  if (staff) {
+    return {
+      role: staff.role,
+      permissions: db.ROLE_PERMISSIONS[staff.role] || [],
+      isStaff: true,
+      isAdmin: staff.role === 'admin',
+      staff,
+      student: null
+    };
   }
-  return true;
+  const student = getStudentRequest(req);
+  if (student) {
+    return {
+      role: 'student',
+      permissions: db.ROLE_PERMISSIONS.student,
+      isStaff: false,
+      isAdmin: false,
+      staff: null,
+      student
+    };
+  }
+  return {
+    role: 'guest',
+    permissions: db.ROLE_PERMISSIONS.guest,
+    isStaff: false,
+    isAdmin: false,
+    staff: null,
+    student: null
+  };
+}
+
+function requirePermission(req, res, permission) {
+  const auth = getAuthContext(req);
+  if (db.hasPermission(auth.role, permission)) {
+    return auth;
+  }
+  if (auth.role === 'guest') {
+    sendError(res, 401, 'Authentication required.');
+    return null;
+  }
+  sendError(res, 403, `Forbidden: '${auth.role}' role does not have '${permission}' permission.`);
+  return null;
+}
+
+function requireAdmin(req, res) {
+  return Boolean(requirePermission(req, res, 'content:write'));
 }
 
 function getRateLimitRule(pathname, method) {
@@ -423,8 +494,9 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
-  const isAdmin = isAdminRequest(req);
-  const studentSession = !isAdmin ? getStudentRequest(req) : null;
+  const auth = getAuthContext(req);
+  const isAdmin = auth.isStaff;
+  const studentSession = auth.student;
   const hasBranchAccess = Boolean(isAdmin || (studentSession && studentSession.hasActiveSubscription));
   const lockedStream = studentSession ? studentSession.stream : undefined;
 
@@ -435,7 +507,12 @@ async function handleApi(req, res, urlObj) {
 
   // Auth
   if (pathname === '/api/auth' && method === 'GET') {
-    sendJson(res, 200, { isAdmin });
+    sendJson(res, 200, {
+      isAdmin: auth.isStaff,
+      role: auth.role,
+      permissions: auth.permissions,
+      username: auth.staff ? auth.staff.username : (auth.student ? auth.student.name : null)
+    });
     return true;
   }
 
@@ -448,7 +525,32 @@ async function handleApi(req, res, urlObj) {
     }
 
     const body = await readJsonBody(req);
+    const username = String(body.username || '').trim();
     const password = String(body.password || '');
+
+    if (username) {
+      const staffUser = db.verifyRbacLogin(username, password);
+      if (!staffUser) {
+        recordFailedAuth(ip);
+        sendError(res, 401, 'Invalid username or password.');
+        return true;
+      }
+      authAttempts.delete(ip);
+      const token = createSessionToken(staffUser);
+      sendJson(
+        res,
+        200,
+        {
+          isAdmin: true,
+          role: staffUser.role,
+          permissions: db.ROLE_PERMISSIONS[staffUser.role] || [],
+          username: staffUser.username
+        },
+        { 'Set-Cookie': cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)) }
+      );
+      return true;
+    }
+
     if (!db.verifyAdminPassword(password)) {
       recordFailedAuth(ip);
       sendError(res, 401, 'Incorrect admin password.');
@@ -460,7 +562,12 @@ async function handleApi(req, res, urlObj) {
     sendJson(
       res,
       200,
-      { isAdmin: true },
+      {
+        isAdmin: true,
+        role: 'admin',
+        permissions: db.ROLE_PERMISSIONS.admin,
+        username: 'superadmin'
+      },
       { 'Set-Cookie': cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)) }
     );
     return true;
@@ -512,7 +619,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/auth/password' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'system:manage')) return true;
     const body = await readJsonBody(req);
     const currentPassword = String(body.currentPassword || '');
     const newPassword = String(body.newPassword || '');
@@ -531,11 +638,14 @@ async function handleApi(req, res, urlObj) {
 
   // Admin Panel
   if (pathname === '/api/admin/overview' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    const overviewAuth = requirePermission(req, res, 'admin:overview');
+    if (!overviewAuth) return true;
     sendJson(res, 200, {
+      role: overviewAuth.role,
+      permissions: overviewAuth.permissions,
       stats: db.getStats({ publicOnly: false }),
       settings: db.getSiteSettings(),
-      recoveryKey: db.getRecoveryKey(),
+      recoveryKey: db.hasPermission(overviewAuth.role, 'recovery:manage') ? db.getRecoveryKey() : '',
       subjects: db.listSubjects({ publicOnly: false }),
       teachers: db.listTeachers({ publicOnly: false }),
       liveSessions: db.listLiveSessions(),
@@ -545,8 +655,64 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  // RBAC Roles & Staff Accounts (Super Admin only)
+  if (pathname === '/api/admin/roles' && method === 'GET') {
+    if (!requirePermission(req, res, 'rbac:manage')) return true;
+    sendJson(res, 200, {
+      roles: db.ROLE_PERMISSIONS,
+      validRoles: db.VALID_RBAC_ROLES,
+      accounts: db.listRbacAccounts()
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/roles/users' && method === 'POST') {
+    if (!requirePermission(req, res, 'rbac:manage')) return true;
+    const body = await readJsonBody(req);
+    try {
+      const account = db.createRbacAccount(body);
+      sendJson(res, 201, { account });
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) {
+        sendError(res, 409, 'Username already exists.');
+      } else {
+        sendError(res, 400, err.message);
+      }
+    }
+    return true;
+  }
+
+  const rbacUserMatch = pathname.match(/^\/api\/admin\/roles\/users\/(\d+)$/);
+  if (rbacUserMatch) {
+    if (!requirePermission(req, res, 'rbac:manage')) return true;
+    const id = Number(rbacUserMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      try {
+        const account = db.updateRbacAccount(id, body);
+        if (!account) {
+          sendError(res, 404, 'Account not found.');
+          return true;
+        }
+        sendJson(res, 200, { account });
+      } catch (err) {
+        sendError(res, 400, err.message);
+      }
+      return true;
+    }
+    if (method === 'DELETE') {
+      const ok = db.deleteRbacAccount(id);
+      if (!ok) {
+        sendError(res, 404, 'Account not found.');
+        return true;
+      }
+      sendJson(res, 200, { deleted: true });
+      return true;
+    }
+  }
+
   if (pathname === '/api/admin/settings' && method === 'PATCH') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'settings:manage')) return true;
     const body = await readJsonBody(req);
     const settings = db.updateSiteSettings(body);
     await cache.del('settings:site');
@@ -555,21 +721,21 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/cache' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'cache:manage')) return true;
     const pingOk = await cache.ping();
     sendJson(res, 200, { ping: pingOk, cache: cache.getStatus() });
     return true;
   }
 
   if (pathname === '/api/admin/cache/clear' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'cache:manage')) return true;
     const cleared = await cache.invalidatePrefix('');
     sendJson(res, 200, { cleared, cache: cache.getStatus() });
     return true;
   }
 
   if (pathname === '/api/admin/bot' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'bot:manage')) return true;
     sendJson(res, 200, {
       botSettings: db.getBotSettings({ includeSecret: false }),
       confirmations: db.listBotConfirmationsAdmin()
@@ -578,7 +744,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/bot' && method === 'PATCH') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'bot:manage')) return true;
     const body = await readJsonBody(req);
     const botSettings = db.updateBotSettings(body);
     sendJson(res, 200, {
@@ -589,7 +755,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/bot/test-telegram' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'bot:manage')) return true;
     const cfg = db.getBotSettings({ includeSecret: true });
     if (!cfg.telegram_bot_token || !cfg.telegram_admin_chat_id) {
       sendError(res, 400, 'Please enter both Telegram Bot Token and Admin Chat ID first.');
@@ -613,7 +779,7 @@ async function handleApi(req, res, urlObj) {
 
   const adminBotConfirmMatch = pathname.match(/^\/api\/admin\/bot\/confirmations\/(\d+)\/(confirm|reject)$/);
   if (adminBotConfirmMatch && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'bot:manage')) return true;
     const [, reqId, action] = adminBotConfirmMatch;
     try {
       if (action === 'confirm') {
@@ -637,14 +803,14 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/recovery/regenerate' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'recovery:manage')) return true;
     const recoveryKey = db.regenerateRecoveryKey();
     sendJson(res, 200, { recoveryKey });
     return true;
   }
 
   if (pathname === '/api/admin/logout-all' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'system:manage')) return true;
     db.rotateSessionSecret();
     sendJson(
       res,
@@ -674,7 +840,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/import' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'backup:manage')) return true;
     const body = await readJsonBody(req, 10 * 1024 * 1024);
     const result = db.importBackup(body);
     await cache.invalidatePrefix('');
@@ -684,7 +850,7 @@ async function handleApi(req, res, urlObj) {
 
   // Admin Subscriptions & Activation Keys
   if (pathname === '/api/admin/subscriptions' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'subscriptions:manage')) return true;
     sendJson(res, 200, {
       subscriptions: db.listSubscriptionsAdmin(),
       activationKeys: db.listActivationKeysAdmin()
@@ -693,7 +859,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/subscriptions/grant' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'subscriptions:manage')) return true;
     const body = await readJsonBody(req);
     try {
       const sub = db.grantSubscriptionAdmin({
@@ -737,7 +903,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/activation-keys' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'subscriptions:manage')) return true;
     const body = await readJsonBody(req);
     try {
       const key = db.createActivationKeyAdmin({
@@ -1542,13 +1708,13 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/admin/ai-key' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'ai_key:manage')) return true;
     sendJson(res, 200, getAiProviderStatus());
     return true;
   }
 
   if (pathname === '/api/admin/ai-key' && method === 'POST') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'ai_key:manage')) return true;
     const body = await readJsonBody(req);
     if (body.gemini_api_key !== undefined) {
       db.setSetting('gemini_api_key', String(body.gemini_api_key || '').trim());
@@ -1857,7 +2023,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/export' && method === 'GET') {
-    if (!requireAdmin(req, res)) return true;
+    if (!requirePermission(req, res, 'backup:manage')) return true;
     const payload = JSON.stringify({
       exported_at: new Date().toISOString(),
       settings: db.getSiteSettings(),
