@@ -181,6 +181,11 @@
       out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
       out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
       out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
+        const clean = safeUrl(url.replace(/&amp;/g, '&'));
+        if (!clean) return alt;
+        return `<img class="md-lazy-img" src="${escapeHtml(clean)}" alt="${alt}" loading="lazy" decoding="async">`;
+      });
       out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => {
         const clean = safeUrl(url.replace(/&amp;/g, '&'));
         if (!clean) return label;
@@ -1381,9 +1386,13 @@
         media.appendChild(frame);
       } else if (mime.startsWith('image/')) {
         const img = document.createElement('img');
-        img.className = 'reader-image';
-        img.src = fileUrl;
+        img.className = 'reader-image lazy-img';
+        img.loading = 'lazy';
+        img.decoding = 'async';
         img.alt = mat.title;
+        img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
+        img.addEventListener('error', () => img.classList.add('is-loaded'), { once: true });
+        img.src = fileUrl;
         media.appendChild(img);
       } else if (
         mime.startsWith('text/') ||

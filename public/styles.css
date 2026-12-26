@@ -982,6 +982,39 @@ html, body {
   margin: 0 auto;
 }
 
+.reader-image.lazy-img,
+.md-lazy-img {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.14) 25%, rgba(148, 163, 184, 0.26) 50%, rgba(148, 163, 184, 0.14) 75%);
+  background-size: 200% 100%;
+  min-height: 120px;
+  transition: opacity 0.25s ease;
+}
+
+.reader-image.lazy-img:not(.is-loaded) {
+  opacity: 0.65;
+  animation: svImgShimmer 1.2s infinite linear;
+}
+
+.reader-image.lazy-img.is-loaded {
+  opacity: 1;
+  background: none;
+  min-height: 0;
+  animation: none;
+}
+
+.md-lazy-img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  display: block;
+  margin: 10px 0;
+}
+
+@keyframes svImgShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 .file-banner,
 .link-banner {
   background: var(--r-surface);
