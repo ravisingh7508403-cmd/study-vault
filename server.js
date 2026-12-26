@@ -77,7 +77,11 @@ function parseCookies(req) {
     if (idx > 0) {
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      out[k] = decodeURIComponent(v);
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
     }
   }
   return out;
@@ -157,16 +161,32 @@ function getStudentRequest(req) {
   return verifyStudentToken(cookies[STUDENT_COOKIE_NAME]);
 }
 
+function isSecureRequest(req) {
+  if (process.env.FORCE_SECURE_COOKIES === 'true') return true;
+  if (process.env.FORCE_SECURE_COOKIES === 'false') return false;
+  const fwdProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (fwdProto === 'https') return true;
+  if (req.socket && req.socket.encrypted) return true;
+  const host = String(req.headers.host || '').toLowerCase();
+  const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host.startsWith('[::1]');
+  return process.env.NODE_ENV === 'production' && !isLocal;
+}
+
 function cookieHeader(req, value, maxAgeSeconds, name = COOKIE_NAME) {
-  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  const isSecure = isSecureRequest(req);
+  const sameSite = name === COOKIE_NAME ? 'Strict' : 'Lax';
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${maxAgeSeconds}`
+    `SameSite=${sameSite}`,
+    `Max-Age=${maxAgeSeconds}`,
+    'Priority=High'
   ];
-  if (isHttps) parts.push('Secure');
+  if (maxAgeSeconds <= 0) {
+    parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  }
+  if (isSecure) parts.push('Secure');
   return parts.join('; ');
 }
 
