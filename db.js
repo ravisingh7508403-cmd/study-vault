@@ -367,14 +367,67 @@ function setSetting(key, value) {
   `).run(key, String(value));
 }
 
+const ARGON2_MEMORY_KIB = 19456;
+const ARGON2_PASSES = 2;
+const ARGON2_PARALLELISM = 1;
+const ARGON2_TAG_LENGTH = 32;
+
 function hashPassword(password) {
+  if (typeof crypto.argon2Sync === 'function') {
+    const nonce = crypto.randomBytes(16);
+    const derived = crypto.argon2Sync('argon2id', {
+      message: String(password),
+      nonce,
+      parallelism: ARGON2_PARALLELISM,
+      tagLength: ARGON2_TAG_LENGTH,
+      memory: ARGON2_MEMORY_KIB,
+      passes: ARGON2_PASSES
+    });
+    return `$argon2id$v=19$m=${ARGON2_MEMORY_KIB},t=${ARGON2_PASSES},p=${ARGON2_PARALLELISM}$${nonce.toString('base64')}$${derived.toString('base64')}`;
+  }
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
+function needsRehash(storedHash) {
+  return typeof crypto.argon2Sync === 'function' && !String(storedHash || '').startsWith('$argon2id$');
+}
+
 function verifyPassword(password, storedHash) {
-  if (!storedHash || !storedHash.includes(':')) return false;
+  if (!storedHash || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith('$argon2id$')) {
+    if (typeof crypto.argon2Sync !== 'function') return false;
+    const parts = storedHash.split('$');
+    // ['', 'argon2id', 'v=19', 'm=...,t=...,p=...', '<saltB64>', '<hashB64>']
+    if (parts.length !== 6) return false;
+    const paramMap = Object.fromEntries(
+      parts[3].split(',').map((kv) => {
+        const [k, v] = kv.split('=');
+        return [k, Number(v)];
+      })
+    );
+    const memory = paramMap.m;
+    const passes = paramMap.t;
+    const parallelism = paramMap.p;
+    if (!Number.isFinite(memory) || !Number.isFinite(passes) || !Number.isFinite(parallelism)) {
+      return false;
+    }
+    const nonce = Buffer.from(parts[4], 'base64');
+    const storedBuf = Buffer.from(parts[5], 'base64');
+    if (nonce.length === 0 || storedBuf.length === 0) return false;
+    const derived = crypto.argon2Sync('argon2id', {
+      message: String(password),
+      nonce,
+      parallelism,
+      tagLength: storedBuf.length,
+      memory,
+      passes
+    });
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  }
+  if (!storedHash.includes(':')) return false;
   const [salt, keyHex] = storedHash.split(':');
   const derived = crypto.scryptSync(String(password), salt, 64);
   const storedBuf = Buffer.from(keyHex, 'hex');
@@ -428,7 +481,12 @@ function ensureAuthSettings() {
 }
 
 function verifyAdminPassword(password) {
-  return verifyPassword(password, getSetting('admin_password_hash'));
+  const stored = getSetting('admin_password_hash');
+  const ok = verifyPassword(password, stored);
+  if (ok && needsRehash(stored)) {
+    setSetting('admin_password_hash', hashPassword(password));
+  }
+  return ok;
 }
 
 function updateAdminPassword(newPassword) {
@@ -2190,7 +2248,12 @@ function loginOrRegisterStudent({ mobile, stream, name, pin }) {
       throw err;
     }
     const nextName = String(name || '').trim() || existing.name;
-    db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?").run(nextName, existing.id);
+    if (needsRehash(existing.pin_hash)) {
+      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName, hashPassword(cleanPin), existing.id);
+    } else {
+      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?").run(nextName, existing.id);
+    }
     return { student: getStudentById(existing.id), isNew: false };
   }
 
