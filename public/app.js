@@ -2107,16 +2107,24 @@
   }
 
   async function loadAdminOverview() {
-    const [data, subData, botData] = await Promise.all([
+    const [data, subData, botData, smsData] = await Promise.all([
       api('/api/admin/overview'),
       api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] })),
-      api('/api/admin/bot').catch(() => ({ botSettings: {}, confirmations: [] }))
+      api('/api/admin/bot').catch(() => ({ botSettings: {}, confirmations: [] })),
+      api('/api/admin/sms-key').catch(() => null)
     ]);
     state.adminOverview = data;
     state.adminSubscriptions = subData.subscriptions || [];
     state.adminActivationKeys = subData.activationKeys || [];
     state.adminBotSettings = botData.botSettings || {};
     state.adminBotConfirmations = botData.confirmations || [];
+    if (smsData && $('smsGatewayStatus')) {
+      $('smsGatewayStatus').textContent = smsData.configured
+        ? `✅ Active (${smsData.provider.toUpperCase()})`
+        : '⚠️ Not configured (Demo OTP mode)';
+      if ($('smsProviderSelect')) $('smsProviderSelect').value = smsData.provider || 'fast2sms';
+      if ($('smsWebhookUrlInput')) $('smsWebhookUrlInput').value = smsData.webhookUrl || '';
+    }
     renderAdminOverview();
     renderAdminTable();
     renderAdminSubscriptions();
@@ -3584,6 +3592,51 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         } catch (err) {
           showToast(err.message);
         }
+      });
+    }
+    if ($('smsSettingsForm')) {
+      $('smsSettingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/admin/sms-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: $('smsProviderSelect').value,
+              apiKey: $('smsApiKeyInput').value.trim(),
+              webhookUrl: $('smsWebhookUrlInput').value.trim()
+            })
+          });
+          $('smsApiKeyInput').value = '';
+          if ($('smsGatewayStatus')) {
+            $('smsGatewayStatus').textContent = res.configured
+              ? `✅ Active (${res.provider.toUpperCase()})`
+              : '⚠️ Not configured (Demo OTP mode)';
+          }
+          showToast('Mobile OTP SMS settings saved!');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    // Secret 5-tap gesture on StudyVolet brand logo/title opens hidden Owner Console
+    const secretBrand = document.querySelector('.sidebar-header .brand');
+    if (secretBrand) {
+      let tapCount = 0;
+      let tapTimer = null;
+      secretBrand.addEventListener('click', () => {
+        tapCount += 1;
+        clearTimeout(tapTimer);
+        if (tapCount >= 5) {
+          tapCount = 0;
+          showToast('👑 Opening Owner Console...');
+          window.location.href = '/owner';
+          return;
+        }
+        tapTimer = setTimeout(() => {
+          tapCount = 0;
+        }, 2500);
       });
     }
     $('apQuickAddMat').addEventListener('click', () => openMaterialModal());

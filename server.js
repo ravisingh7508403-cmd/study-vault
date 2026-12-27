@@ -378,6 +378,95 @@ function recordActivity(req, action, opts = {}) {
   });
 }
 
+function getSmsGatewayStatus() {
+  const fastKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key') || '';
+  const twoFactorKey = process.env.TWOFACTOR_API_KEY || db.getSetting('twofactor_api_key') || '';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  let provider = db.getSetting('sms_provider') || '';
+  if (!provider) {
+    if (fastKey) provider = 'fast2sms';
+    else if (twoFactorKey) provider = 'twofactor';
+    else if (webhookUrl) provider = 'webhook';
+    else provider = 'fast2sms';
+  }
+  const configured = Boolean(
+    (provider === 'fast2sms' && fastKey) ||
+    (provider === 'twofactor' && twoFactorKey) ||
+    (provider === 'webhook' && webhookUrl) ||
+    fastKey || twoFactorKey || webhookUrl
+  );
+  return {
+    provider,
+    configured,
+    fast2smsConfigured: Boolean(fastKey),
+    twofactorConfigured: Boolean(twoFactorKey),
+    webhookConfigured: Boolean(webhookUrl),
+    webhookUrl
+  };
+}
+
+async function sendSmsOtp(mobile, otp) {
+  const status = getSmsGatewayStatus();
+  const fastKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key') || '';
+  const twoFactorKey = process.env.TWOFACTOR_API_KEY || db.getSetting('twofactor_api_key') || '';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+
+  if (status.provider === 'twofactor' && twoFactorKey) {
+    try {
+      const url = `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/${encodeURIComponent(mobile)}/${encodeURIComponent(otp)}`;
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.Status === 'Success') {
+        return { smsSent: true, provider: 'twofactor' };
+      }
+    } catch {}
+  }
+
+  if (status.provider === 'webhook' && webhookUrl) {
+    try {
+      const finalUrl = webhookUrl
+        .replace(/\{mobile\}/g, encodeURIComponent(mobile))
+        .replace(/\{otp\}/g, encodeURIComponent(otp));
+      const res = await fetch(finalUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, otp, message: `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.` })
+      });
+      if (res.ok) return { smsSent: true, provider: 'webhook' };
+    } catch {}
+  }
+
+  if (fastKey) {
+    try {
+      const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: { authorization: fastKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ route: 'otp', variables_values: otp, numbers: mobile })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.return === true) {
+        return { smsSent: true, provider: 'fast2sms' };
+      }
+      // Fallback to Quick Transactional SMS route if DLT OTP route is not enabled on account
+      const qRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: { authorization: fastKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          route: 'q',
+          message: `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`,
+          numbers: mobile
+        })
+      });
+      const qData = await qRes.json().catch(() => ({}));
+      if (qRes.ok && qData.return === true) {
+        return { smsSent: true, provider: 'fast2sms' };
+      }
+    } catch {}
+  }
+
+  return { smsSent: false, provider: 'none' };
+}
+
 function isAdminRequest(req) {
   return Boolean(getStaffSession(req));
 }
@@ -1808,25 +1897,20 @@ async function handleApi(req, res, urlObj) {
         mobile: body.mobile,
         stream: body.stream
       });
-      let smsSent = false;
-      const smsKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key');
-      if (smsKey) {
-        try {
-          const smsRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
-            method: 'POST',
-            headers: { authorization: smsKey, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ route: 'otp', variables_values: otp, numbers: mobile })
-          });
-          if (smsRes.ok) smsSent = true;
-        } catch {
-          smsSent = false;
-        }
-      }
+      const smsResult = await sendSmsOtp(mobile, otp);
+      recordActivity(req, 'otp_sent', {
+        actorType: 'guest',
+        actorName: `Mobile ${mobile.slice(-4)}`,
+        actorIdentifier: `${mobile.slice(0, 2)}******${mobile.slice(-2)} (${stream})`,
+        targetType: 'auth',
+        details: smsResult.smsSent ? `SMS sent via ${smsResult.provider}` : 'Demo OTP fallback (no SMS key)'
+      });
       sendJson(res, 200, {
         sent: true,
-        smsSent,
+        smsSent: smsResult.smsSent,
+        provider: smsResult.provider,
         expiresInSec,
-        demoOtp: smsSent ? undefined : otp
+        demoOtp: smsResult.smsSent ? undefined : otp
       });
     } catch (err) {
       recordFailedAuth(ip);
@@ -2302,6 +2386,39 @@ async function handleApi(req, res, urlObj) {
       hasGemini: st.hasGemini,
       hasCustomLlm: st.hasCustomLlm
     });
+    return true;
+  }
+
+  if (pathname === '/api/admin/sms-key' && method === 'GET') {
+    if (!requirePermission(req, res, 'settings:manage')) return true;
+    sendJson(res, 200, getSmsGatewayStatus());
+    return true;
+  }
+
+  if (pathname === '/api/admin/sms-key' && method === 'POST') {
+    if (!requirePermission(req, res, 'settings:manage')) return true;
+    const body = await readJsonBody(req);
+    const provider = String(body.provider || 'fast2sms').trim().toLowerCase();
+    if (['fast2sms', 'twofactor', 'webhook'].includes(provider)) {
+      db.setSetting('sms_provider', provider);
+    }
+    const apiKey = String(body.apiKey || '').trim();
+    if (apiKey) {
+      if (provider === 'twofactor') {
+        db.setSetting('twofactor_api_key', apiKey);
+      } else {
+        db.setSetting('fast2sms_api_key', apiKey);
+      }
+    }
+    if (body.webhookUrl !== undefined) {
+      const wh = String(body.webhookUrl || '').trim();
+      if (wh && !/^https?:\/\//i.test(wh)) {
+        sendError(res, 400, 'Webhook URL must start with http:// or https://');
+        return true;
+      }
+      db.setSetting('sms_webhook_url', wh);
+    }
+    sendJson(res, 200, { saved: true, ...getSmsGatewayStatus() });
     return true;
   }
 
