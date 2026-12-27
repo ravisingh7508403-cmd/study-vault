@@ -28,11 +28,20 @@ const {
 } = require('./merchant-navy-seeds');
 const { SEMESTER_VIDEOS } = require('./semester-seeds');
 const DPP_SEEDS = require('./dpp-seeds');
+const {
+  CODING_SUBJECTS,
+  CODING_TEACHERS,
+  CODING_VIDEOS,
+  CODING_MATERIALS,
+  CODING_LIVE,
+  CODING_DPP
+} = require('./coding-seeds');
 
 const VALID_VIDEO_CATEGORIES = [
   'medical',
   'bpharm',
   'merchant-navy',
+  'coding',
   'neet',
   'jee',
   'boards',
@@ -50,6 +59,7 @@ const STREAM_SUBJECT_NAME = {
   medical: 'Medical Science',
   bpharm: 'B.Pharm (All 4 Years)',
   'merchant-navy': 'Merchant Navy (IMU CET)',
+  coding: 'Python',
   neet: 'NEET UG',
   jee: 'JEE (Mains & Adv)',
   boards: 'Board Classes (9–12)',
@@ -59,6 +69,15 @@ const STREAM_SUBJECT_NAME = {
   uppp: 'UP Police (UPPP)',
   railway: 'Railway NTPC'
 };
+
+const CODING_SUBJECT_NAMES = CODING_SUBJECTS.map(([name]) => name);
+
+function getStreamSubjectNames(stream) {
+  if (!stream) return null;
+  if (stream === 'coding') return [...CODING_SUBJECT_NAMES, 'Computer Science'];
+  const single = STREAM_SUBJECT_NAME[stream];
+  return single ? [single] : null;
+}
 
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -139,7 +158,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
     teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+    category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'coding', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
     branch TEXT NOT NULL DEFAULT '',
     language TEXT NOT NULL DEFAULT 'English',
     duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -325,6 +344,15 @@ if (dppCount === 0) {
     insDpp.run(q.stream, q.subject, q.chapter, q.question, JSON.stringify(q.options), q.correct_index, q.explanation);
   }
 }
+const codingDppCount = db.prepare("SELECT COUNT(*) AS cnt FROM dpp_questions WHERE stream = 'coding'").get().cnt;
+if (codingDppCount === 0) {
+  const insDpp = db.prepare(
+    'INSERT INTO dpp_questions (stream, subject, chapter, question, options_json, correct_index, explanation) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  for (const q of CODING_DPP) {
+    insDpp.run(q.stream, q.subject, q.chapter, q.question, JSON.stringify(q.options), q.correct_index, q.explanation);
+  }
+}
 
 // Safe migrations for existing databases
 const materialColumns = db.prepare('PRAGMA table_info(materials)').all();
@@ -358,7 +386,7 @@ if (!chatColumns.some((c) => c.name === 'student_id')) {
 
 // Expand video_courses category CHECK constraint if migrating an older DB
 const videoSchemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'video_courses'").get();
-if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'railway'") || !videoSchemaRow.sql.includes("'bpharm'") || !videoSchemaRow.sql.includes("'merchant-navy'"))) {
+if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'railway'") || !videoSchemaRow.sql.includes("'bpharm'") || !videoSchemaRow.sql.includes("'merchant-navy'") || !videoSchemaRow.sql.includes("'coding'"))) {
   db.exec(`
     PRAGMA foreign_keys = OFF;
     BEGIN TRANSACTION;
@@ -366,7 +394,7 @@ if (videoSchemaRow && videoSchemaRow.sql && (!videoSchemaRow.sql.includes("'rail
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
       teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
+      category TEXT NOT NULL DEFAULT 'medical' CHECK(category IN ('medical', 'bpharm', 'merchant-navy', 'coding', 'neet', 'jee', 'boards', 'arts', 'class1to8', 'ssc', 'uppp', 'railway', 'general')),
       branch TEXT NOT NULL DEFAULT '',
       language TEXT NOT NULL DEFAULT 'English',
       duration_type TEXT NOT NULL DEFAULT 'marathon' CHECK(duration_type IN ('marathon', 'long_class', 'one_shot', 'playlist')),
@@ -654,7 +682,7 @@ function seedInitialData() {
   const ensureSubject = db.prepare(
     'INSERT OR IGNORE INTO subjects (name, color, icon) VALUES (?, ?, ?)'
   );
-  for (const [name, color, icon] of [...SUBJECT_SEEDS, BPHARM_SUBJECT, MERCHANT_NAVY_SUBJECT]) {
+  for (const [name, color, icon] of [...SUBJECT_SEEDS, BPHARM_SUBJECT, MERCHANT_NAVY_SUBJECT, ...CODING_SUBJECTS]) {
     ensureSubject.run(name, color, icon);
   }
 
@@ -684,7 +712,7 @@ function seedInitialData() {
   `);
   const updTeacherSection = db.prepare('UPDATE teachers SET section = ? WHERE id = ?');
 
-  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS, ...MERCHANT_NAVY_TEACHERS]) {
+  for (const [name, subject, section, qualification, language, bio, avatar, contactUrl] of [...TEACHER_SEEDS, ...BPHARM_TEACHERS, ...MERCHANT_NAVY_TEACHERS, ...CODING_TEACHERS]) {
     const key = name.toLowerCase();
     const existing = existingTeachers.get(key);
     if (!existing) {
@@ -792,7 +820,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
       existingMatTitles.add(title.toLowerCase());
     }
   }
-  for (const [subName, tName, type, title, content, url, tags, status, pinned] of MERCHANT_NAVY_MATERIALS) {
+  for (const [subName, tName, type, title, content, url, tags, status, pinned] of [...MERCHANT_NAVY_MATERIALS, ...CODING_MATERIALS.map(([s, t, tp, ttl, cnt, u, tg, pin]) => [s, t, tp, ttl, cnt, u, tg, 'to_read', pin])]) {
     if (!existingMatTitles.has(title.toLowerCase())) {
       insertMaterial.run(getSubId(subName), getTeacherByName(tName), type, title, content, url, tags, status, pinned);
       existingMatTitles.add(title.toLowerCase());
@@ -818,7 +846,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
       'upcoming'
     );
   }
-  for (const [subName, tName, title, desc, streamUrl, sched, status] of [...LIVE_SEEDS, ...BPHARM_LIVE, ...MERCHANT_NAVY_LIVE]) {
+  for (const [subName, tName, title, desc, streamUrl, sched, status] of [...LIVE_SEEDS, ...BPHARM_LIVE, ...MERCHANT_NAVY_LIVE, ...CODING_LIVE]) {
     if (!existingLiveTitles.has(title.toLowerCase())) {
       insLive.run(getSubId(subName), getTeacherByName(tName), title, desc, streamUrl, sched, status);
     }
@@ -960,7 +988,7 @@ Your single place to **read, watch marathons, and revise** study materials acros
     }
   }
 
-  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS, ...MERCHANT_NAVY_VIDEOS, ...SEMESTER_VIDEOS]) {
+  for (const [subName, tName, category, branch, language, durType, durLabel, title, desc, url, tags] of [...VIDEO_SEEDS, ...MARATHON_SEEDS, ...BPHARM_VIDEOS, ...CHAPTER_MARATHON_SEEDS, ...MERCHANT_NAVY_VIDEOS, ...SEMESTER_VIDEOS, ...CODING_VIDEOS]) {
     const key = `${category}::${title.toLowerCase()}`;
     if (!existingVideoKeys.has(key)) {
       insVideo.run(getSubId(subName), getTeacherByName(tName), category, branch, language, durType, durLabel, title, desc, url, tags);
@@ -977,9 +1005,9 @@ function listSubjects({ publicOnly = false, stream } = {}) {
   const joinCond = publicOnly
     ? 'm.subject_id = s.id AND m.is_public = 1'
     : 'm.subject_id = s.id';
-  const subName = stream && STREAM_SUBJECT_NAME[stream] ? STREAM_SUBJECT_NAME[stream] : null;
-  const where = subName ? 'WHERE s.name = ?' : '';
-  const params = subName ? [subName] : [];
+  const subNames = getStreamSubjectNames(stream);
+  const where = subNames ? `WHERE s.name IN (${subNames.map(() => '?').join(', ')})` : '';
+  const params = subNames ? [...subNames] : [];
   return db.prepare(`
     SELECT
       s.*,
@@ -1109,9 +1137,10 @@ function deleteTeacher(id) {
 function listLiveSessions({ stream } = {}) {
   const clauses = [];
   const params = [];
-  if (stream && STREAM_SUBJECT_NAME[stream]) {
-    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
-    params.push(STREAM_SUBJECT_NAME[stream], stream);
+  const subNames = getStreamSubjectNames(stream);
+  if (subNames) {
+    clauses.push(`(s.name IN (${subNames.map(() => '?').join(', ')}) OR LOWER(t.section) = LOWER(?))`);
+    params.push(...subNames, stream);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   return db.prepare(`
@@ -1251,15 +1280,16 @@ function listVideos(filters = {}) {
         WHEN 'medical' THEN 0
         WHEN 'bpharm' THEN 1
         WHEN 'merchant-navy' THEN 2
-        WHEN 'neet' THEN 3
-        WHEN 'jee' THEN 4
-        WHEN 'boards' THEN 5
-        WHEN 'arts' THEN 6
-        WHEN 'class1to8' THEN 7
-        WHEN 'ssc' THEN 8
-        WHEN 'uppp' THEN 9
-        WHEN 'railway' THEN 10
-        ELSE 11
+        WHEN 'coding' THEN 3
+        WHEN 'neet' THEN 4
+        WHEN 'jee' THEN 5
+        WHEN 'boards' THEN 6
+        WHEN 'arts' THEN 7
+        WHEN 'class1to8' THEN 8
+        WHEN 'ssc' THEN 9
+        WHEN 'uppp' THEN 10
+        WHEN 'railway' THEN 11
+        ELSE 12
       END,
       v.id ASC
   `).all(...params);
@@ -1360,9 +1390,10 @@ function listMaterials(filters = {}) {
   if (filters.publicOnly) {
     clauses.push('m.is_public = 1');
   }
-  if (filters.stream && STREAM_SUBJECT_NAME[filters.stream]) {
-    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
-    params.push(STREAM_SUBJECT_NAME[filters.stream], filters.stream);
+  const filterSubNames = getStreamSubjectNames(filters.stream);
+  if (filterSubNames) {
+    clauses.push(`(s.name IN (${filterSubNames.map(() => '?').join(', ')}) OR LOWER(t.section) = LOWER(?))`);
+    params.push(...filterSubNames, filters.stream);
   }
 
   if (filters.subject_id !== undefined && filters.subject_id !== '' && filters.subject_id !== 'all') {
@@ -1730,9 +1761,10 @@ function getStats({ publicOnly = false, stream } = {}) {
   const clauses = [];
   const params = [];
   if (publicOnly) clauses.push('m.is_public = 1');
-  if (stream && STREAM_SUBJECT_NAME[stream]) {
-    clauses.push('(s.name = ? OR LOWER(t.section) = LOWER(?))');
-    params.push(STREAM_SUBJECT_NAME[stream], stream);
+  const subNames = getStreamSubjectNames(stream);
+  if (subNames) {
+    clauses.push(`(s.name IN (${subNames.map(() => '?').join(', ')}) OR LOWER(t.section) = LOWER(?))`);
+    params.push(...subNames, stream);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const matStats = db.prepare(`
@@ -1755,22 +1787,22 @@ function getStats({ publicOnly = false, stream } = {}) {
     ${where}
   `).get(...params);
 
-  const subName = stream && STREAM_SUBJECT_NAME[stream] ? STREAM_SUBJECT_NAME[stream] : null;
   const streamFilter = stream && VALID_STREAMS.includes(stream) ? stream : null;
+  const subPlaceholders = subNames ? subNames.map(() => '?').join(', ') : '';
 
   const counts = db.prepare(`
     SELECT
-      ${subName ? '(SELECT COUNT(*) FROM subjects WHERE name = ?)' : '(SELECT COUNT(*) FROM subjects)'} AS subject_count,
+      ${subNames ? `(SELECT COUNT(*) FROM subjects WHERE name IN (${subPlaceholders}))` : '(SELECT COUNT(*) FROM subjects)'} AS subject_count,
       ${streamFilter ? '(SELECT COUNT(*) FROM teachers WHERE LOWER(section) = LOWER(?))' : '(SELECT COUNT(*) FROM teachers)'} AS teacher_count,
-      ${subName
-        ? "(SELECT COUNT(*) FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name = ? OR LOWER(t.section) = LOWER(?)))"
+      ${subNames
+        ? `(SELECT COUNT(*) FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name IN (${subPlaceholders}) OR LOWER(t.section) = LOWER(?)))`
         : "(SELECT COUNT(*) FROM live_sessions WHERE status = 'live')"} AS live_now_count,
       ${streamFilter ? '(SELECT COUNT(*) FROM video_courses WHERE LOWER(category) = LOWER(?))' : '(SELECT COUNT(*) FROM video_courses)'} AS video_count
   `).get(
     ...[
-      ...(subName ? [subName] : []),
+      ...(subNames || []),
       ...(streamFilter ? [streamFilter] : []),
-      ...(subName ? [subName, stream] : []),
+      ...(subNames ? [...subNames, stream] : []),
       ...(streamFilter ? [streamFilter] : [])
     ]
   );

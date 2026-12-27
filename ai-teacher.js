@@ -781,6 +781,16 @@ const STREAM_PLANS = {
     ],
     focus: 'Daily physical fitness + fluent English confidence + PCM basics = guaranteed sponsorship edge.'
   },
+  coding: {
+    title: '💻 Coding & Programming (Python / Java / C++ / C# / C / DSA) Plan',
+    daily: [
+      ['Morning (1.5 hrs)', 'Core language syntax & OOP concepts (Python / Java / C++ / C# / C)'],
+      ['Afternoon (1.5 hrs)', 'Hands-on coding + 3–5 DSA problems (Arrays, Strings, Trees, DP)'],
+      ['Evening (1 hr)', 'SQL / Web Dev project building & debugging practice'],
+      ['Night (30 min)', 'Revise time complexity, cheat sheets & DPP MCQs']
+    ],
+    focus: 'Sirf video mat dekho — **khud code likho, dry-run karo, aur daily 3 DSA problems solve karo**!'
+  },
   boards: {
     title: '🏫 Board Exam (Class 9–12) Topper Daily Plan',
     daily: [
@@ -901,6 +911,7 @@ function getStreamLabel(section) {
     medical: 'Medical / MBBS',
     bpharm: 'B.Pharm',
     'merchant-navy': 'Merchant Navy (IMU CET)',
+    coding: 'Coding & Programming',
     neet: 'NEET UG',
     jee: 'JEE (Mains & Adv)',
     boards: 'Board Classes (9–12)',
