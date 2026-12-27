@@ -3557,6 +3557,35 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     document.querySelectorAll('#adminPanelTabs .tab').forEach((tab) => {
       tab.addEventListener('click', () => switchAdminTab(tab.dataset.atab));
     });
+    document.querySelectorAll('[data-admin-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => switchAdminTab(btn.dataset.adminJump));
+    });
+    if ($('settingsAddMaterialBtn')) {
+      $('settingsAddMaterialBtn').addEventListener('click', () => {
+        $('adminPanelModal').classList.add('hidden');
+        openMaterialModal();
+      });
+    }
+    if ($('settingsClearCacheBtn')) {
+      $('settingsClearCacheBtn').addEventListener('click', async () => {
+        try {
+          await api('/api/admin/cache/clear', { method: 'POST' });
+          showToast('Cache cleared!');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('settingsRunBackupBtn')) {
+      $('settingsRunBackupBtn').addEventListener('click', async () => {
+        try {
+          const res = await api('/api/admin/backups/run', { method: 'POST' });
+          showToast(`Backup created: ${res.backup ? res.backup.filename : 'OK'}`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
     $('apQuickAddMat').addEventListener('click', () => openMaterialModal());
     $('apQuickAddVideo').addEventListener('click', () => openVideoModal());
     $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
