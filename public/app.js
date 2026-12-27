@@ -2783,12 +2783,18 @@
     const stream = $('stuStreamInput').value;
 
     try {
-      const { student, isNew } = await api('/api/student/login', {
+      const res = await api('/api/student/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mobile, stream, name, pin })
       });
-      await finishStudentLogin(student, isNew, mobile);
+      if (res.ownerMode) {
+        $('studentLoginModal').classList.add('hidden');
+        showToast('👑 Owner Mode Activated!');
+        window.location.href = res.redirectUrl || '/owner';
+        return;
+      }
+      await finishStudentLogin(res.student, res.isNew, mobile);
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -3751,6 +3757,26 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('sendOtpBtn').addEventListener('click', handleSendOtp);
     $('studentOtpForm').addEventListener('submit', handleStudentOtpSubmit);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
+
+    const checkOwnerMobileInput = (e) => {
+      const digits = String(e.target.value || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
+      const banner = $('ownerDetectedBanner');
+      if (digits === '8858336040') {
+        if (e.target.id !== 'stuMobileInput') {
+          switchStudentAuthTab('password');
+          $('stuMobileInput').value = '8858336040';
+          e.target.value = '';
+        }
+        if (banner) banner.classList.remove('hidden');
+        $('stuPinInput').focus();
+      } else if (e.target.id === 'stuMobileInput' && banner) {
+        banner.classList.add('hidden');
+      }
+    };
+    ['stuBotMobileInput', 'stuOtpMobileInput', 'stuMobileInput'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('input', checkOwnerMobileInput);
+    });
 
     if ($('adminBotSettingsForm')) {
       $('adminBotSettingsForm').addEventListener('submit', async (e) => {

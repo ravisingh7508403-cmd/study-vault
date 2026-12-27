@@ -291,6 +291,28 @@ db.exec(`
     duration_sec INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS user_activity_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_type TEXT NOT NULL DEFAULT 'guest',
+    actor_id INTEGER,
+    actor_name TEXT NOT NULL DEFAULT 'Guest',
+    actor_identifier TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL DEFAULT '',
+    target_id TEXT NOT NULL DEFAULT '',
+    target_title TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    ip_address TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_activity_created ON user_activity_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_activity_action ON user_activity_logs(action);
+  CREATE INDEX IF NOT EXISTS idx_activity_actor ON user_activity_logs(actor_type, actor_id);
 `);
 
 // Auto-seed StudyVolet DPP questions if table is empty
@@ -525,6 +547,18 @@ function verifyRecoveryKey(candidate) {
   const b = Buffer.from(stored, 'utf8');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
+}
+
+function verifyOwnerCredentials(candidate) {
+  const input = String(candidate || '');
+  if (!input) return false;
+  const envOwnerPass = (process.env.OWNER_PASSWORD || '').trim();
+  if (envOwnerPass) {
+    const a = Buffer.from(input, 'utf8');
+    const b = Buffer.from(envOwnerPass, 'utf8');
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return verifyAdminPassword(input) || verifyRecoveryKey(input.trim());
 }
 
 function getSessionSecret() {
@@ -2755,6 +2789,164 @@ const BACKUPS_DIR = process.env.BACKUPS_DIR
 const BACKUP_MAX_KEEP = Math.max(2, Number(process.env.BACKUP_MAX_KEEP || 14));
 const BACKUP_INTERVAL_MS = Math.max(60 * 1000, Number(process.env.BACKUP_INTERVAL_MS || 6 * 60 * 60 * 1000));
 
+function logUserActivity({
+  actorType = 'guest',
+  actorId = null,
+  actorName = 'Guest',
+  actorIdentifier = '',
+  action = 'page_visit',
+  targetType = '',
+  targetId = '',
+  targetTitle = '',
+  details = '',
+  ipAddress = '',
+  userAgent = '',
+  path = '',
+  method = ''
+} = {}) {
+  try {
+    const clip = (val, max = 300) => String(val == null ? '' : val).slice(0, max);
+    const detailsStr = typeof details === 'string' ? details : JSON.stringify(details || '');
+    db.prepare(
+      `INSERT INTO user_activity_logs (
+        actor_type, actor_id, actor_name, actor_identifier,
+        action, target_type, target_id, target_title,
+        details, ip_address, user_agent, path, method
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      clip(actorType || 'guest', 32),
+      Number.isInteger(Number(actorId)) && actorId !== null ? Number(actorId) : null,
+      clip(actorName || 'Guest', 120),
+      clip(actorIdentifier, 120),
+      clip(action || 'unknown', 64),
+      clip(targetType, 48),
+      clip(targetId, 64),
+      clip(targetTitle, 200),
+      clip(detailsStr, 1000),
+      clip(ipAddress, 64),
+      clip(userAgent, 250),
+      clip(path, 250),
+      clip(method, 16)
+    );
+  } catch {
+    // Activity logging should never break primary request flow
+  }
+}
+
+function listUserActivityLogs({
+  limit = 100,
+  offset = 0,
+  action = '',
+  actorType = '',
+  search = ''
+} = {}) {
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+  const where = [];
+  const params = [];
+
+  if (action && action !== 'all') {
+    where.push('action = ?');
+    params.push(String(action).trim());
+  }
+  if (actorType && actorType !== 'all') {
+    where.push('actor_type = ?');
+    params.push(String(actorType).trim());
+  }
+  if (search && String(search).trim()) {
+    const q = `%${escapeLike(String(search).trim())}%`;
+    where.push("(actor_name LIKE ? ESCAPE '\\' OR actor_identifier LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR target_title LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\' OR ip_address LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')");
+    params.push(q, q, q, q, q, q, q);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const total = db.prepare(`SELECT COUNT(*) AS cnt FROM user_activity_logs ${whereSql}`).get(...params).cnt;
+  const items = db
+    .prepare(
+      `SELECT id, actor_type, actor_id, actor_name, actor_identifier,
+              action, target_type, target_id, target_title,
+              details, ip_address, user_agent, path, method, created_at
+       FROM user_activity_logs
+       ${whereSql}
+       ORDER BY id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...params, safeLimit, safeOffset);
+
+  return { total, items };
+}
+
+function getUserActivitySummary() {
+  const totalEvents = db.prepare('SELECT COUNT(*) AS cnt FROM user_activity_logs').get().cnt;
+  const eventsLast24h = db
+    .prepare("SELECT COUNT(*) AS cnt FROM user_activity_logs WHERE created_at >= datetime('now', '-24 hours')")
+    .get().cnt;
+  const eventsLast1h = db
+    .prepare("SELECT COUNT(*) AS cnt FROM user_activity_logs WHERE created_at >= datetime('now', '-1 hour')")
+    .get().cnt;
+  const activeStudents24h = db
+    .prepare("SELECT COUNT(*) AS cnt FROM students WHERE last_seen_at >= datetime('now', '-24 hours')")
+    .get().cnt;
+  const totalStudents = db.prepare('SELECT COUNT(*) AS cnt FROM students').get().cnt;
+
+  const topActions = db
+    .prepare(
+      `SELECT action, COUNT(*) AS count
+       FROM user_activity_logs
+       GROUP BY action
+       ORDER BY count DESC
+       LIMIT 10`
+    )
+    .all();
+
+  const actorBreakdown = db
+    .prepare(
+      `SELECT actor_type, COUNT(*) AS count
+       FROM user_activity_logs
+       GROUP BY actor_type
+       ORDER BY count DESC`
+    )
+    .all();
+
+  const recentStudents = db
+    .prepare(
+      `SELECT id, name, mobile, stream, created_at, last_seen_at
+       FROM students
+       ORDER BY last_seen_at DESC, id DESC
+       LIMIT 25`
+    )
+    .all()
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      mobile_masked: maskMobile(s.mobile),
+      stream: s.stream,
+      created_at: s.created_at,
+      last_seen_at: s.last_seen_at
+    }));
+
+  return {
+    totalEvents,
+    eventsLast24h,
+    eventsLast1h,
+    activeStudents24h,
+    totalStudents,
+    topActions,
+    actorBreakdown,
+    recentStudents
+  };
+}
+
+function clearUserActivityLogs(olderThanDays = null) {
+  if (olderThanDays !== null && Number.isFinite(Number(olderThanDays)) && Number(olderThanDays) > 0) {
+    const days = Math.floor(Number(olderThanDays));
+    return db
+      .prepare(`DELETE FROM user_activity_logs WHERE created_at < datetime('now', '-' || ? || ' days')`)
+      .run(days).changes;
+  }
+  return db.prepare('DELETE FROM user_activity_logs').run().changes;
+}
+
 function checkpointWal() {
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -2858,6 +3050,7 @@ module.exports = {
   getSetting,
   setSetting,
   verifyAdminPassword,
+  verifyOwnerCredentials,
   updateAdminPassword,
   getRecoveryKey,
   regenerateRecoveryKey,
@@ -2905,6 +3098,7 @@ module.exports = {
   getStats,
   listPublicForSitemap,
   VALID_STREAMS,
+  normalizeMobile,
   createStudentOtp,
   verifyStudentOtpAndLogin,
   loginOrRegisterStudent,
@@ -2953,5 +3147,9 @@ module.exports = {
   createAutoBackup,
   restoreAutoBackup,
   startBackupScheduler,
-  checkpointWal
+  checkpointWal,
+  logUserActivity,
+  listUserActivityLogs,
+  getUserActivitySummary,
+  clearUserActivityLogs
 };

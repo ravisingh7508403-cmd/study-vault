@@ -276,3 +276,106 @@ test('Idempotency-Key replays mutation response without duplicating records', as
     headers: { Cookie: adminCookie }
   });
 });
+
+test('Owner login page, owner-only auth, and user activity monitoring work end-to-end', async () => {
+  // 1. /owner serves the dedicated developer/owner login page
+  const pageRes = await fetch(`${BASE_URL}/owner`);
+  assert.equal(pageRes.status, 200);
+  const pageHtml = await pageRes.text();
+  assert.match(pageHtml, /Owner Console Login/);
+
+  // 2. Unauthenticated request to /api/owner/activity is rejected with 401
+  const unauthRes = await fetch(`${BASE_URL}/api/owner/activity`);
+  assert.equal(unauthRes.status, 401);
+
+  // 3. Regular admin/staff cookie without sv_owner cookie is rejected with 403
+  const staffOnlyRes = await fetch(`${BASE_URL}/api/owner/activity`, {
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(staffOnlyRes.status, 403);
+
+  // 4. Wrong owner password fails with 401
+  const badLogin = await fetch(`${BASE_URL}/api/owner/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'wrong-owner-password' })
+  });
+  assert.equal(badLogin.status, 401);
+
+  // 5. Valid owner password succeeds and sets sv_owner HttpOnly Strict cookie
+  const ownerLogin = await fetch(`${BASE_URL}/api/owner/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'test-admin-password' })
+  });
+  assert.equal(ownerLogin.status, 200);
+  const ownerSetCookie = ownerLogin.headers.get('set-cookie') || '';
+  assert.match(ownerSetCookie, /sv_owner=/);
+  assert.match(ownerSetCookie, /HttpOnly/i);
+  assert.match(ownerSetCookie, /SameSite=Strict/i);
+  const ownerCookie = ownerSetCookie.split(';')[0];
+
+  // 6. Trigger a tracked user activity (student login + activity track)
+  const stuRes = await fetch(`${BASE_URL}/api/student/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mobile: '9876543210',
+      stream: 'neet',
+      name: 'Activity Test Student',
+      pin: '1234'
+    })
+  });
+  assert.equal(stuRes.status, 200);
+
+  await fetch(`${BASE_URL}/api/activity/track`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'page_visit',
+      targetType: 'tab',
+      targetTitle: 'DPP Practice',
+      details: 'Opened NEET DPP'
+    })
+  });
+
+  // 7. Owner can view summary and filtered activity logs
+  const actRes = await fetch(`${BASE_URL}/api/owner/activity?search=Activity+Test+Student`, {
+    headers: { Cookie: ownerCookie }
+  });
+  assert.equal(actRes.status, 200);
+  const actData = await actRes.json();
+  assert.ok(actData.summary.totalEvents >= 3);
+  assert.ok(actData.logs.items.some((item) => item.actor_name === 'Activity Test Student'));
+
+  // 8. Owner logout clears session
+  const logoutRes = await fetch(`${BASE_URL}/api/owner/logout`, {
+    method: 'POST',
+    headers: { Cookie: ownerCookie }
+  });
+  assert.equal(logoutRes.status, 200);
+  const logoutBody = await logoutRes.json();
+  assert.equal(logoutBody.authenticated, false);
+
+  // 9. Entering owner mobile 8858336040 with wrong PIN fails with 401
+  const badOwnerMobile = await fetch(`${BASE_URL}/api/student/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobile: '8858336040', stream: 'neet', pin: '0000' })
+  });
+  assert.equal(badOwnerMobile.status, 401);
+
+  // 10. Entering owner mobile 8858336040 with valid owner secret PIN activates Owner Mode directly
+  const goodOwnerMobile = await fetch(`${BASE_URL}/api/student/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobile: '+91 8858336040', stream: 'neet', pin: 'test-admin-password' })
+  });
+  assert.equal(goodOwnerMobile.status, 200);
+  const goodOwnerData = await goodOwnerMobile.json();
+  assert.equal(goodOwnerData.ownerMode, true);
+  assert.equal(goodOwnerData.redirectUrl, '/owner');
+  const setCookies = goodOwnerMobile.headers.getSetCookie();
+  assert.ok(setCookies.some((c) => c.startsWith('sv_owner=')));
+  assert.ok(setCookies.some((c) => c.startsWith('sv_admin=')));
+});

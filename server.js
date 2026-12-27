@@ -18,8 +18,11 @@ const UPLOADS_DIR = process.env.UPLOADS_DIR
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const COOKIE_NAME = 'sv_admin';
+const OWNER_COOKIE_NAME = 'sv_owner';
 const STUDENT_COOKIE_NAME = 'sv_student';
+const OWNER_MOBILE = db.normalizeMobile(process.env.OWNER_MOBILE || '8858336040');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const OWNER_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const STUDENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const authAttempts = new Map();
 
@@ -287,6 +290,94 @@ function getStaffSession(req) {
   return verifySessionToken(cookies[COOKIE_NAME]);
 }
 
+function createOwnerToken() {
+  const exp = Date.now() + OWNER_SESSION_TTL_MS;
+  const payload = `owner.${exp}`;
+  const sig = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(payload)
+    .digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function verifyOwnerToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [role, expStr, sig] = parts;
+  if (role !== 'owner') return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() > exp) return null;
+
+  const expected = crypto
+    .createHmac('sha256', db.getSessionSecret())
+    .update(`${role}.${expStr}`)
+    .digest('hex');
+
+  const sigBuf = Buffer.from(sig, 'hex');
+  const expBuf = Buffer.from(expected, 'hex');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  return { role: 'owner', username: 'developer' };
+}
+
+function getOwnerSession(req) {
+  const cookies = parseCookies(req);
+  return verifyOwnerToken(cookies[OWNER_COOKIE_NAME]);
+}
+
+function requireOwner(req, res) {
+  const owner = getOwnerSession(req);
+  if (owner) return owner;
+  const staff = getStaffSession(req);
+  if (staff) {
+    sendError(res, 403, 'Forbidden: Developer/Owner access only.');
+    return null;
+  }
+  sendError(res, 401, 'Owner authentication required.');
+  return null;
+}
+
+function recordActivity(req, action, opts = {}) {
+  const auth = opts.auth || getAuthContext(req);
+  let actorType = auth.role || 'guest';
+  let actorId = null;
+  let actorName = 'Guest';
+  let actorIdentifier = '';
+
+  if (opts.actorType) {
+    actorType = opts.actorType;
+    actorId = opts.actorId ?? null;
+    actorName = opts.actorName || actorType;
+    actorIdentifier = opts.actorIdentifier || '';
+  } else if (auth.staff) {
+    actorType = auth.staff.role;
+    actorId = auth.staff.id;
+    actorName = auth.staff.username;
+    actorIdentifier = `staff:${auth.staff.role}`;
+  } else if (auth.student) {
+    actorType = 'student';
+    actorId = auth.student.id;
+    actorName = auth.student.name;
+    actorIdentifier = `${auth.student.mobile_masked || ''} (${auth.student.stream || ''})`.trim();
+  }
+
+  db.logUserActivity({
+    actorType,
+    actorId,
+    actorName,
+    actorIdentifier,
+    action,
+    targetType: opts.targetType || '',
+    targetId: opts.targetId != null ? String(opts.targetId) : '',
+    targetTitle: opts.targetTitle || '',
+    details: opts.details || '',
+    ipAddress: getClientIp(req),
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+    path: opts.path || req.url || '',
+    method: req.method || ''
+  });
+}
+
 function isAdminRequest(req) {
   return Boolean(getStaffSession(req));
 }
@@ -343,7 +434,7 @@ function isSecureRequest(req) {
 
 function cookieHeader(req, value, maxAgeSeconds, name = COOKIE_NAME) {
   const isSecure = isSecureRequest(req);
-  const sameSite = name === COOKIE_NAME ? 'Strict' : 'Lax';
+  const sameSite = (name === COOKIE_NAME || name === OWNER_COOKIE_NAME) ? 'Strict' : 'Lax';
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
@@ -590,6 +681,7 @@ function getRateLimitRule(pathname, method) {
     [
       '/api/auth/login',
       '/api/auth/recover',
+      '/api/owner/login',
       '/api/student/send-otp',
       '/api/student/verify-otp',
       '/api/student/login',
@@ -711,6 +803,123 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  // Developer / Owner Exclusive Auth & Activity Monitor
+  if (pathname === '/api/owner/session' && method === 'GET') {
+    const owner = getOwnerSession(req);
+    sendJson(res, 200, {
+      authenticated: Boolean(owner),
+      owner: owner || null
+    });
+    return true;
+  }
+
+  if (pathname === '/api/owner/login' && method === 'POST') {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(ip);
+    if (!limit.allowed) {
+      sendError(res, 429, `Too many failed attempts. Try again in ${limit.retryAfterSec}s.`);
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const credential = String(body.password || body.ownerKey || body.key || '');
+    if (!db.verifyOwnerCredentials(credential)) {
+      recordFailedAuth(ip);
+      recordActivity(req, 'owner_login_failed', {
+        actorType: 'guest',
+        actorName: 'Unknown',
+        targetType: 'auth',
+        details: 'Invalid developer/owner credential'
+      });
+      sendError(res, 401, 'Invalid Owner password or Developer key.');
+      return true;
+    }
+
+    authAttempts.delete(ip);
+    const token = createOwnerToken();
+    recordActivity(req, 'owner_login', {
+      actorType: 'owner',
+      actorName: 'developer',
+      actorIdentifier: 'owner',
+      targetType: 'auth',
+      details: 'Developer/Owner logged in'
+    });
+    sendJson(
+      res,
+      200,
+      {
+        authenticated: true,
+        owner: { role: 'owner', username: 'developer' }
+      },
+      { 'Set-Cookie': cookieHeader(req, token, Math.floor(OWNER_SESSION_TTL_MS / 1000), OWNER_COOKIE_NAME) }
+    );
+    return true;
+  }
+
+  if (pathname === '/api/owner/logout' && method === 'POST') {
+    const owner = getOwnerSession(req);
+    if (owner) {
+      recordActivity(req, 'owner_logout', {
+        actorType: 'owner',
+        actorName: 'developer',
+        actorIdentifier: 'owner',
+        targetType: 'auth'
+      });
+    }
+    sendJson(
+      res,
+      200,
+      { authenticated: false },
+      { 'Set-Cookie': cookieHeader(req, '', 0, OWNER_COOKIE_NAME) }
+    );
+    return true;
+  }
+
+  if (pathname === '/api/owner/activity' && method === 'GET') {
+    if (!requireOwner(req, res)) return true;
+    const limit = Number(urlObj.searchParams.get('limit') || 100);
+    const offset = Number(urlObj.searchParams.get('offset') || 0);
+    const action = urlObj.searchParams.get('action') || '';
+    const actorType = urlObj.searchParams.get('actorType') || '';
+    const search = urlObj.searchParams.get('search') || '';
+    sendJson(res, 200, {
+      summary: db.getUserActivitySummary(),
+      logs: db.listUserActivityLogs({ limit, offset, action, actorType, search })
+    });
+    return true;
+  }
+
+  if (pathname === '/api/owner/activity/clear' && method === 'POST') {
+    if (!requireOwner(req, res)) return true;
+    const body = await readJsonBody(req);
+    const olderThanDays = body.olderThanDays != null ? Number(body.olderThanDays) : null;
+    const deleted = db.clearUserActivityLogs(olderThanDays);
+    recordActivity(req, 'owner_clear_logs', {
+      actorType: 'owner',
+      actorName: 'developer',
+      actorIdentifier: 'owner',
+      details: `Cleared ${deleted} activity logs`
+    });
+    sendJson(res, 200, { deleted });
+    return true;
+  }
+
+  if (pathname === '/api/activity/track' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const action = String(body.action || 'page_visit').trim().slice(0, 64);
+    if (action) {
+      recordActivity(req, action, {
+        targetType: String(body.targetType || 'page').slice(0, 48),
+        targetId: body.targetId != null ? String(body.targetId).slice(0, 64) : '',
+        targetTitle: String(body.targetTitle || '').slice(0, 200),
+        details: body.details ? String(body.details).slice(0, 500) : '',
+        path: String(body.path || pathname).slice(0, 200)
+      });
+    }
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
   // Auth
   if (pathname === '/api/auth' && method === 'GET') {
     sendJson(res, 200, {
@@ -743,6 +952,13 @@ async function handleApi(req, res, urlObj) {
       }
       authAttempts.delete(ip);
       const token = createSessionToken(staffUser);
+      recordActivity(req, 'staff_login', {
+        actorType: staffUser.role,
+        actorId: staffUser.id,
+        actorName: staffUser.username,
+        actorIdentifier: `staff:${staffUser.role}`,
+        targetType: 'auth'
+      });
       sendJson(
         res,
         200,
@@ -765,6 +981,12 @@ async function handleApi(req, res, urlObj) {
 
     authAttempts.delete(ip);
     const token = createSessionToken();
+    recordActivity(req, 'admin_login', {
+      actorType: 'admin',
+      actorName: 'superadmin',
+      actorIdentifier: 'staff:admin',
+      targetType: 'auth'
+    });
     sendJson(
       res,
       200,
@@ -1625,6 +1847,14 @@ async function handleApi(req, res, urlObj) {
       });
       authAttempts.delete(ip);
       const token = createStudentToken(student);
+      recordActivity(req, isNew ? 'student_register' : 'student_login', {
+        actorType: 'student',
+        actorId: student.id,
+        actorName: student.name,
+        actorIdentifier: `${student.mobile_masked || ''} (${student.stream || ''})`,
+        targetType: 'auth',
+        details: `Stream: ${student.stream}`
+      });
       sendJson(
         res,
         200,
@@ -1646,6 +1876,49 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const body = await readJsonBody(req);
+    if (db.normalizeMobile(body.mobile) === OWNER_MOBILE) {
+      const secretPin = String(body.pin || '');
+      if (!db.verifyOwnerCredentials(secretPin)) {
+        recordFailedAuth(ip);
+        recordActivity(req, 'owner_login_failed', {
+          actorType: 'guest',
+          actorName: 'Owner Mobile Attempt',
+          actorIdentifier: OWNER_MOBILE,
+          targetType: 'auth',
+          details: 'Invalid Owner Secret PIN via mobile login'
+        });
+        sendError(res, 401, 'Invalid Owner Secret PIN.');
+        return true;
+      }
+      authAttempts.delete(ip);
+      const ownerToken = createOwnerToken();
+      const adminToken = createSessionToken();
+      recordActivity(req, 'owner_login', {
+        actorType: 'owner',
+        actorName: 'developer',
+        actorIdentifier: OWNER_MOBILE,
+        targetType: 'auth',
+        details: 'Direct Owner Mode activated via owner mobile'
+      });
+      sendJson(
+        res,
+        200,
+        {
+          ownerMode: true,
+          redirectUrl: '/owner',
+          isAdmin: true,
+          role: 'admin',
+          username: 'superadmin'
+        },
+        {
+          'Set-Cookie': [
+            cookieHeader(req, ownerToken, Math.floor(OWNER_SESSION_TTL_MS / 1000), OWNER_COOKIE_NAME),
+            cookieHeader(req, adminToken, Math.floor(SESSION_TTL_MS / 1000), COOKIE_NAME)
+          ]
+        }
+      );
+      return true;
+    }
     try {
       const { student, isNew } = db.loginOrRegisterStudent({
         mobile: body.mobile,
@@ -1655,6 +1928,14 @@ async function handleApi(req, res, urlObj) {
       });
       authAttempts.delete(ip);
       const token = createStudentToken(student);
+      recordActivity(req, isNew ? 'student_register' : 'student_login', {
+        actorType: 'student',
+        actorId: student.id,
+        actorName: student.name,
+        actorIdentifier: `${student.mobile_masked || ''} (${student.stream || ''})`,
+        targetType: 'auth',
+        details: `Stream: ${student.stream}`
+      });
       sendJson(
         res,
         200,
@@ -1739,6 +2020,16 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (pathname === '/api/student/logout' && method === 'POST') {
+    const student = getStudentRequest(req);
+    if (student) {
+      recordActivity(req, 'student_logout', {
+        actorType: 'student',
+        actorId: student.id,
+        actorName: student.name,
+        actorIdentifier: `${student.mobile_masked || ''} (${student.stream || ''})`,
+        targetType: 'auth'
+      });
+    }
     sendJson(
       res,
       200,
@@ -1776,6 +2067,11 @@ async function handleApi(req, res, urlObj) {
         plan: body.plan || 'yearly',
         paymentRef: body.payment_ref || ''
       });
+      recordActivity(req, 'subscription_request', {
+        targetType: 'subscription',
+        targetTitle: `${student.stream} (${body.plan || 'yearly'})`,
+        details: body.payment_ref ? `Ref: ${String(body.payment_ref).slice(0, 60)}` : ''
+      });
       sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
     } catch (err) {
       sendError(res, 400, err.message);
@@ -1795,6 +2091,11 @@ async function handleApi(req, res, urlObj) {
         studentId: student.id,
         stream: student.stream,
         code: body.code
+      });
+      recordActivity(req, 'subscription_redeem', {
+        targetType: 'subscription',
+        targetTitle: `${student.stream} key redeemed`,
+        details: `Code: ${String(body.code || '').slice(0, 16)}`
       });
       sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
     } catch (err) {
@@ -1924,6 +2225,11 @@ async function handleApi(req, res, urlObj) {
       answers: Array.isArray(body.answers) ? body.answers : [],
       duration_sec: Number(body.duration_sec) || 0
     });
+    recordActivity(req, 'dpp_submit', {
+      targetType: 'dpp',
+      targetTitle: `${String(body.stream || (student ? student.stream : 'general'))} DPP`,
+      details: `Score: ${result.correct_count ?? 0}/${result.total_questions ?? 0} (${result.score_pct ?? 0}%)`
+    });
     sendJson(res, 200, result);
     return true;
   }
@@ -1947,6 +2253,11 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const student = getStudentRequest(req);
+    recordActivity(req, 'ai_ask', {
+      targetType: 'ai',
+      targetTitle: `${section} (${mode})`,
+      details: question.slice(0, 180)
+    });
     if (history.length === 0 && !quizContext) {
       const qHash = crypto.createHash('sha256').update(question.toLowerCase()).digest('hex').slice(0, 24);
       const aiKey = `ai:${section}:${mode}:${qHash}`;
@@ -2159,6 +2470,13 @@ async function handleApi(req, res, urlObj) {
       q: urlObj.searchParams.get('q') || undefined,
       sort: urlObj.searchParams.get('sort') || undefined
     };
+    if (filters.q && filters.q.trim()) {
+      recordActivity(req, 'search_materials', {
+        targetType: 'search',
+        targetTitle: filters.q.trim().slice(0, 120),
+        details: `Stream: ${lockedStream || 'all'}`
+      });
+    }
     const cacheKey = [
       'materials',
       isAdmin ? 'admin' : 'pub',
@@ -2233,6 +2551,12 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     const updated = db.updateMaterial(id, { mark_read: true });
+    recordActivity(req, 'view_material', {
+      targetType: 'material',
+      targetId: String(id),
+      targetTitle: mat.title || `Material #${id}`,
+      details: `Type: ${mat.type || 'note'}`
+    });
     await cache.invalidatePrefix('materials:', `material:${id}:`);
     sendJson(res, 200, { material: updated });
     return true;
@@ -2435,12 +2759,21 @@ const server = http.createServer(async (req, res) => {
       if (!fs.existsSync(target)) {
         await supabaseSync.restoreFileIfMissing(rel, target);
       }
+      recordActivity(req, wantsDownload ? 'download_file' : 'view_file', {
+        targetType: 'file',
+        targetId: mat ? String(mat.id) : '',
+        targetTitle: (mat && mat.title) || path.basename(target),
+        details: rel
+      });
       serveFile(res, target, { downloadName });
       return;
     }
 
     let relPath = decodeURIComponent(urlObj.pathname);
     if (relPath === '/') relPath = '/index.html';
+    if (relPath === '/owner' || relPath === '/owner/' || relPath === '/developer' || relPath === '/developer/') {
+      relPath = '/owner.html';
+    }
     if (relPath === '/StudyVault.apk') relPath = '/StudyVolet.apk';
     const target = path.resolve(PUBLIC_DIR, '.' + relPath);
     if (!target.startsWith(PUBLIC_DIR + path.sep) && target !== path.join(PUBLIC_DIR, 'index.html')) {

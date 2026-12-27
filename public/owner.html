@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Developer / Owner Login — StudyVolet Activity Monitor</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0f1117">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --surface: #131722;
+      --surface-2: #1b2131;
+      --border: #272f45;
+      --text: #eef1f8;
+      --text-muted: #93a0b8;
+      --primary: #6366f1;
+      --primary-hover: #818cf8;
+      --primary-soft: rgba(99, 102, 241, 0.16);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --info: #38bdf8;
+      --radius: 12px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100vh;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Login View */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.14), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.08), transparent 40%),
+        var(--bg);
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .dev-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    .login-card h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .login-sub {
+      margin: 0 0 22px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #cbd5e1;
+    }
+
+    .input-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    input[type="password"],
+    input[type="text"],
+    select {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--primary);
+    }
+
+    .toggle-vis {
+      position: absolute;
+      right: 10px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      padding: 4px 6px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-block { width: 100%; }
+
+    .btn-ghost {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover { border-color: #475569; }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.24); }
+
+    .btn-sm { padding: 7px 12px; font-size: 12.5px; border-radius: 8px; }
+
+    .alert-error {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+
+    .back-link {
+      display: block;
+      text-align: center;
+      margin-top: 18px;
+      color: var(--text-muted);
+      font-size: 13px;
+      text-decoration: none;
+    }
+    .back-link:hover { color: var(--text); }
+
+    /* Dashboard View */
+    .dash-container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 18px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .topbar h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 700;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 330px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .panel-header h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .filters-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    .filters-bar input { flex: 1; min-width: 200px; }
+    .filters-bar select { width: auto; min-width: 150px; }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--text-muted);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      background: var(--surface-2);
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .pill-student { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+    .pill-owner { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
+    .pill-admin { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .pill-moderator, .pill-teacher { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .pill-guest { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+
+    .pill-action {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+    }
+
+    .muted { color: var(--text-muted); font-size: 12px; }
+
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .side-list {
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .side-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .side-item:last-child { border-bottom: none; padding-bottom: 0; }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      margin-right: 6px;
+      box-shadow: 0 0 8px var(--success);
+    }
+  </style>
+</head>
+<body>
+  <!-- Owner Login Screen -->
+  <div id="loginView" class="login-wrap">
+    <div class="login-card">
+      <div class="dev-badge">🔐 Developer / Owner Only</div>
+      <h1>Owner Console Login</h1>
+      <p class="login-sub">
+        Yeh page sirf <strong>StudyVolet Developer &amp; Owner</strong> ke liye hai. Yahan se har student aur user ki real-time activity monitor kar sakte hain.
+      </p>
+
+      <div id="loginError" class="alert-error hidden"></div>
+
+      <form id="ownerLoginForm">
+        <div class="form-group">
+          <label for="ownerCredential">Owner Password ya Developer Key</label>
+          <div class="input-row">
+            <input
+              id="ownerCredential"
+              type="password"
+              placeholder="Enter Owner Password / Recovery Key"
+              autocomplete="current-password"
+              required
+            >
+            <button type="button" id="toggleVisBtn" class="toggle-vis">Show</button>
+          </div>
+        </div>
+        <button type="submit" id="loginBtn" class="btn btn-primary btn-block">
+          Unlock Activity Monitor
+        </button>
+      </form>
+
+      <a href="/" class="back-link">← Back to StudyVolet App</a>
+    </div>
+  </div>
+
+  <!-- Owner Activity Dashboard -->
+  <div id="dashView" class="dash-container hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="dev-badge" style="margin-bottom:0;">⚡ Developer / Owner</span>
+        <h2>StudyVolet User Activity Monitor</h2>
+      </div>
+      <div class="topbar-actions">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="autoRefreshChk" checked>
+          <span class="live-dot"></span>Live (10s)
+        </label>
+        <button id="refreshBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+        <button id="clearOldBtn" class="btn btn-ghost btn-sm">🧹 Clear &gt;30d</button>
+        <a href="/" class="btn btn-ghost btn-sm">🏠 App</a>
+        <button id="logoutBtn" class="btn btn-danger btn-sm">Logout</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Logged Events</div>
+        <div class="kpi-value" id="kpiTotalEvents">0</div>
+        <div class="kpi-sub">All recorded user actions</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Last 24 Hours</div>
+        <div class="kpi-value" id="kpi24h">0</div>
+        <div class="kpi-sub">Events in past 24h</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Last 1 Hour</div>
+        <div class="kpi-value" id="kpi1h">0</div>
+        <div class="kpi-sub">Recent live activity</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Active Students (24h)</div>
+        <div class="kpi-value" id="kpiActiveStudents">0</div>
+        <div class="kpi-sub" id="kpiTotalStudents">Total students: 0</div>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <!-- Activity Logs Table -->
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Live User Activity Feed</h3>
+          <span class="muted" id="feedCountLabel">0 events</span>
+        </div>
+        <div class="filters-bar">
+          <input type="text" id="searchInput" placeholder="Search user, mobile, IP, material, AI question...">
+          <select id="actorFilter">
+            <option value="all">All Roles</option>
+            <option value="student">Students</option>
+            <option value="admin">Admin</option>
+            <option value="moderator">Moderator</option>
+            <option value="teacher">Teacher</option>
+            <option value="owner">Owner</option>
+            <option value="guest">Guest</option>
+          </select>
+          <select id="actionFilter">
+            <option value="all">All Actions</option>
+            <option value="student_login">Student Login</option>
+            <option value="student_register">Student Register</option>
+            <option value="student_logout">Student Logout</option>
+            <option value="view_material">View Material</option>
+            <option value="download_file">Download File</option>
+            <option value="view_file">View File</option>
+            <option value="dpp_submit">DPP Submit</option>
+            <option value="ai_ask">AI Ask</option>
+            <option value="search_materials">Search</option>
+            <option value="subscription_request">Subscription Request</option>
+            <option value="subscription_redeem">Key Redeem</option>
+            <option value="admin_login">Admin Login</option>
+            <option value="staff_login">Staff Login</option>
+            <option value="owner_login">Owner Login</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>User / Role</th>
+                <th>Action</th>
+                <th>Target &amp; Details</th>
+                <th>IP / Route</th>
+              </tr>
+            </thead>
+            <tbody id="logsTbody">
+              <tr><td colspan="5" class="muted">Loading activity...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination">
+          <span id="pageInfo">Page 1</span>
+          <div style="display:flex;gap:8px;">
+            <button id="prevPageBtn" class="btn btn-ghost btn-sm" disabled>← Prev</button>
+            <button id="nextPageBtn" class="btn btn-ghost btn-sm" disabled>Next →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar: Top Actions & Recent Students -->
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="panel">
+          <div class="panel-header"><h3>Top Actions</h3></div>
+          <div class="side-list" id="topActionsList">
+            <div class="muted">No actions yet</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Recent Active Students</h3></div>
+          <div class="side-list" id="recentStudentsList">
+            <div class="muted">No students yet</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const loginView = document.getElementById('loginView');
+    const dashView = document.getElementById('dashView');
+    const loginError = document.getElementById('loginError');
+    const ownerLoginForm = document.getElementById('ownerLoginForm');
+    const ownerCredential = document.getElementById('ownerCredential');
+    const toggleVisBtn = document.getElementById('toggleVisBtn');
+
+    const searchInput = document.getElementById('searchInput');
+    const actorFilter = document.getElementById('actorFilter');
+    const actionFilter = document.getElementById('actionFilter');
+    const autoRefreshChk = document.getElementById('autoRefreshChk');
+
+    let currentOffset = 0;
+    const PAGE_SIZE = 50;
+    let totalLogs = 0;
+    let refreshTimer = null;
+    let searchDebounce = null;
+
+    function esc(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso.endsWith('Z') ? iso : iso.replace(' ', 'T') + 'Z');
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleString();
+    }
+
+    toggleVisBtn.addEventListener('click', () => {
+      const isPass = ownerCredential.type === 'password';
+      ownerCredential.type = isPass ? 'text' : 'password';
+      toggleVisBtn.textContent = isPass ? 'Hide' : 'Show';
+    });
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function showLogin(msg = '') {
+      dashView.classList.add('hidden');
+      loginView.classList.remove('hidden');
+      if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+      if (msg) {
+        loginError.textContent = msg;
+        loginError.classList.remove('hidden');
+      } else {
+        loginError.classList.add('hidden');
+      }
+    }
+
+    function showDash() {
+      loginView.classList.add('hidden');
+      dashView.classList.remove('hidden');
+      loadActivity();
+      startAutoRefresh();
+    }
+
+    function startAutoRefresh() {
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => {
+        if (autoRefreshChk.checked && !dashView.classList.contains('hidden')) {
+          loadActivity();
+        }
+      }, 10000);
+    }
+
+    async function checkSession() {
+      try {
+        const data = await api('/api/owner/session');
+        if (data.authenticated) {
+          showDash();
+        } else {
+          showLogin();
+        }
+      } catch {
+        showLogin();
+      }
+    }
+
+    ownerLoginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.classList.add('hidden');
+      try {
+        await api('/api/owner/login', {
+          method: 'POST',
+          body: JSON.stringify({ password: ownerCredential.value })
+        });
+        ownerCredential.value = '';
+        showDash();
+      } catch (err) {
+        loginError.textContent = err.message || 'Authentication failed.';
+        loginError.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await api('/api/owner/logout', { method: 'POST' }).catch(() => {});
+      showLogin();
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', () => loadActivity());
+
+    document.getElementById('clearOldBtn').addEventListener('click', async () => {
+      if (!confirm('Clear activity logs older than 30 days?')) return;
+      try {
+        const res = await api('/api/owner/activity/clear', {
+          method: 'POST',
+          body: JSON.stringify({ olderThanDays: 30 })
+        });
+        alert(`Cleared ${res.deleted} old log entries.`);
+        loadActivity();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    [actorFilter, actionFilter].forEach((el) => {
+      el.addEventListener('change', () => {
+        currentOffset = 0;
+        loadActivity();
+      });
+    });
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        currentOffset = 0;
+        loadActivity();
+      }, 280);
+    });
+
+    document.getElementById('prevPageBtn').addEventListener('click', () => {
+      currentOffset = Math.max(0, currentOffset - PAGE_SIZE);
+      loadActivity();
+    });
+
+    document.getElementById('nextPageBtn').addEventListener('click', () => {
+      if (currentOffset + PAGE_SIZE < totalLogs) {
+        currentOffset += PAGE_SIZE;
+        loadActivity();
+      }
+    });
+
+    async function loadActivity() {
+      try {
+        const params = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String(currentOffset),
+          actorType: actorFilter.value,
+          action: actionFilter.value,
+          search: searchInput.value.trim()
+        });
+        const data = await api(`/api/owner/activity?${params.toString()}`);
+        renderSummary(data.summary);
+        renderLogs(data.logs);
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) {
+          showLogin('Owner session expired. Please login again.');
+        }
+      }
+    }
+
+    function renderSummary(summary) {
+      if (!summary) return;
+      document.getElementById('kpiTotalEvents').textContent = summary.totalEvents ?? 0;
+      document.getElementById('kpi24h').textContent = summary.eventsLast24h ?? 0;
+      document.getElementById('kpi1h').textContent = summary.eventsLast1h ?? 0;
+      document.getElementById('kpiActiveStudents').textContent = summary.activeStudents24h ?? 0;
+      document.getElementById('kpiTotalStudents').textContent = `Total students: ${summary.totalStudents ?? 0}`;
+
+      const topEl = document.getElementById('topActionsList');
+      if (!summary.topActions || summary.topActions.length === 0) {
+        topEl.innerHTML = '<div class="muted">No activity recorded yet.</div>';
+      } else {
+        topEl.innerHTML = summary.topActions
+          .map((a) => `<div class="side-item"><span class="pill pill-action">${esc(a.action)}</span><strong>${a.count}</strong></div>`)
+          .join('');
+      }
+
+      const stuEl = document.getElementById('recentStudentsList');
+      if (!summary.recentStudents || summary.recentStudents.length === 0) {
+        stuEl.innerHTML = '<div class="muted">No students registered yet.</div>';
+      } else {
+        stuEl.innerHTML = summary.recentStudents
+          .map(
+            (s) => `
+            <div class="side-item" style="flex-direction:column;align-items:flex-start;gap:2px;">
+              <div style="display:flex;justify-content:space-between;width:100%;">
+                <strong>${esc(s.name)}</strong>
+                <span class="pill pill-student">${esc(s.stream)}</span>
+              </div>
+              <div class="muted">${esc(s.mobile_masked)} • Last seen: ${esc(fmtTime(s.last_seen_at))}</div>
+            </div>`
+          )
+          .join('');
+      }
+    }
+
+    function renderLogs(logs) {
+      totalLogs = logs.total || 0;
+      document.getElementById('feedCountLabel').textContent = `${totalLogs} matching events`;
+
+      const tbody = document.getElementById('logsTbody');
+      if (!logs.items || logs.items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">No activity logs match your filter.</td></tr>';
+      } else {
+        tbody.innerHTML = logs.items
+          .map((row) => {
+            const roleClass = `pill-${esc(row.actor_type || 'guest')}`;
+            return `
+              <tr>
+                <td class="muted" style="white-space:nowrap;">${esc(fmtTime(row.created_at))}</td>
+                <td>
+                  <div><span class="pill ${roleClass}">${esc(row.actor_type)}</span> <strong>${esc(row.actor_name)}</strong></div>
+                  ${row.actor_identifier ? `<div class="muted">${esc(row.actor_identifier)}</div>` : ''}
+                </td>
+                <td><span class="pill pill-action">${esc(row.action)}</span></td>
+                <td>
+                  ${row.target_title ? `<div><strong>${esc(row.target_title)}</strong></div>` : ''}
+                  ${row.details ? `<div class="muted">${esc(row.details)}</div>` : ''}
+                </td>
+                <td class="muted">
+                  <div>${esc(row.ip_address || '-')}</div>
+                  <div>${esc(row.method)} ${esc(row.path)}</div>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      const page = Math.floor(currentOffset / PAGE_SIZE) + 1;
+      const totalPages = Math.max(1, Math.ceil(totalLogs / PAGE_SIZE));
+      document.getElementById('pageInfo').textContent = `Page ${page} of ${totalPages}`;
+      document.getElementById('prevPageBtn').disabled = currentOffset <= 0;
+      document.getElementById('nextPageBtn').disabled = currentOffset + PAGE_SIZE >= totalLogs;
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>
