@@ -2027,6 +2027,21 @@ function createStudentOtp({ mobile, stream }) {
   return { otp, mobile: normMobile, stream: safeStream, expiresInSec: 300 };
 }
 
+function maybeAutoApproveSubscription(mobile, stream) {
+  const botCfg = getBotSettings();
+  if (!botCfg.bot_auto_approve_sub) return;
+  const curSub = getSubscriptionForStudent(mobile, stream);
+  const isActive = curSub && curSub.status === 'active' && (!curSub.expires_at || curSub.expires_at > Date.now());
+  if (!isActive) {
+    grantSubscriptionAdmin({
+      mobile,
+      stream,
+      plan: botCfg.bot_auto_approve_days === 0 ? 'lifetime' : 'yearly',
+      days: botCfg.bot_auto_approve_days
+    });
+  }
+}
+
 function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   const normMobile = normalizeMobile(mobile);
   const safeStream = String(stream || '').toLowerCase().trim();
@@ -2086,6 +2101,7 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
       db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
         .run(nextName.slice(0, 50), existing.id);
     }
+    maybeAutoApproveSubscription(normMobile, safeStream);
     return { student: getStudentById(existing.id), isNew: false };
   }
 
@@ -2095,6 +2111,7 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
     INSERT INTO students (mobile, stream, name, pin_hash)
     VALUES (?, ?, ?, ?)
   `).run(normMobile, safeStream, cleanName.slice(0, 50), initialHash);
+  maybeAutoApproveSubscription(normMobile, safeStream);
   return { student: getStudentById(res.lastInsertRowid), isNew: true };
 }
 
@@ -2122,19 +2139,7 @@ function upsertStudentFromBot({ mobile, stream, name, pinHash }) {
     isNew = true;
   }
 
-  const botCfg = getBotSettings();
-  if (botCfg.bot_auto_approve_sub) {
-    const curSub = getSubscriptionForStudent(mobile, stream);
-    const isActive = curSub && curSub.status === 'active' && (!curSub.expires_at || curSub.expires_at > Date.now());
-    if (!isActive) {
-      grantSubscriptionAdmin({
-        mobile,
-        stream,
-        plan: botCfg.bot_auto_approve_days === 0 ? 'lifetime' : 'yearly',
-        days: botCfg.bot_auto_approve_days
-      });
-    }
-  }
+  maybeAutoApproveSubscription(mobile, stream);
   return { student: getStudentById(studentId), isNew };
 }
 

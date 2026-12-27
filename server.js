@@ -837,6 +837,7 @@ async function handleApi(req, res, urlObj) {
 
     authAttempts.delete(ip);
     const token = createOwnerToken();
+    const adminToken = createSessionToken();
     recordActivity(req, 'owner_login', {
       actorType: 'owner',
       actorName: 'developer',
@@ -851,7 +852,12 @@ async function handleApi(req, res, urlObj) {
         authenticated: true,
         owner: { role: 'owner', username: 'developer' }
       },
-      { 'Set-Cookie': cookieHeader(req, token, Math.floor(OWNER_SESSION_TTL_MS / 1000), OWNER_COOKIE_NAME) }
+      {
+        'Set-Cookie': [
+          cookieHeader(req, token, Math.floor(OWNER_SESSION_TTL_MS / 1000), OWNER_COOKIE_NAME),
+          cookieHeader(req, adminToken, Math.floor(SESSION_TTL_MS / 1000), COOKIE_NAME)
+        ]
+      }
     );
     return true;
   }

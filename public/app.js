@@ -2091,10 +2091,19 @@
   }
 
   async function openAdminPanel(defaultTab = 'overview') {
-    if (!state.isAdmin) return;
+    if (!state.isAdmin) {
+      openLoginModal(false);
+      $('loginModal').classList.remove('hidden');
+      showToast('Please login as Admin / Owner first');
+      return;
+    }
     switchAdminTab(defaultTab);
     $('adminPanelModal').classList.remove('hidden');
-    await loadAdminOverview();
+    try {
+      await loadAdminOverview();
+    } catch (err) {
+      showToast(err.message || 'Failed to load Admin Panel');
+    }
   }
 
   async function loadAdminOverview() {
