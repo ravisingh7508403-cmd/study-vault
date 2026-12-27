@@ -451,9 +451,10 @@
           <span class="live-dot"></span>Live (10s)
         </label>
         <button id="refreshBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+        <button id="restoreUsersBtn" class="btn btn-ghost btn-sm">♻️ Restore Old Users</button>
         <button id="clearOldBtn" class="btn btn-ghost btn-sm">🧹 Clear &gt;30d</button>
         <a href="/" class="btn btn-ghost btn-sm">🏠 App</a>
-        <button id="logoutBtn" class="btn btn-danger btn-sm">Logout</button>
+        <button id="logoutBtn" class="btn btn-danger btn-sm">🔒 Lock &amp; Logout</button>
       </div>
     </header>
 
@@ -543,6 +544,26 @@
 
       <!-- Right Sidebar: Top Actions & Recent Students -->
       <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="panel">
+          <div class="panel-header"><h3>Add / Restore User Access</h3></div>
+          <form id="grantUserForm" class="side-list" style="gap:8px;">
+            <input type="text" id="grantUserName" placeholder="Student Name" required>
+            <input type="tel" id="grantUserMobile" placeholder="Mobile Number (10 digits)" required>
+            <select id="grantUserStream">
+              <option value="neet">NEET</option>
+              <option value="jee">JEE</option>
+              <option value="upsc">UPSC</option>
+              <option value="bpharm">B.Pharm</option>
+              <option value="dpharm">D.Pharm</option>
+              <option value="ssc">SSC</option>
+              <option value="merchant_navy">Merchant Navy</option>
+              <option value="general">General</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">✓ Grant Section Access</button>
+            <div id="grantUserMsg" class="muted"></div>
+          </form>
+        </div>
+
         <div class="panel">
           <div class="panel-header"><h3>Top Actions</h3></div>
           <div class="side-list" id="topActionsList">
@@ -644,11 +665,16 @@
     }
 
     async function checkSession() {
+      if (sessionStorage.getItem('sv_owner_unlocked') !== '1') {
+        showLogin();
+        return;
+      }
       try {
         const data = await api('/api/owner/session');
         if (data.authenticated) {
           showDash();
         } else {
+          sessionStorage.removeItem('sv_owner_unlocked');
           showLogin();
         }
       } catch {
@@ -665,6 +691,7 @@
           body: JSON.stringify({ password: ownerCredential.value })
         });
         ownerCredential.value = '';
+        sessionStorage.setItem('sv_owner_unlocked', '1');
         showDash();
       } catch (err) {
         loginError.textContent = err.message || 'Authentication failed.';
@@ -673,8 +700,42 @@
     });
 
     document.getElementById('logoutBtn').addEventListener('click', async () => {
+      sessionStorage.removeItem('sv_owner_unlocked');
       await api('/api/owner/logout', { method: 'POST' }).catch(() => {});
       showLogin();
+    });
+
+    document.getElementById('restoreUsersBtn').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/owner/users/restore-access', { method: 'POST' });
+        alert(`Done! Total Students: ${res.totalStudents}\nRestored Students: ${res.restoredStudents}\nActivated Subscriptions: ${res.activatedSubscriptions}`);
+        loadActivity();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    document.getElementById('grantUserForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('grantUserMsg');
+      msgEl.textContent = 'Saving...';
+      try {
+        const res = await api('/api/owner/users/grant', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('grantUserName').value.trim(),
+            mobile: document.getElementById('grantUserMobile').value.trim(),
+            stream: document.getElementById('grantUserStream').value,
+            days: 365
+          })
+        });
+        msgEl.textContent = `✅ Access active for ${res.student.name} (${res.student.stream})`;
+        document.getElementById('grantUserName').value = '';
+        document.getElementById('grantUserMobile').value = '';
+        loadActivity();
+      } catch (err) {
+        msgEl.textContent = `❌ ${err.message}`;
+      }
     });
 
     document.getElementById('refreshBtn').addEventListener('click', () => loadActivity());

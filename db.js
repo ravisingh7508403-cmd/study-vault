@@ -2952,6 +2952,79 @@ function clearUserActivityLogs(olderThanDays = null) {
   return db.prepare('DELETE FROM user_activity_logs').run().changes;
 }
 
+function restoreAllOldUsersAccess() {
+  let restoredStudents = 0;
+  let activatedSubscriptions = 0;
+
+  try {
+    const confirmations = db.prepare(
+      "SELECT mobile, stream, name, pin_hash FROM login_confirmations WHERE mobile != '' AND stream != '' ORDER BY id DESC"
+    ).all();
+    for (const conf of confirmations) {
+      const normMobile = normalizeMobile(conf.mobile);
+      const safeStream = String(conf.stream || '').toLowerCase().trim();
+      if (!/^\d{10,13}$/.test(normMobile) || !VALID_STREAMS.includes(safeStream)) continue;
+      const existing = db.prepare('SELECT id FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+      if (!existing) {
+        const cleanName = String(conf.name || '').trim() || `Student ${normMobile.slice(-4)}`;
+        db.prepare('INSERT INTO students (mobile, stream, name, pin_hash) VALUES (?, ?, ?, ?)')
+          .run(normMobile, safeStream, cleanName.slice(0, 50), conf.pin_hash || 'otp_only');
+        restoredStudents += 1;
+      }
+    }
+
+    const students = db.prepare('SELECT id, mobile, stream FROM students').all();
+    for (const stu of students) {
+      if (!VALID_STREAMS.includes(stu.stream)) continue;
+      const curSub = getSubscriptionForStudent(stu.mobile, stu.stream);
+      const isActive = curSub && curSub.status === 'active' && (!curSub.expires_at || curSub.expires_at > Date.now());
+      if (!isActive) {
+        grantSubscriptionAdmin({
+          mobile: stu.mobile,
+          stream: stu.stream,
+          plan: 'yearly',
+          days: 365,
+          payment_ref: 'OLD_USER_RESTORE'
+        });
+        activatedSubscriptions += 1;
+      }
+    }
+  } catch {
+    // Never crash startup on migration
+  }
+
+  const totalStudents = db.prepare('SELECT COUNT(*) AS cnt FROM students').get().cnt;
+  return { totalStudents, restoredStudents, activatedSubscriptions };
+}
+
+function grantUserAccessOwner({ name, mobile, stream, days = 365 }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Valid 10-digit mobile number required.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Valid section/stream required.');
+  }
+  const cleanName = String(name || '').trim() || `Student ${normMobile.slice(-4)}`;
+  let existing = db.prepare('SELECT id FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  if (!existing) {
+    const res = db.prepare('INSERT INTO students (mobile, stream, name, pin_hash) VALUES (?, ?, ?, ?)')
+      .run(normMobile, safeStream, cleanName.slice(0, 50), 'otp_only');
+    existing = { id: res.lastInsertRowid };
+  } else if (name && String(name).trim()) {
+    db.prepare('UPDATE students SET name = ? WHERE id = ?').run(cleanName.slice(0, 50), existing.id);
+  }
+  const sub = grantSubscriptionAdmin({
+    mobile: normMobile,
+    stream: safeStream,
+    plan: Number(days) === 0 ? 'lifetime' : 'yearly',
+    days: Number(days) || 365,
+    payment_ref: 'OWNER_MANUAL_ACCESS'
+  });
+  return { student: getStudentById(existing.id), subscription: sub };
+}
+
 function checkpointWal() {
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -3156,5 +3229,7 @@ module.exports = {
   logUserActivity,
   listUserActivityLogs,
   getUserActivitySummary,
-  clearUserActivityLogs
+  clearUserActivityLogs,
+  restoreAllOldUsersAccess,
+  grantUserAccessOwner
 };

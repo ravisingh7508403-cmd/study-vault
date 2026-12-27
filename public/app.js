@@ -2807,6 +2807,7 @@
       });
       if (res.ownerMode) {
         $('studentLoginModal').classList.add('hidden');
+        sessionStorage.setItem('sv_owner_unlocked', '1');
         showToast('👑 Owner Mode Activated!');
         window.location.href = res.redirectUrl || '/owner';
         return;

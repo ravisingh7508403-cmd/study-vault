@@ -999,6 +999,47 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  if (pathname === '/api/owner/users/restore-access' && method === 'POST') {
+    if (!requireOwner(req, res)) return true;
+    const result = db.restoreAllOldUsersAccess();
+    recordActivity(req, 'owner_restore_users', {
+      actorType: 'owner',
+      actorName: 'developer',
+      actorIdentifier: 'owner',
+      details: `Restored ${result.restoredStudents} users, activated ${result.activatedSubscriptions} subscriptions`
+    });
+    supabaseSync.scheduleDbSync(db.checkpointWal, 1500);
+    sendJson(res, 200, result);
+    return true;
+  }
+
+  if (pathname === '/api/owner/users/grant' && method === 'POST') {
+    if (!requireOwner(req, res)) return true;
+    const body = await readJsonBody(req);
+    try {
+      const result = db.grantUserAccessOwner({
+        name: body.name,
+        mobile: body.mobile,
+        stream: body.stream,
+        days: body.days != null ? Number(body.days) : 365
+      });
+      recordActivity(req, 'owner_grant_access', {
+        actorType: 'owner',
+        actorName: 'developer',
+        actorIdentifier: 'owner',
+        targetType: 'student',
+        targetId: String(result.student.id),
+        targetTitle: `${result.student.name} (${result.student.stream})`,
+        details: `Granted ${result.student.stream} access`
+      });
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1500);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, 400, err.message);
+    }
+    return true;
+  }
+
   if (pathname === '/api/activity/track' && method === 'POST') {
     const body = await readJsonBody(req);
     const action = String(body.action || 'page_visit').trim().slice(0, 64);
@@ -3077,6 +3118,10 @@ async function pollTelegramBotOnce() {
 
 server.listen(PORT, HOST, () => {
   console.log(`StudyVolet server running on port ${PORT}`);
+  const restored = db.restoreAllOldUsersAccess();
+  if (restored.restoredStudents > 0 || restored.activatedSubscriptions > 0) {
+    console.log(`Restored ${restored.restoredStudents} old users and ${restored.activatedSubscriptions} section subscriptions.`);
+  }
   db.startBackupScheduler();
   supabaseSync.startScheduler(db.checkpointWal);
   setInterval(pollTelegramBotOnce, 3000);
