@@ -1213,8 +1213,13 @@
     let mediaStream;
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: liveBroadcast.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: true
+        video: {
+          facingMode: liveBroadcast.facingMode,
+          width: { ideal: 854 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 24, max: 30 }
+        },
+        audio: { echoCancellation: true, noiseSuppression: true }
       });
     } catch {
       try {
@@ -1256,7 +1261,8 @@
     $('liveToggleMicBtn').textContent = '🎤 Mic On';
     $('liveToggleCamBtn').textContent = liveBroadcast.camEnabled ? '📷 Cam On' : '📷 No Cam';
     if ($('liveToggleRecordBtn')) {
-      $('liveToggleRecordBtn').textContent = shouldRecord ? '⏺ Recording On' : '⏺ Record Off';
+      $('liveToggleRecordBtn').textContent = shouldRecord ? '⏺ Rec: ON' : '⏺ Rec: OFF';
+      $('liveToggleRecordBtn').className = `btn ${shouldRecord ? 'btn-danger' : 'btn-ghost'} btn-sm`;
     }
     if ($('liveRecordBadge')) {
       $('liveRecordBadge').classList.toggle('hidden', !shouldRecord);
@@ -1266,7 +1272,9 @@
 
     const recorder = new MediaRecorder(
       mediaStream,
-      mimeType ? { mimeType, videoBitsPerSecond: 900000 } : { videoBitsPerSecond: 900000 }
+      mimeType
+        ? { mimeType, videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
+        : { videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
     );
     liveBroadcast.recorder = recorder;
     liveBroadcast.mimeType = recorder.mimeType || liveBroadcast.mimeType;
@@ -1291,7 +1299,7 @@
         .catch(() => {});
     };
 
-    recorder.start(1000);
+    recorder.start(750);
 
     liveBroadcast.timerInterval = setInterval(() => {
       $('liveBroadcastTimer').textContent = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
@@ -1381,12 +1389,13 @@
       });
       liveBroadcast.recording = Boolean(res.recording);
       if ($('liveToggleRecordBtn')) {
-        $('liveToggleRecordBtn').textContent = liveBroadcast.recording ? '⏺ Recording On' : '⏺ Record Off';
+        $('liveToggleRecordBtn').textContent = liveBroadcast.recording ? '⏺ Rec: ON' : '⏺ Rec: OFF';
+        $('liveToggleRecordBtn').className = `btn ${liveBroadcast.recording ? 'btn-danger' : 'btn-ghost'} btn-sm`;
       }
       if ($('liveRecordBadge')) {
         $('liveRecordBadge').classList.toggle('hidden', !liveBroadcast.recording);
       }
-      showToast(liveBroadcast.recording ? 'Live recording started' : 'Live recording paused/saved');
+      showToast(liveBroadcast.recording ? 'Live recording ON' : 'Live recording OFF (saved)');
     } catch (err) {
       showToast(err.message);
     }
@@ -1521,9 +1530,11 @@
 
   // Face-to-Face WebRTC Call (Teacher <-> Student)
   const F2F_ICE_CONFIG = {
+    iceCandidatePoolSize: 4,
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' }
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' }
     ]
   };
   const f2fState = {
@@ -1535,6 +1546,7 @@
     studentIceIdx: 0,
     studentPolling: null,
     studentActive: false,
+    studentConnecting: false,
     studentFacingMode: 'user'
   };
 
@@ -1579,10 +1591,12 @@
           if (data.activeCall.answer && !f2fState.teacherPc.currentRemoteDescription) {
             await f2fState.teacherPc.setRemoteDescription(new RTCSessionDescription(data.activeCall.answer));
           }
-          const iceList = data.activeCall.studentIce || [];
-          while (f2fState.teacherIceIdx < iceList.length) {
-            const c = iceList[f2fState.teacherIceIdx++];
-            await f2fState.teacherPc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          if (f2fState.teacherPc.remoteDescription) {
+            const iceList = data.activeCall.studentIce || [];
+            while (f2fState.teacherIceIdx < iceList.length) {
+              const c = iceList[f2fState.teacherIceIdx++];
+              await f2fState.teacherPc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
           }
         }
       } catch {
@@ -1606,12 +1620,28 @@
       f2fState.teacherStudentKey = reqInfo.studentKey;
 
       liveBroadcast.stream.getTracks().forEach((t) => pc.addTrack(t, liveBroadcast.stream));
+      let teacherRemoteStream = null;
       pc.ontrack = (ev) => {
-        if ($('teacherF2fRemoteVideo') && ev.streams && ev.streams[0]) {
-          $('teacherF2fRemoteVideo').srcObject = ev.streams[0];
+        if (!teacherRemoteStream) {
+          teacherRemoteStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream();
+        }
+        if (!ev.streams || !ev.streams[0]) {
+          teacherRemoteStream.addTrack(ev.track);
+        }
+        const vid = $('teacherF2fRemoteVideo');
+        if (vid) {
+          vid.srcObject = teacherRemoteStream;
+          vid.play().catch(() => {});
         }
         if ($('teacherF2fName')) $('teacherF2fName').textContent = reqInfo.studentName || 'Student';
         if ($('teacherF2fBox')) $('teacherF2fBox').classList.remove('hidden');
+      };
+      pc.onconnectionstatechange = () => {
+        if ($('teacherF2fName')) {
+          const st = pc.connectionState;
+          if (st === 'connected') $('teacherF2fName').textContent = reqInfo.studentName || 'Student';
+          else if (st === 'failed') $('teacherF2fName').textContent = `${reqInfo.studentName || 'Student'} (Network failed)`;
+        }
       };
       pc.onicecandidate = (ev) => {
         if (ev.candidate) {
@@ -1655,24 +1685,6 @@
     }
   }
 
-  async function flipStudentF2fCamera() {
-    if (!f2fState.studentActive || !f2fState.studentStream) return;
-    const prevFacing = f2fState.studentFacingMode || 'user';
-    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
-    try {
-      const newTrack = await acquireSwitchedCameraTrack(f2fState.studentStream, nextFacing);
-      f2fState.studentFacingMode = nextFacing;
-      if ($('studentF2fLocalVideo')) {
-        $('studentF2fLocalVideo').srcObject = f2fState.studentStream;
-      }
-      replacePeerVideoTrack(f2fState.studentPc, newTrack);
-      showToast(nextFacing === 'environment' ? 'Switched to Back Camera' : 'Switched to Front Camera');
-    } catch (err) {
-      f2fState.studentFacingMode = prevFacing;
-      showToast(`Could not switch camera: ${err.message}`);
-    }
-  }
-
   function startStudentF2fListen(sid) {
     if (!sid || liveWatch.isRecordingPlayback) return;
     if (f2fState.studentPolling) clearInterval(f2fState.studentPolling);
@@ -1693,11 +1705,11 @@
           showToast('Teacher ended the face-to-face call');
           return;
         }
-        if (call && call.offer && !f2fState.studentPc) {
+        if (call && call.offer && !f2fState.studentPc && !f2fState.studentConnecting) {
           showToast('Teacher invited you for a face-to-face call!');
           await connectStudentF2fCall(sid, call);
         }
-        if (call && f2fState.studentPc) {
+        if (call && f2fState.studentPc && f2fState.studentPc.remoteDescription) {
           const iceList = call.teacherIce || [];
           while (f2fState.studentIceIdx < iceList.length) {
             const c = iceList[f2fState.studentIceIdx++];
@@ -1707,10 +1719,12 @@
       } catch {
         // ignore transient poll error
       }
-    }, 2000);
+    }, 1500);
   }
 
   async function connectStudentF2fCall(sid, call) {
+    if (f2fState.studentConnecting || f2fState.studentPc) return;
+    f2fState.studentConnecting = true;
     try {
       let localStream;
       f2fState.studentFacingMode = 'user';
@@ -1730,14 +1744,33 @@
       f2fState.studentPc = pc;
       localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
 
-      if ($('studentF2fLocalVideo')) $('studentF2fLocalVideo').srcObject = localStream;
+      if ($('studentF2fLocalVideo')) {
+        $('studentF2fLocalVideo').srcObject = localStream;
+        $('studentF2fLocalVideo').play().catch(() => {});
+      }
       if ($('studentF2fBox')) $('studentF2fBox').classList.remove('hidden');
-      if ($('studentF2fStatus')) $('studentF2fStatus').textContent = '📹 Connected face-to-face!';
+      if ($('studentF2fStatus')) $('studentF2fStatus').textContent = '📹 Connecting face-to-face...';
       if ($('liveWatchVideo')) $('liveWatchVideo').muted = true;
 
+      let studentRemoteStream = null;
       pc.ontrack = (ev) => {
-        if ($('studentF2fRemoteVideo') && ev.streams && ev.streams[0]) {
-          $('studentF2fRemoteVideo').srcObject = ev.streams[0];
+        if (!studentRemoteStream) {
+          studentRemoteStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream();
+        }
+        if (!ev.streams || !ev.streams[0]) {
+          studentRemoteStream.addTrack(ev.track);
+        }
+        const vid = $('studentF2fRemoteVideo');
+        if (vid) {
+          vid.srcObject = studentRemoteStream;
+          vid.play().catch(() => {});
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        if ($('studentF2fStatus')) {
+          const st = pc.connectionState;
+          if (st === 'connected') $('studentF2fStatus').textContent = '📹 Connected face-to-face!';
+          else if (st === 'failed') $('studentF2fStatus').textContent = '⚠️ Connection failed (network/NAT)';
         }
       };
       pc.onicecandidate = (ev) => {
@@ -1761,6 +1794,8 @@
     } catch (err) {
       showToast(`Camera/Mic permission needed for face-to-face call: ${err.message}`);
       endStudentF2fCall(true);
+    } finally {
+      f2fState.studentConnecting = false;
     }
   }
 
@@ -1780,6 +1815,7 @@
     }
     f2fState.studentIceIdx = 0;
     f2fState.studentActive = false;
+    f2fState.studentConnecting = false;
     f2fState.studentFacingMode = 'user';
     if ($('studentF2fLocalVideo')) $('studentF2fLocalVideo').srcObject = null;
     if ($('studentF2fRemoteVideo')) $('studentF2fRemoteVideo').srcObject = null;
@@ -1950,8 +1986,11 @@
               if (video.buffered.length > 0) {
                 const bStart = video.buffered.start(0);
                 const bEnd = video.buffered.end(video.buffered.length - 1);
-                if (video.currentTime < bStart || bEnd - video.currentTime > 6) {
-                  video.currentTime = Math.max(bStart, bEnd - 0.5);
+                if (video.currentTime < bStart || bEnd - video.currentTime > 5) {
+                  video.currentTime = Math.max(bStart, bEnd - 1.5);
+                }
+                if (video.currentTime - bStart > 25 && !sb.updating) {
+                  try { sb.remove(bStart, video.currentTime - 15); } catch {}
                 }
                 if (video.paused) video.play().catch(() => {});
               }
@@ -1970,27 +2009,31 @@
           }
         }, { once: true });
 
-        liveWatch.chunkTimer = setInterval(async () => {
+        const scheduleNextChunkPoll = () => {
           if (liveWatch.aborted || !liveWatch.sessionId) return;
-          try {
-            const next = await api(`/api/live/${session.id}/stream/chunks?afterSeq=${liveWatch.lastSeq}&vid=${encodeURIComponent(liveWatch.viewerId)}`);
-            if (liveWatch.aborted) return;
-            $('liveWatchViewers').textContent = `👁 ${next.viewers || 0} watching`;
-            if (!next.active) {
-              $('liveWatchStatus').textContent = 'Live class ended';
-              clearInterval(liveWatch.chunkTimer);
-              liveWatch.chunkTimer = null;
-              return;
+          liveWatch.chunkTimer = setTimeout(async () => {
+            if (liveWatch.aborted || !liveWatch.sessionId) return;
+            try {
+              const next = await api(`/api/live/${session.id}/stream/chunks?afterSeq=${liveWatch.lastSeq}&vid=${encodeURIComponent(liveWatch.viewerId)}`);
+              if (liveWatch.aborted) return;
+              $('liveWatchViewers').textContent = `👁 ${next.viewers || 0} watching`;
+              if (!next.active) {
+                $('liveWatchStatus').textContent = 'Live class ended';
+                liveWatch.chunkTimer = null;
+                return;
+              }
+              for (const ch of (next.chunks || [])) {
+                liveWatch.appendQueue.push(base64ToUint8Array(ch.b64));
+                liveWatch.lastSeq = Math.max(liveWatch.lastSeq, ch.seq);
+              }
+              flushLiveAppendQueue();
+            } catch {
+              // ignore transient poll error
             }
-            for (const ch of (next.chunks || [])) {
-              liveWatch.appendQueue.push(base64ToUint8Array(ch.b64));
-              liveWatch.lastSeq = Math.max(liveWatch.lastSeq, ch.seq);
-            }
-            flushLiveAppendQueue();
-          } catch {
-            // ignore transient poll error
-          }
-        }, 700);
+            scheduleNextChunkPoll();
+          }, 450);
+        };
+        scheduleNextChunkPoll();
       } else {
         fallbackWatch();
       }

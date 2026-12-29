@@ -658,6 +658,11 @@ function startRoomRecording(room) {
     room.recordingEnabled = false;
     room.recordingStream = null;
   });
+  const headerBuf = room.initHeader || room.initChunk;
+  if (headerBuf && headerBuf.length > 0) {
+    ws.write(headerBuf);
+    room.recordingBytes += headerBuf.length;
+  }
   room.recordingEnabled = true;
   room.recordingFile = relPath;
   room.recordingFullPath = fullPath;
