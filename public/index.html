@@ -400,7 +400,7 @@
         <div class="live-studio-controls">
           <button type="button" id="liveToggleMicBtn" class="btn btn-ghost btn-sm">🎤 Mic On</button>
           <button type="button" id="liveToggleCamBtn" class="btn btn-ghost btn-sm">📷 Cam On</button>
-          <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Flip Cam</button>
+          <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Switch Cam</button>
           <button type="button" id="liveShareScreenBtn" class="btn btn-ghost btn-sm">🖥 Share Screen</button>
           <button type="button" id="liveToggleRecordBtn" class="btn btn-ghost btn-sm">⏺ Recording On</button>
           <div style="flex:1"></div>
@@ -425,7 +425,10 @@
           <div id="studentF2fBox" class="f2f-call-overlay hidden">
             <div class="f2f-call-header">
               <span>📹 Face-to-Face Call with Teacher</span>
-              <button type="button" id="studentEndF2fBtn" class="btn btn-danger btn-xs">⏹ End Call</button>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" id="studentFlipCamBtn" class="btn btn-ghost btn-xs">🔄 Switch Cam</button>
+                <button type="button" id="studentEndF2fBtn" class="btn btn-danger btn-xs">⏹ End Call</button>
+              </div>
             </div>
             <div class="f2f-dual-videos">
               <video id="studentF2fRemoteVideo" autoplay playsinline></video>
@@ -435,7 +438,6 @@
         </div>
         <div class="live-studio-controls">
           <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
-          <button type="button" id="studentRequestF2fBtn" class="btn btn-primary btn-sm">📹 Face-to-Face Talk</button>
           <span id="studentF2fStatus" class="muted-text"></span>
           <div style="flex:1"></div>
           <button type="button" id="liveCloseWatchBtn" class="btn btn-ghost btn-sm">✕ Close Player</button>

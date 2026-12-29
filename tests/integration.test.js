@@ -509,26 +509,33 @@ test('Direct in-app live streaming works without external URL and is restricted 
   const guestAlertJson = await guestAlertRes.json();
   assert.equal(guestAlertJson.liveNow.length, 0);
 
-  // 5c. Face-to-face call signaling (student request -> teacher accept -> offer/answer -> end)
+  // 5c. Face-to-face call signaling (student request blocked -> teacher invites active student -> offer/answer -> end)
   const callReqRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/request`, {
     method: 'POST',
     headers: { Cookie: stuCookie }
   });
-  assert.equal(callReqRes.status, 200);
-  const callReqJson = await callReqRes.json();
-  assert.equal(callReqJson.status, 'requested');
+  assert.equal(callReqRes.status, 403);
+
+  const stuInitialPoll = await fetch(`${BASE_URL}/api/live/${session.id}/call/poll?role=student`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(stuInitialPoll.status, 200);
 
   const teacherPollRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/poll?role=teacher`, {
     headers: { Cookie: adminCookie }
   });
   assert.equal(teacherPollRes.status, 200);
   const teacherPollJson = await teacherPollRes.json();
-  assert.equal(teacherPollJson.callRequests.length, 1);
+  assert.equal(teacherPollJson.callRequests.length, 0);
+  assert.ok(Array.isArray(teacherPollJson.activeStudents) && teacherPollJson.activeStudents.length >= 1);
 
   const acceptRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/accept`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ studentKey: callReqJson.studentKey })
+    body: JSON.stringify({
+      studentKey: teacherPollJson.activeStudents[0].studentKey,
+      studentName: teacherPollJson.activeStudents[0].studentName
+    })
   });
   assert.equal(acceptRes.status, 200);
 

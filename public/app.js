@@ -1410,23 +1410,89 @@
     $('liveToggleCamBtn').textContent = liveBroadcast.camEnabled ? '📷 Cam On' : '🚫 Cam Off';
   }
 
+  /**
+   * Acquires a new camera VideoTrack for the requested facingMode,
+   * stopping the previous track if Android/WebView locks single-camera access.
+   */
+  async function acquireSwitchedCameraTrack(stream, nextFacingMode, videoConstraints = {}) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera switching is not supported on this browser.');
+    }
+    const oldTrack = stream ? stream.getVideoTracks()[0] : null;
+    const oldDeviceId = oldTrack && oldTrack.getSettings ? oldTrack.getSettings().deviceId : '';
+    const buildConstraints = (useDeviceId) => {
+      if (useDeviceId) {
+        return { video: { ...videoConstraints, deviceId: { exact: useDeviceId } } };
+      }
+      return { video: { ...videoConstraints, facingMode: { ideal: nextFacingMode } } };
+    };
+
+    let nextStream;
+    let stoppedOld = false;
+    try {
+      nextStream = await navigator.mediaDevices.getUserMedia(buildConstraints(''));
+    } catch (firstErr) {
+      // On Android / mobile WebView, opening a second camera often fails until the active track is stopped.
+      if (oldTrack) {
+        oldTrack.stop();
+        stoppedOld = true;
+      }
+      try {
+        nextStream = await navigator.mediaDevices.getUserMedia(buildConstraints(''));
+      } catch (secondErr) {
+        if (navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+          const alt = videoInputs.find((d) => d.deviceId && d.deviceId !== oldDeviceId);
+          if (alt) {
+            nextStream = await navigator.mediaDevices.getUserMedia(buildConstraints(alt.deviceId));
+          } else {
+            throw secondErr || firstErr;
+          }
+        } else {
+          throw secondErr || firstErr;
+        }
+      }
+    }
+
+    const newTrack = nextStream && nextStream.getVideoTracks()[0];
+    if (!newTrack) {
+      throw new Error('No camera track available.');
+    }
+    if (stream) {
+      if (oldTrack) {
+        stream.removeTrack(oldTrack);
+        if (!stoppedOld) oldTrack.stop();
+      }
+      stream.addTrack(newTrack);
+    }
+    return newTrack;
+  }
+
+  function replacePeerVideoTrack(pc, newTrack) {
+    if (!pc || !newTrack || typeof pc.getSenders !== 'function') return;
+    const videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (videoSender) {
+      videoSender.replaceTrack(newTrack).catch(() => {});
+    }
+  }
+
   async function flipBroadcastCamera() {
     if (!liveBroadcast.active || !liveBroadcast.stream) return;
-    liveBroadcast.facingMode = liveBroadcast.facingMode === 'user' ? 'environment' : 'user';
+    const prevFacing = liveBroadcast.facingMode;
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
     try {
-      const nextStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: liveBroadcast.facingMode }
+      const newTrack = await acquireSwitchedCameraTrack(liveBroadcast.stream, nextFacing, {
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
       });
-      const newTrack = nextStream.getVideoTracks()[0];
-      if (!newTrack) return;
-      const oldTrack = liveBroadcast.stream.getVideoTracks()[0];
-      if (oldTrack) {
-        liveBroadcast.stream.removeTrack(oldTrack);
-        oldTrack.stop();
-      }
-      liveBroadcast.stream.addTrack(newTrack);
+      liveBroadcast.facingMode = nextFacing;
+      newTrack.enabled = liveBroadcast.camEnabled;
       $('liveBroadcasterPreview').srcObject = liveBroadcast.stream;
+      replacePeerVideoTrack(f2fState.teacherPc, newTrack);
+      showToast(nextFacing === 'environment' ? 'Switched to Back Camera' : 'Switched to Front Camera');
     } catch (err) {
+      liveBroadcast.facingMode = prevFacing;
       showToast(`Could not switch camera: ${err.message}`);
     }
   }
@@ -1468,38 +1534,31 @@
     studentStream: null,
     studentIceIdx: 0,
     studentPolling: null,
-    studentActive: false
+    studentActive: false,
+    studentFacingMode: 'user'
   };
 
-  function renderTeacherCallRequests(sessionId, requests) {
+  function renderTeacherCallRequests(sessionId, activeStudents) {
     const box = $('teacherCallRequests');
     if (!box) return;
-    if (!requests || requests.length === 0 || f2fState.teacherPc) {
+    if (!activeStudents || activeStudents.length === 0 || f2fState.teacherPc) {
       box.innerHTML = '';
       box.classList.add('hidden');
       return;
     }
     box.classList.remove('hidden');
     box.innerHTML = '';
-    for (const r of requests) {
+    for (const s of activeStudents) {
       const row = document.createElement('div');
       row.className = 'f2f-request-item';
+      const streamTag = s.stream ? ` <span class="muted-text">(${escapeHtml(s.stream.toUpperCase())})</span>` : '';
       row.innerHTML = `
-        <span>🙋 <strong>${escapeHtml(r.studentName || 'Student')}</strong> wants to talk face-to-face</span>
+        <span>👤 <strong>${escapeHtml(s.studentName || 'Student')}</strong>${streamTag} is watching live</span>
         <div style="display:flex;gap:6px">
-          <button type="button" class="btn btn-primary btn-xs" data-f2f-accept>📹 Accept</button>
-          <button type="button" class="btn btn-ghost btn-xs" data-f2f-decline>✕ Decline</button>
+          <button type="button" class="btn btn-primary btn-xs" data-f2f-invite>📹 Call Face-to-Face</button>
         </div>
       `;
-      row.querySelector('[data-f2f-accept]').addEventListener('click', () => acceptTeacherF2fCall(sessionId, r));
-      row.querySelector('[data-f2f-decline]').addEventListener('click', async () => {
-        await api(`/api/live/${sessionId}/call/decline`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ studentKey: r.studentKey })
-        }).catch(() => {});
-        row.remove();
-      });
+      row.querySelector('[data-f2f-invite]').addEventListener('click', () => acceptTeacherF2fCall(sessionId, s));
       box.appendChild(row);
     }
   }
@@ -1510,7 +1569,7 @@
       if (!liveBroadcast.active || liveBroadcast.sessionId !== sessionId) return;
       try {
         const data = await api(`/api/live/${sessionId}/call/poll?role=teacher`);
-        renderTeacherCallRequests(sessionId, data.callRequests || []);
+        renderTeacherCallRequests(sessionId, data.activeStudents || []);
         if (f2fState.teacherPc) {
           if (!data.activeCall) {
             endTeacherF2fCall(false);
@@ -1596,62 +1655,70 @@
     }
   }
 
-  async function requestStudentF2fCall() {
-    if (!liveWatch.sessionId || liveWatch.isRecordingPlayback) return;
-    const sid = liveWatch.sessionId;
+  async function flipStudentF2fCamera() {
+    if (!f2fState.studentActive || !f2fState.studentStream) return;
+    const prevFacing = f2fState.studentFacingMode || 'user';
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
     try {
-      await api(`/api/live/${sid}/call/request`, { method: 'POST' });
-      if ($('studentRequestF2fBtn')) $('studentRequestF2fBtn').disabled = true;
-      if ($('studentF2fStatus')) $('studentF2fStatus').textContent = '⏳ Waiting for teacher to accept...';
-      showToast('Face-to-face call request sent to teacher!');
+      const newTrack = await acquireSwitchedCameraTrack(f2fState.studentStream, nextFacing);
+      f2fState.studentFacingMode = nextFacing;
+      if ($('studentF2fLocalVideo')) {
+        $('studentF2fLocalVideo').srcObject = f2fState.studentStream;
+      }
+      replacePeerVideoTrack(f2fState.studentPc, newTrack);
+      showToast(nextFacing === 'environment' ? 'Switched to Back Camera' : 'Switched to Front Camera');
+    } catch (err) {
+      f2fState.studentFacingMode = prevFacing;
+      showToast(`Could not switch camera: ${err.message}`);
+    }
+  }
 
-      if (f2fState.studentPolling) clearInterval(f2fState.studentPolling);
-      f2fState.studentPolling = setInterval(async () => {
-        if (!liveWatch.sessionId || liveWatch.sessionId !== sid) {
+  function startStudentF2fListen(sid) {
+    if (!sid || liveWatch.isRecordingPlayback) return;
+    if (f2fState.studentPolling) clearInterval(f2fState.studentPolling);
+    f2fState.studentPolling = setInterval(async () => {
+      if (!liveWatch.sessionId || liveWatch.sessionId !== sid) {
+        endStudentF2fCall(false);
+        return;
+      }
+      try {
+        const data = await api(`/api/live/${sid}/call/poll?role=student`);
+        if (!data.active) {
           endStudentF2fCall(false);
           return;
         }
-        try {
-          const data = await api(`/api/live/${sid}/call/poll?role=student`);
-          if (!data.active) {
-            endStudentF2fCall(false);
-            return;
-          }
-          const call = data.activeCall;
-          if (!call && f2fState.studentActive) {
-            endStudentF2fCall(false);
-            showToast('Teacher ended the face-to-face call');
-            return;
-          }
-          if (!call && !data.pendingRequest && !f2fState.studentActive) {
-            endStudentF2fCall(false);
-            if ($('studentF2fStatus')) $('studentF2fStatus').textContent = 'Request declined';
-            return;
-          }
-          if (call && call.offer && !f2fState.studentPc) {
-            await connectStudentF2fCall(sid, call);
-          }
-          if (call && f2fState.studentPc) {
-            const iceList = call.teacherIce || [];
-            while (f2fState.studentIceIdx < iceList.length) {
-              const c = iceList[f2fState.studentIceIdx++];
-              await f2fState.studentPc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-            }
-          }
-        } catch {
-          // ignore transient poll error
+        const call = data.activeCall;
+        if (!call && f2fState.studentActive) {
+          endStudentF2fCall(false);
+          showToast('Teacher ended the face-to-face call');
+          return;
         }
-      }, 1200);
-    } catch (err) {
-      showToast(err.message);
-    }
+        if (call && call.offer && !f2fState.studentPc) {
+          showToast('Teacher invited you for a face-to-face call!');
+          await connectStudentF2fCall(sid, call);
+        }
+        if (call && f2fState.studentPc) {
+          const iceList = call.teacherIce || [];
+          while (f2fState.studentIceIdx < iceList.length) {
+            const c = iceList[f2fState.studentIceIdx++];
+            await f2fState.studentPc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2000);
   }
 
   async function connectStudentF2fCall(sid, call) {
     try {
       let localStream;
+      f2fState.studentFacingMode = 'user';
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: f2fState.studentFacingMode },
+          audio: true
+        });
       } catch {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       }
@@ -1713,14 +1780,32 @@
     }
     f2fState.studentIceIdx = 0;
     f2fState.studentActive = false;
+    f2fState.studentFacingMode = 'user';
     if ($('studentF2fLocalVideo')) $('studentF2fLocalVideo').srcObject = null;
     if ($('studentF2fRemoteVideo')) $('studentF2fRemoteVideo').srcObject = null;
     if ($('studentF2fBox')) $('studentF2fBox').classList.add('hidden');
-    if ($('studentRequestF2fBtn')) $('studentRequestF2fBtn').disabled = false;
     if ($('studentF2fStatus')) $('studentF2fStatus').textContent = '';
     if ($('liveWatchVideo')) $('liveWatchVideo').muted = false;
     if (notifyServer && sid) {
       api(`/api/live/${sid}/call/end`, { method: 'POST' }).catch(() => {});
+    }
+  }
+
+  async function flipStudentF2fCamera() {
+    if (!f2fState.studentActive || !f2fState.studentStream) return;
+    const prevFacing = f2fState.studentFacingMode || 'user';
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
+    try {
+      const newTrack = await acquireSwitchedCameraTrack(f2fState.studentStream, nextFacing);
+      f2fState.studentFacingMode = nextFacing;
+      if ($('studentF2fLocalVideo')) {
+        $('studentF2fLocalVideo').srcObject = f2fState.studentStream;
+      }
+      replacePeerVideoTrack(f2fState.studentPc, newTrack);
+      showToast(nextFacing === 'environment' ? 'Switched to Back Camera' : 'Switched to Front Camera');
+    } catch (err) {
+      f2fState.studentFacingMode = prevFacing;
+      showToast(`Could not switch camera: ${err.message}`);
     }
   }
 
@@ -1818,7 +1903,8 @@
       $('liveWatchBadge').innerHTML = '<span class="live-dot"></span> LIVE IN-APP';
       $('liveWatchBadge').className = 'live-pill live';
     }
-    if ($('studentRequestF2fBtn')) $('studentRequestF2fBtn').classList.remove('hidden');
+    if ($('studentF2fStatus')) $('studentF2fStatus').textContent = '';
+    startStudentF2fListen(session.id);
     $('liveWatchTitle').textContent = session.title;
     $('liveWatchViewers').textContent = `👁 ${session.viewer_count || 0} watching`;
     $('liveWatchStatus').textContent = 'Connecting...';
@@ -4550,11 +4636,11 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     if ($('teacherEndF2fBtn')) {
       $('teacherEndF2fBtn').addEventListener('click', () => endTeacherF2fCall(true));
     }
-    if ($('studentRequestF2fBtn')) {
-      $('studentRequestF2fBtn').addEventListener('click', requestStudentF2fCall);
-    }
     if ($('studentEndF2fBtn')) {
       $('studentEndF2fBtn').addEventListener('click', () => endStudentF2fCall(true));
+    }
+    if ($('studentFlipCamBtn')) {
+      $('studentFlipCamBtn').addEventListener('click', flipStudentF2fCamera);
     }
     if ($('liveAlertCloseBtn')) {
       $('liveAlertCloseBtn').addEventListener('click', () => $('liveAlertPopup').classList.add('hidden'));

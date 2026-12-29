@@ -722,6 +722,7 @@ function getOrCreateLiveRoom(sessionId) {
       recordingStream: null,
       recordingBytes: 0,
       callRequests: new Map(),
+      activeStudents: new Map(),
       activeCall: null
     };
     liveStreams.set(sessionId, room);
@@ -747,6 +748,7 @@ function cleanupLiveRoom(sessionId) {
   room.viewers.clear();
   room.mseViewers.clear();
   room.callRequests.clear();
+  if (room.activeStudents) room.activeStudents.clear();
   room.activeCall = null;
   room.chunks = [];
   room.initChunk = null;
@@ -1996,27 +1998,32 @@ async function handleApi(req, res, urlObj) {
     const room = liveStreams.get(id);
     const myKey = auth.student ? `stu_${auth.student.id}` : (auth.isStaff ? 'admin' : '');
     const myName = auth.student ? (auth.student.name || auth.student.mobile || 'Student') : 'Teacher';
-
-    if (action === 'request' && method === 'POST') {
-      if (!hasBranchAccess || !canAccessLiveSession(session, auth)) {
-        sendError(res, 403, 'Active subscription required to request face-to-face call.');
-        return true;
-      }
-      if (!room || !room.active) {
-        sendError(res, 400, 'Live broadcast is not active right now.');
-        return true;
-      }
-      if (room.activeCall && room.activeCall.studentKey === myKey) {
-        sendJson(res, 200, { ok: true, status: 'accepted', studentKey: myKey });
-        return true;
-      }
-      room.callRequests.set(myKey, {
+    const recordStudentPresence = () => {
+      if (!room || !auth.student) return;
+      if (!room.activeStudents) room.activeStudents = new Map();
+      room.activeStudents.set(myKey, {
         studentKey: myKey,
         studentName: myName,
-        stream: auth.student ? auth.student.stream : '',
-        requestedAt: Date.now()
+        stream: auth.student.stream || '',
+        lastSeen: Date.now()
       });
-      sendJson(res, 200, { ok: true, status: 'requested', studentKey: myKey });
+    };
+    const getActiveStudentsList = () => {
+      if (!room || !room.activeStudents) return [];
+      const now = Date.now();
+      const list = [];
+      for (const [k, info] of room.activeStudents.entries()) {
+        if (now - info.lastSeen > 15000) {
+          room.activeStudents.delete(k);
+        } else {
+          list.push(info);
+        }
+      }
+      return list;
+    };
+
+    if (action === 'request' && method === 'POST') {
+      sendError(res, 403, 'Only the teacher can initiate a face-to-face call during live.');
       return true;
     }
 
@@ -2096,12 +2103,14 @@ async function handleApi(req, res, urlObj) {
       if (auth.isStaff && urlObj.searchParams.get('role') === 'teacher') {
         sendJson(res, 200, {
           active: true,
-          callRequests: Array.from(room.callRequests.values()),
+          callRequests: [],
+          activeStudents: getActiveStudentsList(),
           activeCall: room.activeCall
         });
         return true;
       }
-      const pendingRequest = room.callRequests.has(myKey);
+      recordStudentPresence();
+      const pendingRequest = false;
       const isMyCall = Boolean(room.activeCall && room.activeCall.studentKey === myKey);
       sendJson(res, 200, {
         active: true,
@@ -2303,6 +2312,15 @@ async function handleApi(req, res, urlObj) {
       }
       const vid = String(urlObj.searchParams.get('vid') || '').slice(0, 64);
       if (vid) room.mseViewers.set(vid, Date.now());
+      if (auth.student) {
+        if (!room.activeStudents) room.activeStudents = new Map();
+        room.activeStudents.set(`stu_${auth.student.id}`, {
+          studentKey: `stu_${auth.student.id}`,
+          studentName: auth.student.name || auth.student.mobile || 'Student',
+          stream: auth.student.stream || '',
+          lastSeen: Date.now()
+        });
+      }
       const afterSeq = Number(urlObj.searchParams.get('afterSeq') ?? -1);
       const includeInit = urlObj.searchParams.get('includeInit') === '1';
       let selected = [];
