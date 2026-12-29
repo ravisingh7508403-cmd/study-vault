@@ -1139,7 +1139,7 @@ function listLiveSessions({ stream } = {}) {
   const params = [];
   const subNames = getStreamSubjectNames(stream);
   if (subNames) {
-    clauses.push(`(s.name IN (${subNames.map(() => '?').join(', ')}) OR LOWER(t.section) = LOWER(?))`);
+    clauses.push(`((l.subject_id IS NULL AND l.teacher_id IS NULL) OR s.name IN (${subNames.map(() => '?').join(', ')}) OR LOWER(t.section) = LOWER(?))`);
     params.push(...subNames, stream);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -1169,7 +1169,8 @@ function getLiveSessionById(id) {
       s.color AS subject_color,
       s.icon AS subject_icon,
       t.name AS teacher_name,
-      t.avatar AS teacher_avatar
+      t.avatar AS teacher_avatar,
+      t.section AS teacher_section
     FROM live_sessions l
     LEFT JOIN subjects s ON s.id = l.subject_id
     LEFT JOIN teachers t ON t.id = l.teacher_id
@@ -1795,7 +1796,7 @@ function getStats({ publicOnly = false, stream } = {}) {
       ${subNames ? `(SELECT COUNT(*) FROM subjects WHERE name IN (${subPlaceholders}))` : '(SELECT COUNT(*) FROM subjects)'} AS subject_count,
       ${streamFilter ? '(SELECT COUNT(*) FROM teachers WHERE LOWER(section) = LOWER(?))' : '(SELECT COUNT(*) FROM teachers)'} AS teacher_count,
       ${subNames
-        ? `(SELECT COUNT(*) FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND (s.name IN (${subPlaceholders}) OR LOWER(t.section) = LOWER(?)))`
+        ? `(SELECT COUNT(*) FROM live_sessions l LEFT JOIN subjects s ON s.id = l.subject_id LEFT JOIN teachers t ON t.id = l.teacher_id WHERE l.status = 'live' AND ((l.subject_id IS NULL AND l.teacher_id IS NULL) OR s.name IN (${subPlaceholders}) OR LOWER(t.section) = LOWER(?)))`
         : "(SELECT COUNT(*) FROM live_sessions WHERE status = 'live')"} AS live_now_count,
       ${streamFilter ? '(SELECT COUNT(*) FROM video_courses WHERE LOWER(category) = LOWER(?))' : '(SELECT COUNT(*) FROM video_courses)'} AS video_count
   `).get(

@@ -379,3 +379,133 @@ test('Owner login page, owner-only auth, and user activity monitoring work end-t
   assert.ok(setCookies.some((c) => c.startsWith('sv_owner=')));
   assert.ok(setCookies.some((c) => c.startsWith('sv_admin=')));
 });
+
+test('Direct in-app live streaming works without external URL and is restricted to active subscribers', async () => {
+  // 1. Admin creates a live session without any external stream_url
+  const createRes = await fetch(`${BASE_URL}/api/live`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      title: 'Direct In-App Physics Live',
+      description: 'Live directly from StudyVolet',
+      status: 'live'
+    })
+  });
+  assert.equal(createRes.status, 201);
+  const { session } = await createRes.json();
+  assert.ok(session && session.id);
+  assert.equal(session.stream_url, '');
+
+  // 2. Admin starts direct in-app broadcast and pushes WebM init + cluster chunks
+  const startRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ mimeType: 'video/webm;codecs=vp8,opus' })
+  });
+  assert.equal(startRes.status, 200);
+
+  const initChunk = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02, 0x03]);
+  const chunk0Res = await fetch(`${BASE_URL}/api/live/${session.id}/stream/chunk`, {
+    method: 'POST',
+    headers: {
+      Cookie: adminCookie,
+      'Content-Type': 'application/octet-stream',
+      'X-Stream-Mime': 'video/webm;codecs=vp8,opus',
+      'X-Stream-Seq': '0'
+    },
+    body: initChunk
+  });
+  assert.equal(chunk0Res.status, 200);
+
+  const clusterChunk = Buffer.from([0x1f, 0x43, 0xb6, 0x75, 0x04, 0x05, 0x06]);
+  const chunk1Res = await fetch(`${BASE_URL}/api/live/${session.id}/stream/chunk`, {
+    method: 'POST',
+    headers: {
+      Cookie: adminCookie,
+      'Content-Type': 'application/octet-stream',
+      'X-Stream-Seq': '1'
+    },
+    body: clusterChunk
+  });
+  assert.equal(chunk1Res.status, 200);
+
+  // 3. Guest (not logged in) cannot see live sessions or watch stream
+  const guestLive = await fetch(`${BASE_URL}/api/live`);
+  assert.equal(guestLive.status, 200);
+  const guestData = await guestLive.json();
+  assert.equal(guestData.locked, true);
+  assert.equal(guestData.liveSessions.length, 0);
+
+  const guestWatch = await fetch(`${BASE_URL}/api/live/${session.id}/stream/watch`);
+  assert.equal(guestWatch.status, 403);
+
+  // 4. Logged-in student WITHOUT active subscription cannot see or watch live sessions
+  const stuLogin = await fetch(`${BASE_URL}/api/student/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobile: '9876501234', stream: 'neet', name: 'Free Student', pin: '1234' })
+  });
+  assert.equal(stuLogin.status, 200);
+  const stuCookie = stuLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+  const unsubLive = await fetch(`${BASE_URL}/api/live`, { headers: { Cookie: stuCookie } });
+  const unsubData = await unsubLive.json();
+  assert.equal(unsubData.locked, true);
+  assert.equal(unsubData.liveSessions.length, 0);
+
+  const unsubStatus = await fetch(`${BASE_URL}/api/live/${session.id}/stream/status`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(unsubStatus.status, 403);
+
+  const unsubWatch = await fetch(`${BASE_URL}/api/live/${session.id}/stream/watch`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(unsubWatch.status, 403);
+
+  // 5. Grant subscription to the student -> now they CAN see & watch the in-app live stream
+  const grantRes = await fetch(`${BASE_URL}/api/admin/subscriptions/grant`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ mobile: '9876501234', stream: 'neet', days: 30 })
+  });
+  assert.equal(grantRes.status, 200);
+
+  const subLive = await fetch(`${BASE_URL}/api/live`, { headers: { Cookie: stuCookie } });
+  const subData = await subLive.json();
+  assert.equal(subData.locked, undefined);
+  const found = subData.liveSessions.find((l) => l.id === session.id);
+  assert.ok(found, 'Active subscriber should see the live session');
+  assert.equal(found.is_broadcasting, true);
+
+  const subStatus = await fetch(`${BASE_URL}/api/live/${session.id}/stream/status`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(subStatus.status, 200);
+  const statusJson = await subStatus.json();
+  assert.equal(statusJson.active, true);
+  assert.equal(statusJson.hasInit, true);
+
+  const watchController = new AbortController();
+  const subWatch = await fetch(`${BASE_URL}/api/live/${session.id}/stream/watch`, {
+    headers: { Cookie: stuCookie },
+    signal: watchController.signal
+  });
+  assert.equal(subWatch.status, 200);
+  assert.ok((subWatch.headers.get('content-type') || '').includes('video/webm'));
+  const reader = subWatch.body.getReader();
+  const firstRead = await reader.read();
+  assert.ok(firstRead.value && firstRead.value.length > 0);
+  watchController.abort();
+
+  // 6. Admin stops the broadcast
+  const stopRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/stop`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ status: 'recorded' })
+  });
+  assert.equal(stopRes.status, 200);
+  const stopJson = await stopRes.json();
+  assert.equal(stopJson.session.is_broadcasting, false);
+  assert.equal(stopJson.session.status, 'recorded');
+});

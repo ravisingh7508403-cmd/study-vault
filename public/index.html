@@ -343,7 +343,8 @@
         </div>
 
         <div id="liveActionsBar" class="hidden">
-          <button id="addLiveBtn" class="btn btn-primary btn-sm admin-only hidden">＋ Add Live Session</button>
+          <button id="goLiveDirectBtn" class="btn btn-primary btn-sm admin-only hidden">🎥 Go Live Directly</button>
+          <button id="addLiveBtn" class="btn btn-ghost btn-sm admin-only hidden">＋ Schedule / Add Session</button>
         </div>
       </section>
 
@@ -371,6 +372,53 @@
 
       <!-- Teachers Section -->
       <section id="teachersContainer" class="teachers-grid hidden"></section>
+
+      <!-- In-App Live Broadcaster Studio (Admin/Teacher) -->
+      <section id="liveBroadcasterPanel" class="live-studio-panel hidden">
+        <div class="live-studio-header">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="live-pill live"><span class="live-dot"></span> BROADCASTING LIVE</span>
+            <strong id="liveBroadcastTitle">Live Class</strong>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span id="liveBroadcastViewers" class="muted-text">👁 0 watching</span>
+            <span id="liveBroadcastTimer" class="muted-text">00:00</span>
+          </div>
+        </div>
+        <div class="live-video-wrap">
+          <video id="liveBroadcasterPreview" autoplay muted playsinline></video>
+        </div>
+        <div class="live-studio-controls">
+          <button type="button" id="liveToggleMicBtn" class="btn btn-ghost btn-sm">🎤 Mic On</button>
+          <button type="button" id="liveToggleCamBtn" class="btn btn-ghost btn-sm">📷 Cam On</button>
+          <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Flip Cam</button>
+          <button type="button" id="liveShareScreenBtn" class="btn btn-ghost btn-sm">🖥 Share Screen</button>
+          <div style="flex:1"></div>
+          <button type="button" id="liveStopBroadcastBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
+        </div>
+      </section>
+
+      <!-- In-App Live Player (Subscribers Only) -->
+      <section id="liveWatchPanel" class="live-studio-panel hidden">
+        <div class="live-studio-header">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="live-pill live"><span class="live-dot"></span> LIVE IN-APP</span>
+            <strong id="liveWatchTitle">Live Class</strong>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span id="liveWatchViewers" class="muted-text">👁 0 watching</span>
+            <span id="liveWatchStatus" class="muted-text">Connecting...</span>
+          </div>
+        </div>
+        <div class="live-video-wrap">
+          <video id="liveWatchVideo" controls autoplay playsinline></video>
+        </div>
+        <div class="live-studio-controls">
+          <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
+          <div style="flex:1"></div>
+          <button type="button" id="liveCloseWatchBtn" class="btn btn-ghost btn-sm">✕ Close Player</button>
+        </div>
+      </section>
 
       <!-- Live Classes Section -->
       <section id="liveContainer" class="live-grid hidden"></section>
@@ -1493,8 +1541,8 @@
           </label>
         </div>
         <label class="field">
-          <span>Live Stream / Meet / Zoom URL</span>
-          <input id="liveUrl" type="url" placeholder="https://www.youtube.com/watch?v=... or https://meet.google.com/...">
+          <span>External Stream URL <small class="muted-text">(Optional — leave blank to Go Live directly from StudyVolet)</small></span>
+          <input id="liveUrl" type="url" placeholder="Optional: YouTube / Meet link (or leave blank for direct app live)">
         </label>
         <label class="field">
           <span>Description / Topics Covered</span>
@@ -1505,7 +1553,8 @@
           <button type="button" id="deleteLiveBtn" class="btn btn-danger hidden">Delete</button>
           <div style="flex:1"></div>
           <button type="button" class="btn btn-ghost close-modal" data-close="liveModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Live Session</button>
+          <button type="button" id="saveAndGoLiveBtn" class="btn btn-primary">🔴 Save &amp; Go Live Now</button>
+          <button type="submit" class="btn btn-ghost">Save Only</button>
         </div>
       </form>
     </div>

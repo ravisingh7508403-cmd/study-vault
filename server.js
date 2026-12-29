@@ -569,6 +569,19 @@ function recordFailedAuth(ip) {
   }
 }
 
+async function readRawBody(req, maxBytes = 10 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw Object.assign(new Error('Request body too large'), { status: 413 });
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function readJsonBody(req, maxBytes = 8 * 1024 * 1024) {
   const chunks = [];
   let total = 0;
@@ -596,6 +609,76 @@ function isValidHttpUrl(value) {
   } catch {
     return false;
   }
+}
+
+// In-Memory Live Stream Broadcast Rooms (Direct In-App Streaming)
+const liveStreams = new Map();
+const WEBM_CLUSTER_BYTES = Buffer.from([0x1f, 0x43, 0xb6, 0x75]);
+
+function containsWebmCluster(buf) {
+  if (!buf || buf.length < 4) return false;
+  return buf.indexOf(WEBM_CLUSTER_BYTES) !== -1;
+}
+
+function getOrCreateLiveRoom(sessionId) {
+  let room = liveStreams.get(sessionId);
+  if (!room) {
+    room = {
+      sessionId,
+      active: true,
+      mimeType: 'video/webm',
+      startedAt: Date.now(),
+      lastChunkAt: Date.now(),
+      initChunk: null,
+      chunks: [],
+      lastClusterIndex: 0,
+      seq: 0,
+      viewers: new Set()
+    };
+    liveStreams.set(sessionId, room);
+  }
+  return room;
+}
+
+function cleanupLiveRoom(sessionId) {
+  const room = liveStreams.get(sessionId);
+  if (!room) return;
+  room.active = false;
+  for (const viewerRes of room.viewers) {
+    try {
+      if (!viewerRes.writableEnded) viewerRes.end();
+    } catch {
+      // ignore closed socket
+    }
+  }
+  room.viewers.clear();
+  room.chunks = [];
+  room.initChunk = null;
+  liveStreams.delete(sessionId);
+}
+
+function enrichLiveSession(session) {
+  if (!session) return session;
+  const room = liveStreams.get(Number(session.id));
+  return {
+    ...session,
+    is_broadcasting: Boolean(room && room.active),
+    viewer_count: room ? room.viewers.size : 0
+  };
+}
+
+function canAccessLiveSession(session, auth) {
+  if (!session) return false;
+  if (auth && auth.isStaff) return true;
+  const student = auth && auth.student;
+  if (!student || !student.hasActiveSubscription) return false;
+  if (session.subject_id == null && session.teacher_id == null) return true;
+  const subNames = db.getStreamSubjectNames(student.stream) || [];
+  if (session.subject_name && subNames.includes(session.subject_name)) return true;
+  if (session.teacher_section && String(session.teacher_section).toLowerCase() === String(student.stream).toLowerCase()) {
+    return true;
+  }
+  return false;
 }
 
 function sanitizeFilename(name) {
@@ -1759,10 +1842,139 @@ async function handleApi(req, res, urlObj) {
       sendJson(res, 200, { liveSessions: [], locked: true });
       return true;
     }
-    await sendCachedJson(res, `live:${lockedStream || 'all'}`, 60, () => ({
-      liveSessions: db.listLiveSessions({ stream: lockedStream })
-    }));
+    const liveSessions = db.listLiveSessions({ stream: lockedStream }).map(enrichLiveSession);
+    sendJson(res, 200, { liveSessions });
     return true;
+  }
+
+  // Direct In-App Live Streaming Endpoints
+  const liveStreamMatch = pathname.match(/^\/api\/live\/(\d+)\/stream\/(start|chunk|stop|status|watch)$/);
+  if (liveStreamMatch) {
+    const id = Number(liveStreamMatch[1]);
+    const action = liveStreamMatch[2];
+    const session = db.getLiveSessionById(id);
+    if (!session) {
+      sendError(res, 404, 'Live session not found.');
+      return true;
+    }
+
+    if (action === 'start' && method === 'POST') {
+      if (!requireAdmin(req, res)) return true;
+      cleanupLiveRoom(id);
+      const body = await readJsonBody(req);
+      const room = getOrCreateLiveRoom(id);
+      if (body.mimeType) room.mimeType = String(body.mimeType).slice(0, 120);
+      const updated = db.updateLiveSession(id, { status: 'live' });
+      await cache.invalidatePrefix('live:', 'materials:');
+      sendJson(res, 200, { ok: true, streamActive: true, session: enrichLiveSession(updated) });
+      return true;
+    }
+
+    if (action === 'chunk' && method === 'POST') {
+      if (!requireAdmin(req, res)) return true;
+      const room = getOrCreateLiveRoom(id);
+      const mime = String(req.headers['x-stream-mime'] || '').trim();
+      if (mime) room.mimeType = mime.slice(0, 120);
+      const seqHeader = Number(req.headers['x-stream-seq']);
+      const buf = await readRawBody(req, 10 * 1024 * 1024);
+      if (!buf || buf.length === 0) {
+        sendJson(res, 200, { ok: true, viewers: room.viewers.size });
+        return true;
+      }
+
+      room.active = true;
+      room.lastChunkAt = Date.now();
+
+      if (seqHeader === 0 || !room.initChunk) {
+        room.initChunk = buf;
+        room.seq = 0;
+      } else {
+        room.seq = Number.isFinite(seqHeader) ? seqHeader : room.seq + 1;
+        room.chunks.push({ seq: room.seq, data: buf, ts: Date.now() });
+        if (containsWebmCluster(buf)) {
+          room.lastClusterIndex = room.chunks.length - 1;
+        }
+        if (room.chunks.length > 60) {
+          const removed = room.chunks.length - 60;
+          room.chunks.splice(0, removed);
+          room.lastClusterIndex = Math.max(0, room.lastClusterIndex - removed);
+        }
+        for (const viewerRes of Array.from(room.viewers)) {
+          if (viewerRes.writableEnded || viewerRes.destroyed) {
+            room.viewers.delete(viewerRes);
+            continue;
+          }
+          try {
+            viewerRes.write(buf);
+          } catch {
+            room.viewers.delete(viewerRes);
+          }
+        }
+      }
+
+      sendJson(res, 200, { ok: true, seq: room.seq, viewers: room.viewers.size });
+      return true;
+    }
+
+    if (action === 'stop' && method === 'POST') {
+      if (!requireAdmin(req, res)) return true;
+      const body = await readJsonBody(req);
+      cleanupLiveRoom(id);
+      const nextStatus = ['recorded', 'upcoming', 'live'].includes(body.status) ? body.status : 'recorded';
+      const updated = db.updateLiveSession(id, { status: nextStatus });
+      await cache.invalidatePrefix('live:', 'materials:');
+      sendJson(res, 200, { ok: true, session: enrichLiveSession(updated) });
+      return true;
+    }
+
+    if (action === 'status' && method === 'GET') {
+      if (!hasBranchAccess || !canAccessLiveSession(session, auth)) {
+        sendError(res, 403, 'Active subscription required to access live classes.');
+        return true;
+      }
+      const room = liveStreams.get(id);
+      sendJson(res, 200, {
+        active: Boolean(room && room.active),
+        hasInit: Boolean(room && room.initChunk),
+        mimeType: room ? room.mimeType : '',
+        viewers: room ? room.viewers.size : 0,
+        startedAt: room ? room.startedAt : null
+      });
+      return true;
+    }
+
+    if (action === 'watch' && method === 'GET') {
+      if (!hasBranchAccess || !canAccessLiveSession(session, auth)) {
+        sendError(res, 403, 'Active subscription required to watch live classes.');
+        return true;
+      }
+      const room = liveStreams.get(id);
+      if (!room || !room.active || !room.initChunk) {
+        sendError(res, 404, 'Live stream has not started yet.');
+        return true;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': room.mimeType || 'video/webm',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+
+      res.write(room.initChunk);
+      if (room.chunks.length > 0) {
+        const startIdx = Math.max(0, Math.min(room.lastClusterIndex, room.chunks.length - 1));
+        for (let i = startIdx; i < room.chunks.length; i += 1) {
+          res.write(room.chunks[i].data);
+        }
+      }
+
+      room.viewers.add(res);
+      req.on('close', () => {
+        room.viewers.delete(res);
+      });
+      return true;
+    }
   }
 
   if (pathname === '/api/live' && method === 'POST') {
@@ -1820,6 +2032,7 @@ async function handleApi(req, res, urlObj) {
       return true;
     }
     if (method === 'DELETE') {
+      cleanupLiveRoom(id);
       const ok = db.deleteLiveSession(id);
       if (!ok) {
         sendError(res, 404, 'Live session not found.');

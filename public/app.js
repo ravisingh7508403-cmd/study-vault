@@ -410,7 +410,17 @@
     if (state.view === 'teachers') renderTeachersView();
   }
 
+  function hasLiveAccess() {
+    return Boolean(state.isAdmin || (state.student && state.student.hasActiveSubscription));
+  }
+
   async function loadLiveSessions() {
+    if (!hasLiveAccess()) {
+      state.liveSessions = [];
+      $('statLive').textContent = '🔒';
+      $('liveNowBanner').classList.add('hidden');
+      return;
+    }
     const { liveSessions } = await api('/api/live');
     state.liveSessions = liveSessions;
     const liveNow = liveSessions.filter((l) => l.status === 'live');
@@ -739,6 +749,10 @@
     $('videoFiltersBar').classList.toggle('hidden', showPaywall || !isVideos);
     $('teacherActionsBar').classList.toggle('hidden', showPaywall || !isTeachers);
     $('liveActionsBar').classList.toggle('hidden', showPaywall || !isLive);
+    if (!isLive || showPaywall) {
+      if (!liveBroadcast.active) $('liveBroadcasterPanel').classList.add('hidden');
+      if (liveWatch.sessionId) closeInAppLivePlayer();
+    }
 
     $('homeContainer').classList.toggle('hidden', !isHome);
     $('batchesContainer').classList.toggle('hidden', !isBatches);
@@ -1107,9 +1121,323 @@
     }
   }
 
+  // Direct In-App Live Broadcaster & Subscriber Player
+  const liveBroadcast = {
+    active: false,
+    sessionId: null,
+    stream: null,
+    recorder: null,
+    mimeType: '',
+    seq: 0,
+    uploadChain: Promise.resolve(),
+    micEnabled: true,
+    camEnabled: true,
+    facingMode: 'user',
+    timerInterval: null,
+    pollInterval: null,
+    startedAt: 0
+  };
+
+  const liveWatch = {
+    sessionId: null,
+    pollInterval: null
+  };
+
+  function pickSupportedRecorderMime() {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const candidates = [
+      'video/webm;codecs=vp8,opus',
+      'video/webm;codecs=vp9,opus',
+      'video/webm',
+      'video/mp4'
+    ];
+    for (const m of candidates) {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    }
+    return '';
+  }
+
+  function formatDurationMMSS(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const ss = String(totalSec % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  async function startInAppBroadcast(session) {
+    if (!state.isAdmin) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Camera/Mic live streaming is not supported on this browser.');
+      return;
+    }
+
+    if (liveBroadcast.active) {
+      await stopInAppBroadcast(false);
+    }
+
+    let mediaStream;
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: liveBroadcast.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: true
+      });
+    } catch {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        showToast('Camera unavailable — starting audio-only live class.');
+      } catch (err) {
+        showToast(`Camera/Mic permission denied: ${err.message}`);
+        return;
+      }
+    }
+
+    const mimeType = pickSupportedRecorderMime();
+    try {
+      await api(`/api/live/${session.id}/stream/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mimeType: mimeType || 'video/webm' })
+      });
+    } catch (err) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      showToast(err.message);
+      return;
+    }
+
+    liveBroadcast.active = true;
+    liveBroadcast.sessionId = session.id;
+    liveBroadcast.stream = mediaStream;
+    liveBroadcast.mimeType = mimeType || 'video/webm';
+    liveBroadcast.seq = 0;
+    liveBroadcast.uploadChain = Promise.resolve();
+    liveBroadcast.micEnabled = true;
+    liveBroadcast.camEnabled = mediaStream.getVideoTracks().length > 0;
+    liveBroadcast.startedAt = Date.now();
+
+    $('liveBroadcastTitle').textContent = session.title;
+    $('liveBroadcastViewers').textContent = '👁 0 watching';
+    $('liveBroadcastTimer').textContent = '00:00';
+    $('liveToggleMicBtn').textContent = '🎤 Mic On';
+    $('liveToggleCamBtn').textContent = liveBroadcast.camEnabled ? '📷 Cam On' : '📷 No Cam';
+    $('liveBroadcasterPreview').srcObject = mediaStream;
+    $('liveBroadcasterPanel').classList.remove('hidden');
+
+    const recorder = new MediaRecorder(
+      mediaStream,
+      mimeType ? { mimeType, videoBitsPerSecond: 900000 } : { videoBitsPerSecond: 900000 }
+    );
+    liveBroadcast.recorder = recorder;
+    liveBroadcast.mimeType = recorder.mimeType || liveBroadcast.mimeType;
+
+    recorder.ondataavailable = (ev) => {
+      if (!ev.data || ev.data.size === 0 || !liveBroadcast.active) return;
+      const chunkSeq = liveBroadcast.seq++;
+      const blob = ev.data;
+      liveBroadcast.uploadChain = liveBroadcast.uploadChain
+        .then(() =>
+          fetch(`/api/live/${session.id}/stream/chunk`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Stream-Mime': liveBroadcast.mimeType,
+              'X-Stream-Seq': String(chunkSeq)
+            },
+            body: blob
+          })
+        )
+        .catch(() => {});
+    };
+
+    recorder.start(1000);
+
+    liveBroadcast.timerInterval = setInterval(() => {
+      $('liveBroadcastTimer').textContent = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
+    }, 1000);
+
+    liveBroadcast.pollInterval = setInterval(async () => {
+      if (!liveBroadcast.active) return;
+      try {
+        const st = await api(`/api/live/${session.id}/stream/status`);
+        $('liveBroadcastViewers').textContent = `👁 ${st.viewers || 0} watching`;
+      } catch {
+        // ignore transient poll error
+      }
+    }, 4000);
+
+    showToast('You are LIVE now! Subscribers can watch directly in-app.');
+    await loadLiveSessions();
+    if (state.view === 'live') renderLiveView();
+  }
+
+  async function stopInAppBroadcast(markRecorded = true) {
+    const sid = liveBroadcast.sessionId;
+    liveBroadcast.active = false;
+    if (liveBroadcast.timerInterval) {
+      clearInterval(liveBroadcast.timerInterval);
+      liveBroadcast.timerInterval = null;
+    }
+    if (liveBroadcast.pollInterval) {
+      clearInterval(liveBroadcast.pollInterval);
+      liveBroadcast.pollInterval = null;
+    }
+    if (liveBroadcast.recorder && liveBroadcast.recorder.state !== 'inactive') {
+      try {
+        liveBroadcast.recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    liveBroadcast.recorder = null;
+    if (liveBroadcast.stream) {
+      liveBroadcast.stream.getTracks().forEach((t) => t.stop());
+      liveBroadcast.stream = null;
+    }
+    $('liveBroadcasterPreview').srcObject = null;
+    $('liveBroadcasterPanel').classList.add('hidden');
+    liveBroadcast.sessionId = null;
+
+    if (sid) {
+      try {
+        await api(`/api/live/${sid}/stream/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: markRecorded ? 'recorded' : 'live' })
+        });
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Live broadcast ended');
+    await loadLiveSessions();
+    if (state.view === 'live') renderLiveView();
+  }
+
+  function toggleBroadcastMic() {
+    if (!liveBroadcast.stream) return;
+    liveBroadcast.micEnabled = !liveBroadcast.micEnabled;
+    liveBroadcast.stream.getAudioTracks().forEach((t) => {
+      t.enabled = liveBroadcast.micEnabled;
+    });
+    $('liveToggleMicBtn').textContent = liveBroadcast.micEnabled ? '🎤 Mic On' : '🔇 Mic Muted';
+  }
+
+  function toggleBroadcastCam() {
+    if (!liveBroadcast.stream) return;
+    liveBroadcast.camEnabled = !liveBroadcast.camEnabled;
+    liveBroadcast.stream.getVideoTracks().forEach((t) => {
+      t.enabled = liveBroadcast.camEnabled;
+    });
+    $('liveToggleCamBtn').textContent = liveBroadcast.camEnabled ? '📷 Cam On' : '🚫 Cam Off';
+  }
+
+  async function flipBroadcastCamera() {
+    if (!liveBroadcast.active || !liveBroadcast.stream) return;
+    liveBroadcast.facingMode = liveBroadcast.facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: liveBroadcast.facingMode }
+      });
+      const newTrack = nextStream.getVideoTracks()[0];
+      if (!newTrack) return;
+      const oldTrack = liveBroadcast.stream.getVideoTracks()[0];
+      if (oldTrack) {
+        liveBroadcast.stream.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      liveBroadcast.stream.addTrack(newTrack);
+      $('liveBroadcasterPreview').srcObject = liveBroadcast.stream;
+    } catch (err) {
+      showToast(`Could not switch camera: ${err.message}`);
+    }
+  }
+
+  async function shareBroadcastScreen() {
+    if (!liveBroadcast.active || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      showToast('Screen sharing is not supported on this device.');
+      return;
+    }
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (!screenTrack || !liveBroadcast.stream) return;
+      const oldTrack = liveBroadcast.stream.getVideoTracks()[0];
+      if (oldTrack) {
+        liveBroadcast.stream.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      liveBroadcast.stream.addTrack(screenTrack);
+      $('liveBroadcasterPreview').srcObject = liveBroadcast.stream;
+      showToast('Sharing screen live');
+    } catch (err) {
+      showToast(`Screen share cancelled: ${err.message}`);
+    }
+  }
+
+  function openInAppLivePlayer(session) {
+    if (!hasLiveAccess()) {
+      showToast('Active subscription required to watch live classes.');
+      return;
+    }
+    closeInAppLivePlayer();
+    liveWatch.sessionId = session.id;
+    $('liveWatchTitle').textContent = session.title;
+    $('liveWatchViewers').textContent = `👁 ${session.viewer_count || 0} watching`;
+    $('liveWatchStatus').textContent = 'Connecting...';
+    $('liveWatchPanel').classList.remove('hidden');
+
+    const video = $('liveWatchVideo');
+    const connectStream = () => {
+      video.src = `/api/live/${session.id}/stream/watch?t=${Date.now()}`;
+      video.play().catch(() => {});
+    };
+    video.onplaying = () => {
+      $('liveWatchStatus').textContent = '● Playing Live';
+    };
+    video.onwaiting = () => {
+      $('liveWatchStatus').textContent = 'Buffering...';
+    };
+    video.onerror = () => {
+      $('liveWatchStatus').textContent = 'Waiting for teacher stream...';
+    };
+    connectStream();
+
+    liveWatch.pollInterval = setInterval(async () => {
+      if (!liveWatch.sessionId) return;
+      try {
+        const st = await api(`/api/live/${session.id}/stream/status`);
+        $('liveWatchViewers').textContent = `👁 ${st.viewers || 0} watching`;
+        if (!st.active) {
+          $('liveWatchStatus').textContent = 'Live class ended';
+        }
+      } catch {
+        // ignore
+      }
+    }, 4000);
+  }
+
+  function closeInAppLivePlayer() {
+    if (liveWatch.pollInterval) {
+      clearInterval(liveWatch.pollInterval);
+      liveWatch.pollInterval = null;
+    }
+    liveWatch.sessionId = null;
+    const video = $('liveWatchVideo');
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+    $('liveWatchPanel').classList.add('hidden');
+  }
+
   function renderLiveView() {
     const container = $('liveContainer');
     const empty = $('emptyState');
+    if (!hasLiveAccess()) {
+      container.innerHTML = '';
+      return;
+    }
     const q = state.searchQuery.trim().toLowerCase();
     const list = state.liveSessions.filter((l) => {
       if (!q) return true;
@@ -1131,7 +1459,7 @@
       empty.classList.remove('hidden');
       $('emptyStateTitle').textContent = 'No live sessions scheduled yet';
       $('emptyStateText').textContent = state.isAdmin
-        ? 'Click "+ Add Live Session" to start a live stream or post an upcoming class.'
+        ? 'Click "🎥 Go Live Directly" to start streaming from this app right now!'
         : 'Check back soon for upcoming live classes!';
       return;
     }
@@ -1147,11 +1475,28 @@
 
       const cleanUrl = safeUrl(l.stream_url || '');
       const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
+      const isThisBroadcasting = Boolean(l.is_broadcasting || (liveBroadcast.active && liveBroadcast.sessionId === l.id));
 
       const metaBadges = [
         l.subject_name ? `<span class="subject-pill">${escapeHtml(l.subject_icon || '📚')} ${escapeHtml(l.subject_name)}</span>` : '',
-        l.teacher_name ? `<span class="type-badge">${escapeHtml(l.teacher_avatar || '👩‍🏫')} ${escapeHtml(l.teacher_name)}</span>` : ''
+        l.teacher_name ? `<span class="type-badge">${escapeHtml(l.teacher_avatar || '👩‍🏫')} ${escapeHtml(l.teacher_name)}</span>` : '',
+        isThisBroadcasting ? `<span class="type-badge">👁 ${Number(l.viewer_count || 0)} watching</span>` : ''
       ].filter(Boolean).join('');
+
+      let primaryActionHtml = '';
+      if (isThisBroadcasting) {
+        primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch>🔴 Watch Live In-App</button>`;
+      } else if (cleanUrl) {
+        primaryActionHtml = `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${l.status === 'live' ? '🔴 Join Live Class ↗' : 'Open Class Link ↗'}</a>`;
+      } else if (l.status === 'live') {
+        primaryActionHtml = state.isAdmin
+          ? `<button type="button" class="btn btn-primary btn-sm" data-lgo-live>🎥 Start Camera/Mic Live</button>`
+          : `<span class="muted-text">Teacher is connecting live...</span>`;
+      } else {
+        primaryActionHtml = state.isAdmin
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-lgo-live>🎥 Go Live Now</button>`
+          : '<span class="muted-text">Starting soon</span>';
+      }
 
       card.innerHTML = `
         <div class="card-top">
@@ -1163,12 +1508,14 @@
         <p class="card-snippet">${escapeHtml(l.description || '')}</p>
         ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
         <div class="card-footer">
-          <div>
-            ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${l.status === 'live' ? '🔴 Join Live Class ↗' : 'Open Class Link ↗'}</a>` : '<span class="muted-text">Link coming soon</span>'}
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${primaryActionHtml}
           </div>
           ${state.isAdmin ? `
             <div class="card-actions">
-              <button class="mini-btn" data-lstatus="${l.status === 'live' ? 'recorded' : 'live'}" title="${l.status === 'live' ? 'End Live' : 'Go Live Now'}">${l.status === 'live' ? '⏹' : '🔴'}</button>
+              ${isThisBroadcasting
+                ? `<button class="mini-btn" data-lstop-live title="Stop Broadcast">⏹</button>`
+                : `<button class="mini-btn" data-lgo-live title="Go Live Directly">🎥</button>`}
               <button class="mini-btn" data-ledit title="Edit">✎</button>
               <button class="mini-btn" data-ldel title="Delete">🗑</button>
             </div>
@@ -1176,25 +1523,25 @@
         </div>
       `;
 
+      const watchBtn = card.querySelector('[data-lwatch]');
+      if (watchBtn) {
+        watchBtn.addEventListener('click', () => openInAppLivePlayer(l));
+      }
+
       if (state.isAdmin) {
-        card.querySelector('[data-lstatus]').addEventListener('click', async (e) => {
-          const next = e.currentTarget.dataset.lstatus;
-          try {
-            await api(`/api/live/${l.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: next })
-            });
-            showToast(next === 'live' ? 'Session is now LIVE!' : 'Session marked Recorded');
-            await loadLiveSessions();
-            renderLiveView();
-          } catch (err) {
-            showToast(err.message);
-          }
+        card.querySelectorAll('[data-lgo-live]').forEach((btn) => {
+          btn.addEventListener('click', () => startInAppBroadcast(l));
         });
+        const stopBtn = card.querySelector('[data-lstop-live]');
+        if (stopBtn) {
+          stopBtn.addEventListener('click', () => stopInAppBroadcast(true));
+        }
         card.querySelector('[data-ledit]').addEventListener('click', () => openLiveModal(l));
         card.querySelector('[data-ldel]').addEventListener('click', async () => {
           if (!confirm(`Delete live session "${l.title}"?`)) return;
+          if (liveBroadcast.active && liveBroadcast.sessionId === l.id) {
+            await stopInAppBroadcast(false);
+          }
           await api(`/api/live/${l.id}`, { method: 'DELETE' });
           showToast('Live session deleted');
           await loadLiveSessions();
@@ -1862,8 +2209,7 @@
     $('liveTitle').focus();
   }
 
-  async function handleLiveSubmit(e) {
-    e.preventDefault();
+  async function saveLiveSessionFromModal(goLiveImmediately = false) {
     const errEl = $('liveError');
     errEl.classList.add('hidden');
     const editId = $('editLiveId').value;
@@ -1871,35 +2217,52 @@
       title: $('liveTitle').value.trim(),
       subject_id: $('liveSubject').value || null,
       teacher_id: $('liveTeacher').value || null,
-      status: $('liveStatus').value,
+      status: goLiveImmediately ? 'live' : $('liveStatus').value,
       scheduled_at: $('liveSchedule').value.trim(),
       stream_url: $('liveUrl').value.trim(),
       description: $('liveDesc').value.trim()
     };
+    if (!payload.title) {
+      errEl.textContent = 'Session title is required.';
+      errEl.classList.remove('hidden');
+      return;
+    }
     try {
+      let savedSession;
       if (editId) {
-        await api(`/api/live/${editId}`, {
+        const res = await api(`/api/live/${editId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        savedSession = res.session;
         showToast('Live session updated');
       } else {
-        await api('/api/live', {
+        const res = await api('/api/live', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        savedSession = res.session;
         showToast('Live session saved!');
       }
       $('liveModal').classList.add('hidden');
       await loadLiveSessions();
       if (state.view === 'live') renderLiveView();
       if (!$('adminPanelModal').classList.contains('hidden')) await loadAdminOverview();
+      if (goLiveImmediately && savedSession) {
+        if (state.view !== 'live') selectView('live');
+        await startInAppBroadcast(savedSession);
+      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
     }
+  }
+
+  async function handleLiveSubmit(e) {
+    e.preventDefault();
+    await saveLiveSessionFromModal(false);
   }
 
   async function handleDeleteLive() {
@@ -3599,6 +3962,21 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
     $('addTeacherBtn').addEventListener('click', () => openTeacherModal());
     $('addLiveBtn').addEventListener('click', () => openLiveModal());
+    $('goLiveDirectBtn').addEventListener('click', () => openLiveModal());
+    $('saveAndGoLiveBtn').addEventListener('click', () => saveLiveSessionFromModal(true));
+    $('liveToggleMicBtn').addEventListener('click', toggleBroadcastMic);
+    $('liveToggleCamBtn').addEventListener('click', toggleBroadcastCam);
+    $('liveFlipCamBtn').addEventListener('click', flipBroadcastCamera);
+    $('liveShareScreenBtn').addEventListener('click', shareBroadcastScreen);
+    $('liveStopBroadcastBtn').addEventListener('click', () => stopInAppBroadcast(true));
+    $('liveReconnectBtn').addEventListener('click', () => {
+      if (liveWatch.sessionId) {
+        const video = $('liveWatchVideo');
+        video.src = `/api/live/${liveWatch.sessionId}/stream/watch?t=${Date.now()}`;
+        video.play().catch(() => {});
+      }
+    });
+    $('liveCloseWatchBtn').addEventListener('click', closeInAppLivePlayer);
     $('addVideoBtn').addEventListener('click', () => openVideoModal());
     $('openAdminPanelBtn').addEventListener('click', () => openAdminPanel('overview'));
     $('openQuickAdminBtn').addEventListener('click', () => openAdminPanel('content'));

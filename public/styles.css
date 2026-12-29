@@ -2878,3 +2878,43 @@ body:not(.dark) .admin-table tbody tr {
 .sv-icon-sm { width: var(--icon-sm); height: var(--icon-sm); }
 .sv-icon-md { width: var(--icon-md); height: var(--icon-md); }
 .sv-icon-lg { width: var(--icon-lg); height: var(--icon-lg); }
+
+/* Direct In-App Live Studio & Player */
+.live-studio-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+}
+.live-studio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.live-video-wrap {
+  position: relative;
+  width: 100%;
+  background: #0b0e14;
+  border-radius: 12px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  max-height: 460px;
+}
+.live-video-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.live-studio-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
