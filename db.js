@@ -148,6 +148,7 @@ db.exec(`
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     stream_url TEXT NOT NULL DEFAULT '',
+    recording_url TEXT NOT NULL DEFAULT '',
     scheduled_at TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'upcoming' CHECK(status IN ('live', 'upcoming', 'recorded')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -382,6 +383,11 @@ if (!teacherColumns.some((c) => c.name === 'twitter_url')) {
 const chatColumns = db.prepare('PRAGMA table_info(chat_messages)').all();
 if (!chatColumns.some((c) => c.name === 'student_id')) {
   db.exec('ALTER TABLE chat_messages ADD COLUMN student_id INTEGER REFERENCES students(id) ON DELETE SET NULL');
+}
+
+const liveColumns = db.prepare('PRAGMA table_info(live_sessions)').all();
+if (!liveColumns.some((c) => c.name === 'recording_url')) {
+  db.exec("ALTER TABLE live_sessions ADD COLUMN recording_url TEXT NOT NULL DEFAULT ''");
 }
 
 // Expand video_courses category CHECK constraint if migrating an older DB
@@ -1180,14 +1186,15 @@ function getLiveSessionById(id) {
 
 function createLiveSession(data) {
   const res = db.prepare(`
-    INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, scheduled_at, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, recording_url, scheduled_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     data.subject_id ? Number(data.subject_id) : null,
     data.teacher_id ? Number(data.teacher_id) : null,
     data.title,
     data.description || '',
     data.stream_url || '',
+    data.recording_url || '',
     data.scheduled_at || '',
     ['live', 'upcoming', 'recorded'].includes(data.status) ? data.status : 'upcoming'
   );
@@ -1209,7 +1216,7 @@ function updateLiveSession(id, data) {
 
   db.prepare(`
     UPDATE live_sessions
-    SET subject_id = ?, teacher_id = ?, title = ?, description = ?, stream_url = ?, scheduled_at = ?, status = ?, updated_at = datetime('now')
+    SET subject_id = ?, teacher_id = ?, title = ?, description = ?, stream_url = ?, recording_url = ?, scheduled_at = ?, status = ?, updated_at = datetime('now')
     WHERE id = ?
   `).run(
     nextSub,
@@ -1217,6 +1224,7 @@ function updateLiveSession(id, data) {
     data.title !== undefined ? data.title : existing.title,
     data.description !== undefined ? data.description : existing.description,
     data.stream_url !== undefined ? data.stream_url : existing.stream_url,
+    data.recording_url !== undefined ? data.recording_url : (existing.recording_url || ''),
     data.scheduled_at !== undefined ? data.scheduled_at : existing.scheduled_at,
     nextStatus,
     id
@@ -1703,8 +1711,8 @@ function importBackup(backup) {
       db.prepare('SELECT title FROM live_sessions').all().map((l) => l.title)
     );
     const insLive = db.prepare(`
-      INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, scheduled_at, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO live_sessions (subject_id, teacher_id, title, description, stream_url, recording_url, scheduled_at, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const l of liveSessions) {
       const title = String(l.title || '').trim();
@@ -1712,7 +1720,7 @@ function importBackup(backup) {
       const subId = l.subject_name ? (subjectMap.get(String(l.subject_name).toLowerCase()) || null) : null;
       const tId = l.teacher_name ? (teacherMap.get(String(l.teacher_name).toLowerCase()) || null) : null;
       const status = ['live', 'upcoming', 'recorded'].includes(l.status) ? l.status : 'upcoming';
-      insLive.run(subId, tId, title, String(l.description || ''), String(l.stream_url || ''), String(l.scheduled_at || ''), status);
+      insLive.run(subId, tId, title, String(l.description || ''), String(l.stream_url || ''), String(l.recording_url || ''), String(l.scheduled_at || ''), status);
       existingLive.add(title);
       addedLive++;
     }

@@ -498,7 +498,78 @@ test('Direct in-app live streaming works without external URL and is restricted 
   assert.ok(firstRead.value && firstRead.value.length > 0);
   watchController.abort();
 
-  // 6. Admin stops the broadcast
+  // 5b. Active subscriber can fetch MSE chunks endpoint and live alert popup endpoint
+  const alertRes = await fetch(`${BASE_URL}/api/live/active-alert`, { headers: { Cookie: stuCookie } });
+  assert.equal(alertRes.status, 200);
+  const alertJson = await alertRes.json();
+  assert.ok(Array.isArray(alertJson.liveNow) && alertJson.liveNow.some((l) => l.id === session.id && l.is_broadcasting));
+
+  const guestAlertRes = await fetch(`${BASE_URL}/api/live/active-alert`);
+  assert.equal(guestAlertRes.status, 200);
+  const guestAlertJson = await guestAlertRes.json();
+  assert.equal(guestAlertJson.liveNow.length, 0);
+
+  // 5c. Face-to-face call signaling (student request -> teacher accept -> offer/answer -> end)
+  const callReqRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/request`, {
+    method: 'POST',
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(callReqRes.status, 200);
+  const callReqJson = await callReqRes.json();
+  assert.equal(callReqJson.status, 'requested');
+
+  const teacherPollRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/poll?role=teacher`, {
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(teacherPollRes.status, 200);
+  const teacherPollJson = await teacherPollRes.json();
+  assert.equal(teacherPollJson.callRequests.length, 1);
+
+  const acceptRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ studentKey: callReqJson.studentKey })
+  });
+  assert.equal(acceptRes.status, 200);
+
+  const offerRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/signal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ role: 'teacher', type: 'offer', sdp: { type: 'offer', sdp: 'v=0' } })
+  });
+  assert.equal(offerRes.status, 200);
+
+  const stuPollRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/poll?role=student`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(stuPollRes.status, 200);
+  const stuPollJson = await stuPollRes.json();
+  assert.ok(stuPollJson.activeCall && stuPollJson.activeCall.offer);
+
+  const answerRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/signal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: stuCookie },
+    body: JSON.stringify({ role: 'student', type: 'answer', sdp: { type: 'answer', sdp: 'v=0' } })
+  });
+  assert.equal(answerRes.status, 200);
+
+  const endCallRes = await fetch(`${BASE_URL}/api/live/${session.id}/call/end`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(endCallRes.status, 200);
+
+  const chunksRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/chunks?afterSeq=-1&includeInit=1&vid=test_v1`, {
+    headers: { Cookie: stuCookie }
+  });
+  assert.equal(chunksRes.status, 200);
+  const chunksJson = await chunksRes.json();
+  assert.equal(chunksJson.active, true);
+  assert.equal(chunksJson.hasInit, true);
+  assert.ok(chunksJson.initB64 && chunksJson.initB64.length > 0);
+  assert.ok(Array.isArray(chunksJson.chunks) && chunksJson.chunks.length >= 1);
+
+  // 6. Admin stops the broadcast -> recording is saved to recording_url
   const stopRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/stop`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -508,4 +579,18 @@ test('Direct in-app live streaming works without external URL and is restricted 
   const stopJson = await stopRes.json();
   assert.equal(stopJson.session.is_broadcasting, false);
   assert.equal(stopJson.session.status, 'recorded');
+  assert.ok(stopJson.recordingUrl && stopJson.recordingUrl.startsWith('/uploads/live-recordings/'));
+  assert.equal(stopJson.session.recording_url, stopJson.recordingUrl);
+
+  // 7. Recording playback is restricted to active subscribers and supports Range requests
+  const guestRecRes = await fetch(`${BASE_URL}${stopJson.recordingUrl}`);
+  assert.equal(guestRecRes.status, 403);
+
+  const subRecRes = await fetch(`${BASE_URL}${stopJson.recordingUrl}`, {
+    headers: { Cookie: stuCookie, Range: 'bytes=0-4' }
+  });
+  assert.equal(subRecRes.status, 206);
+  assert.ok((subRecRes.headers.get('content-type') || '').includes('video/webm'));
+  const recBuf = Buffer.from(await subRecRes.arrayBuffer());
+  assert.equal(recBuf.length, 5);
 });

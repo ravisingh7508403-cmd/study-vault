@@ -378,6 +378,7 @@
         <div class="live-studio-header">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span class="live-pill live"><span class="live-dot"></span> BROADCASTING LIVE</span>
+            <span id="liveRecordBadge" class="live-pill live">⏺ REC</span>
             <strong id="liveBroadcastTitle">Live Class</strong>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
@@ -387,12 +388,21 @@
         </div>
         <div class="live-video-wrap">
           <video id="liveBroadcasterPreview" autoplay muted playsinline></video>
+          <div id="teacherF2fBox" class="f2f-pip-box hidden">
+            <video id="teacherF2fRemoteVideo" autoplay playsinline></video>
+            <div class="f2f-pip-bar">
+              <span id="teacherF2fName">Student</span>
+              <button type="button" id="teacherEndF2fBtn" class="btn btn-danger btn-xs">End Call</button>
+            </div>
+          </div>
         </div>
+        <div id="teacherCallRequests" class="f2f-requests-bar hidden"></div>
         <div class="live-studio-controls">
           <button type="button" id="liveToggleMicBtn" class="btn btn-ghost btn-sm">🎤 Mic On</button>
           <button type="button" id="liveToggleCamBtn" class="btn btn-ghost btn-sm">📷 Cam On</button>
           <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Flip Cam</button>
           <button type="button" id="liveShareScreenBtn" class="btn btn-ghost btn-sm">🖥 Share Screen</button>
+          <button type="button" id="liveToggleRecordBtn" class="btn btn-ghost btn-sm">⏺ Recording On</button>
           <div style="flex:1"></div>
           <button type="button" id="liveStopBroadcastBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
         </div>
@@ -402,7 +412,7 @@
       <section id="liveWatchPanel" class="live-studio-panel hidden">
         <div class="live-studio-header">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <span class="live-pill live"><span class="live-dot"></span> LIVE IN-APP</span>
+            <span id="liveWatchBadge" class="live-pill live"><span class="live-dot"></span> LIVE IN-APP</span>
             <strong id="liveWatchTitle">Live Class</strong>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
@@ -412,9 +422,21 @@
         </div>
         <div class="live-video-wrap">
           <video id="liveWatchVideo" controls autoplay playsinline></video>
+          <div id="studentF2fBox" class="f2f-call-overlay hidden">
+            <div class="f2f-call-header">
+              <span>📹 Face-to-Face Call with Teacher</span>
+              <button type="button" id="studentEndF2fBtn" class="btn btn-danger btn-xs">⏹ End Call</button>
+            </div>
+            <div class="f2f-dual-videos">
+              <video id="studentF2fRemoteVideo" autoplay playsinline></video>
+              <video id="studentF2fLocalVideo" class="f2f-local-pip" autoplay muted playsinline></video>
+            </div>
+          </div>
         </div>
         <div class="live-studio-controls">
           <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
+          <button type="button" id="studentRequestF2fBtn" class="btn btn-primary btn-sm">📹 Face-to-Face Talk</button>
+          <span id="studentF2fStatus" class="muted-text"></span>
           <div style="flex:1"></div>
           <button type="button" id="liveCloseWatchBtn" class="btn btn-ghost btn-sm">✕ Close Player</button>
         </div>
@@ -1548,6 +1570,10 @@
           <span>Description / Topics Covered</span>
           <textarea id="liveDesc" rows="3" placeholder="What will be taught in this live class?"></textarea>
         </label>
+        <label class="field" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+          <input id="liveAutoRecord" type="checkbox" checked style="width:auto">
+          <span>⏺ Record Live Class (Auto-save video for students)</span>
+        </label>
         <div id="liveError" class="form-error hidden"></div>
         <div class="modal-footer">
           <button type="button" id="deleteLiveBtn" class="btn btn-danger hidden">Delete</button>
@@ -1758,6 +1784,20 @@
           <button type="submit" class="btn btn-primary">Save Settings</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Global Live Class Popup Notification -->
+  <div id="liveAlertPopup" class="live-alert-popup hidden" role="alert">
+    <div class="live-alert-head">
+      <span class="live-pill live"><span class="live-dot"></span> LIVE NOW</span>
+      <button type="button" id="liveAlertCloseBtn" class="icon-btn" aria-label="Dismiss">✕</button>
+    </div>
+    <strong id="liveAlertTitle" class="live-alert-title">Teacher is Live!</strong>
+    <p id="liveAlertMeta" class="live-alert-meta">Join the live class directly inside StudyVolet.</p>
+    <div class="live-alert-actions">
+      <button type="button" id="liveAlertJoinBtn" class="btn btn-primary btn-sm">🎥 Join Live Now</button>
+      <button type="button" id="liveAlertLaterBtn" class="btn btn-ghost btn-sm">Later</button>
     </div>
   </div>
 
