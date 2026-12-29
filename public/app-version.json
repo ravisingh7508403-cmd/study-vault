@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "2.2.0",
+  "versionCode": 5,
+  "versionName": "2.3.0",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Developer/Owner Console (/owner) added with real-time user activity monitoring, improved security & stability."
+  "notes": "Brushed Slate & Warm Metallic Tactile UI theme with improved contrast for numbers, video timings, and native dark splash/status bar."
 }
