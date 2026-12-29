@@ -45,6 +45,12 @@
         <span>＋</span> Add Study Material
       </button>
 
+      <div class="admin-only hidden" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+        <button type="button" id="quickUploadFileBtn" class="btn btn-ghost btn-xs" title="Direct File Upload">📄 File</button>
+        <button type="button" id="quickUploadVideoBtn" class="btn btn-ghost btn-xs" title="Direct Video Upload">🎬 Video</button>
+        <button type="button" id="quickUploadImageBtn" class="btn btn-ghost btn-xs" title="Direct Image Upload">🖼️ Image</button>
+      </div>
+
       <button id="openAdminPanelBtn" class="btn btn-ghost btn-block admin-only hidden">
         <span>⚙️</span> Admin Panel
       </button>
@@ -1335,13 +1341,19 @@
 
         <div id="fileSection" class="hidden">
           <label class="dropzone" id="dropzone">
-            <input id="matFile" type="file" hidden>
+            <input id="matFile" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip" hidden>
             <div class="dropzone-inner">
               <span class="drop-icon">📤</span>
-              <strong id="selectedFileName">Tap to choose a PDF, image, slides, or text file</strong>
-              <span class="muted-text">Max 100 MB • Stored for fast reading</span>
+              <strong id="selectedFileName">Tap to choose a PDF, image, video, slides, or file</strong>
+              <span class="muted-text">Max 250 MB • Fast direct streaming upload</span>
             </div>
           </label>
+          <div id="matUploadProgressWrap" class="hidden" style="margin-top:8px">
+            <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden">
+              <div id="matUploadProgressBar" style="height:100%;width:0%;background:#74b3ff;transition:width 0.15s"></div>
+            </div>
+            <div id="matUploadProgressText" class="muted-text" style="font-size:0.78rem;margin-top:4px">Uploading...</div>
+          </div>
         </div>
 
         <div id="linkSection" class="hidden">
@@ -1671,9 +1683,23 @@
             <input id="vidTags" type="text" placeholder="e.g., mbbs, anatomy, boards">
           </label>
         </div>
+        <label class="dropzone" id="vidDropzone" style="margin-bottom:8px">
+          <input id="vidFile" type="file" accept="video/*" hidden>
+          <div class="dropzone-inner">
+            <span class="drop-icon">🎬</span>
+            <strong id="selectedVideoFileName">Tap to upload Video directly (MP4 / WebM / MOV)</strong>
+            <span class="muted-text">Max 250 MB • Fast direct upload (or paste YouTube URL below)</span>
+          </div>
+        </label>
+        <div id="vidUploadProgressWrap" class="hidden" style="margin-bottom:10px">
+          <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden">
+            <div id="vidUploadProgressBar" style="height:100%;width:0%;background:#74b3ff;transition:width 0.15s"></div>
+          </div>
+          <div id="vidUploadProgressText" class="muted-text" style="font-size:0.78rem;margin-top:4px">Uploading video...</div>
+        </div>
         <label class="field">
-          <span>YouTube / Video URL *</span>
-          <input id="vidUrl" type="url" required placeholder="https://www.youtube.com/watch?v=... or playlist URL">
+          <span>YouTube / Video URL (optional if uploading video file)</span>
+          <input id="vidUrl" type="url" placeholder="https://www.youtube.com/watch?v=... or /uploads/...">
         </label>
         <label class="field">
           <span>Description / Topics Covered</span>

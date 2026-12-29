@@ -895,6 +895,7 @@
     const catLabel = (SECTION_META[v.category] && SECTION_META[v.category].label) || '📖 General';
     const cleanUrl = safeUrl(v.video_url || '');
     const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
+    const isDirectVideo = Boolean(cleanUrl && !embedUrl && /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i.test(cleanUrl));
 
     card.innerHTML = `
       <div class="card-top">
@@ -909,6 +910,7 @@
       ${v.teacher_name ? `<div class="muted-text">${escapeHtml(v.teacher_avatar || '👩‍🏫')} ${escapeHtml(v.teacher_name)}</div>` : ''}
       <p class="card-snippet">${escapeHtml(v.description || '')}</p>
       ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
+      ${isDirectVideo ? `<video class="live-embed" controls playsinline preload="metadata" src="${escapeHtml(cleanUrl)}"></video>` : ''}
       <div class="card-footer">
         <div>
           ${cleanUrl ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Marathon / Class ↗</a>` : '<span class="muted-text">Video link coming soon</span>'}
@@ -2207,6 +2209,7 @@
         ${metaBadges ? `<div class="card-badges">${metaBadges}</div>` : ''}
         <p class="card-snippet">${escapeHtml(l.description || '')}</p>
         ${embedUrl ? `<iframe class="live-embed" src="${escapeHtml(embedUrl)}" allowfullscreen></iframe>` : ''}
+      ${isDirectVideo ? `<video class="live-embed" controls playsinline preload="metadata" src="${escapeHtml(cleanUrl)}"></video>` : ''}
         <div class="card-footer">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             ${primaryActionHtml}
@@ -2620,6 +2623,41 @@
     $('matTitle').focus();
   }
 
+  function fastRawUpload(file, { extraHeaders = {}, onProgress = null } = {}) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const startedAt = Date.now();
+      xhr.open('POST', '/api/upload/raw', true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'upload.bin'));
+      if (file.type) xhr.setRequestHeader('X-File-Mime', file.type);
+      for (const [k, v] of Object.entries(extraHeaders)) {
+        if (v !== undefined && v !== null) {
+          xhr.setRequestHeader(k, encodeURIComponent(String(v)));
+        }
+      }
+      xhr.upload.onprogress = (ev) => {
+        if (!ev.lengthComputable || typeof onProgress !== 'function') return;
+        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+        const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
+        const mbps = (ev.loaded / (1024 * 1024) / elapsedSec).toFixed(1);
+        onProgress(pct, mbps, ev.loaded, ev.total);
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error during upload.'));
+      xhr.send(file);
+    });
+  }
+
   async function handleMaterialSubmit(e) {
     e.preventDefault();
     const errEl = $('formError');
@@ -2663,17 +2701,29 @@
       } else if (type === 'file') {
         const file = $('matFile').files[0];
         if (!file) throw new Error('Please choose a file to upload.');
-        const fd = new FormData();
-        fd.append('file', file);
-        fd.append('title', title || file.name);
-        fd.append('subject_id', subjectId);
-        fd.append('teacher_id', teacherId);
-        fd.append('content', content);
-        fd.append('tags', tags);
-        fd.append('status', status);
-        fd.append('pinned', String(pinned));
-        fd.append('is_public', String(isPublic));
-        const res = await api('/api/materials/upload', { method: 'POST', body: fd });
+        const progWrap = $('matUploadProgressWrap');
+        const progBar = $('matUploadProgressBar');
+        const progText = $('matUploadProgressText');
+        if (progWrap) progWrap.classList.remove('hidden');
+        if (progBar) progBar.style.width = '0%';
+        const res = await fastRawUpload(file, {
+          extraHeaders: {
+            'X-Create-Material': '1',
+            'X-Title': title || file.name,
+            'X-Subject-Id': subjectId,
+            'X-Teacher-Id': teacherId,
+            'X-Content': content,
+            'X-Tags': tags,
+            'X-Status': status,
+            'X-Pinned': String(pinned),
+            'X-Is-Public': String(isPublic)
+          },
+          onProgress: (pct, mbps) => {
+            if (progBar) progBar.style.width = `${pct}%`;
+            if (progText) progText.textContent = `Uploading... ${pct}% (${mbps} MB/s)`;
+          }
+        });
+        if (progWrap) progWrap.classList.add('hidden');
         saved = res.material;
       } else {
         const res = await api('/api/materials', {
@@ -3022,6 +3072,9 @@
       $('vidDesc').value = '';
       $('deleteVideoBtn').classList.add('hidden');
     }
+    if ($('vidFile')) $('vidFile').value = '';
+    if ($('selectedVideoFileName')) $('selectedVideoFileName').textContent = 'Tap to upload Video directly (MP4 / WebM / MOV)';
+    if ($('vidUploadProgressWrap')) $('vidUploadProgressWrap').classList.add('hidden');
     $('videoModal').classList.remove('hidden');
     $('vidTitle').focus();
   }
@@ -3031,20 +3084,42 @@
     const errEl = $('videoError');
     errEl.classList.add('hidden');
     const editId = $('editVideoId').value;
-    const payload = {
-      title: $('vidTitle').value.trim(),
-      category: $('vidCategory').value,
-      branch: $('vidBranch').value.trim(),
-      language: $('vidLanguage').value,
-      teacher_id: $('vidTeacher').value || null,
-      duration_type: $('vidDurationType').value,
-      duration_label: $('vidDurationLabel').value.trim(),
-      subject_id: $('vidSubject').value || null,
-      tags: $('vidTags').value.trim(),
-      video_url: $('vidUrl').value.trim(),
-      description: $('vidDesc').value.trim()
-    };
+    const vidFile = $('vidFile') && $('vidFile').files ? $('vidFile').files[0] : null;
+    let videoUrl = $('vidUrl').value.trim();
+
     try {
+      if (vidFile) {
+        const progWrap = $('vidUploadProgressWrap');
+        const progBar = $('vidUploadProgressBar');
+        const progText = $('vidUploadProgressText');
+        if (progWrap) progWrap.classList.remove('hidden');
+        if (progBar) progBar.style.width = '0%';
+        const up = await fastRawUpload(vidFile, {
+          onProgress: (pct, mbps) => {
+            if (progBar) progBar.style.width = `${pct}%`;
+            if (progText) progText.textContent = `Uploading video... ${pct}% (${mbps} MB/s)`;
+          }
+        });
+        videoUrl = up.url;
+        $('vidUrl').value = videoUrl;
+        if (progWrap) progWrap.classList.add('hidden');
+      }
+      if (!videoUrl) {
+        throw new Error('Please upload a video file or enter a video URL.');
+      }
+      const payload = {
+        title: $('vidTitle').value.trim(),
+        category: $('vidCategory').value,
+        branch: $('vidBranch').value.trim(),
+        language: $('vidLanguage').value,
+        teacher_id: $('vidTeacher').value || null,
+        duration_type: $('vidDurationType').value,
+        duration_label: $('vidDurationLabel').value.trim(),
+        subject_id: $('vidSubject').value || null,
+        tags: $('vidTags').value.trim(),
+        video_url: videoUrl,
+        description: $('vidDesc').value.trim()
+      };
       if (editId) {
         await api(`/api/videos/${editId}`, {
           method: 'PATCH',
@@ -4663,6 +4738,36 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     });
 
     $('openAddModalBtn').addEventListener('click', () => openMaterialModal());
+    if ($('quickUploadFileBtn')) {
+      $('quickUploadFileBtn').addEventListener('click', () => {
+        openMaterialModal();
+        switchMaterialTab('file');
+        $('matFile').accept = 'image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip';
+        $('matFile').click();
+      });
+    }
+    if ($('quickUploadImageBtn')) {
+      $('quickUploadImageBtn').addEventListener('click', () => {
+        openMaterialModal();
+        switchMaterialTab('file');
+        $('matFile').accept = 'image/*';
+        $('matFile').click();
+      });
+    }
+    if ($('quickUploadVideoBtn')) {
+      $('quickUploadVideoBtn').addEventListener('click', () => {
+        openVideoModal();
+        if ($('vidFile')) $('vidFile').click();
+      });
+    }
+    if ($('vidFile')) {
+      $('vidFile').addEventListener('change', (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        if ($('selectedVideoFileName')) $('selectedVideoFileName').textContent = `${f.name} (${formatBytes(f.size)})`;
+        if (!$('vidTitle').value.trim()) $('vidTitle').value = f.name.replace(/\.[^.]+$/, '');
+      });
+    }
     $('emptyAddBtn').addEventListener('click', () => openMaterialModal());
     $('openSubjectModalBtn').addEventListener('click', () => openSubjectModal());
     $('addTeacherBtn').addEventListener('click', () => openTeacherModal());

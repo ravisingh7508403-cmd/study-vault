@@ -880,6 +880,7 @@ async function handleUpload(req, res) {
   const targetPath = path.join(UPLOADS_DIR, storedName);
 
   const arrayBuffer = await file.arrayBuffer();
+  const mime = file.type || MIME_TYPES[ext] || 'application/octet-stream';
   await fs.promises.writeFile(targetPath, Buffer.from(arrayBuffer));
   supabaseSync.uploadFile(storedName, targetPath, mime).catch(() => {});
 
@@ -894,7 +895,6 @@ async function handleUpload(req, res) {
   const isPublic = isPublicRaw === null ? true : String(isPublicRaw) !== 'false';
 
   const safeStatus = ['to_read', 'reading', 'revised'].includes(status) ? status : 'to_read';
-  const mime = file.type || MIME_TYPES[ext] || 'application/octet-stream';
 
   const material = db.createMaterial({
     subject_id: subjectIdRaw ? Number(subjectIdRaw) : null,
@@ -915,6 +915,118 @@ async function handleUpload(req, res) {
   await cache.invalidatePrefix('materials:', 'sitemap:');
   supabaseSync.scheduleDbSync(db.checkpointWal, 2500);
   sendJson(res, 201, { material });
+}
+
+/**
+ * Streams a raw binary file directly to disk without Base64 or full-file RAM buffering.
+ */
+async function handleRawUpload(req, res) {
+  const maxUploadBytes = 250 * 1024 * 1024;
+  const declaredLen = Number(req.headers['content-length'] || 0);
+  if (declaredLen > maxUploadBytes) {
+    sendError(res, 413, 'File exceeds 250 MB limit.');
+    return;
+  }
+
+  let originalName = 'uploaded-file';
+  try {
+    const rawName = String(req.headers['x-file-name'] || '').trim();
+    if (rawName) originalName = decodeURIComponent(rawName);
+  } catch {
+    originalName = String(req.headers['x-file-name'] || 'uploaded-file').trim() || 'uploaded-file';
+  }
+
+  const ext = path.extname(originalName).toLowerCase();
+  const storedName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${sanitizeFilename(originalName)}`;
+  const targetPath = path.join(UPLOADS_DIR, storedName);
+  const headerMime = String(req.headers['x-file-mime'] || '').trim();
+  const mime = headerMime || MIME_TYPES[ext] || 'application/octet-stream';
+
+  let totalBytes = 0;
+  let aborted = false;
+
+  await new Promise((resolve, reject) => {
+    const ws = fs.createWriteStream(targetPath, { highWaterMark: 256 * 1024 });
+    ws.on('error', (err) => reject(err));
+    ws.on('finish', () => resolve());
+
+    req.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > maxUploadBytes && !aborted) {
+        aborted = true;
+        ws.destroy();
+        fs.unlink(targetPath, () => {});
+        reject(Object.assign(new Error('File exceeds 250 MB limit.'), { statusCode: 413 }));
+        return;
+      }
+      if (!ws.write(chunk)) {
+        req.pause();
+        ws.once('drain', () => req.resume());
+      }
+    });
+    req.on('end', () => {
+      if (!aborted) ws.end();
+    });
+    req.on('error', (err) => {
+      aborted = true;
+      ws.destroy();
+      fs.unlink(targetPath, () => {});
+      reject(err);
+    });
+  }).catch((err) => {
+    sendError(res, err.statusCode || 500, err.message || 'Upload failed.');
+    totalBytes = -1;
+  });
+
+  if (totalBytes < 0) return;
+  if (totalBytes === 0) {
+    fs.unlink(targetPath, () => {});
+    sendError(res, 400, 'Please choose a non-empty file to upload.');
+    return;
+  }
+
+  supabaseSync.uploadFile(storedName, targetPath, mime).catch(() => {});
+  const fileUrl = `/uploads/${encodeURIComponent(storedName)}`;
+
+  if (String(req.headers['x-create-material'] || '') === '1') {
+    const decodeHeader = (h, fallback = '') => {
+      const v = String(req.headers[h] || '').trim();
+      if (!v) return fallback;
+      try { return decodeURIComponent(v); } catch { return v; }
+    };
+    const statusRaw = decodeHeader('x-status', 'to_read');
+    const safeStatus = ['to_read', 'reading', 'revised'].includes(statusRaw) ? statusRaw : 'to_read';
+    const subjectIdRaw = decodeHeader('x-subject-id', '');
+    const teacherIdRaw = decodeHeader('x-teacher-id', '');
+    const material = db.createMaterial({
+      subject_id: subjectIdRaw ? Number(subjectIdRaw) : null,
+      teacher_id: teacherIdRaw ? Number(teacherIdRaw) : null,
+      type: 'file',
+      title: decodeHeader('x-title', originalName) || originalName,
+      content: decodeHeader('x-content', ''),
+      file_name: originalName,
+      file_path: storedName,
+      file_mime: mime,
+      file_size: totalBytes,
+      tags: decodeHeader('x-tags', ''),
+      status: safeStatus,
+      pinned: decodeHeader('x-pinned', 'false') === 'true',
+      is_public: decodeHeader('x-is-public', 'true') !== 'false'
+    });
+    await cache.invalidatePrefix('materials:', 'sitemap:');
+    supabaseSync.scheduleDbSync(db.checkpointWal, 2500);
+    sendJson(res, 201, { material, url: fileUrl });
+    return;
+  }
+
+  sendJson(res, 201, {
+    ok: true,
+    file_name: originalName,
+    file_path: storedName,
+    url: fileUrl,
+    file_mime: mime,
+    file_size: totalBytes
+  });
 }
 
 function getAuthContext(req) {
@@ -3276,6 +3388,12 @@ async function handleApi(req, res, urlObj) {
       materials: db.listMaterials(filters),
       stats: db.getStats({ publicOnly: !isAdmin, stream: lockedStream })
     }));
+    return true;
+  }
+
+  if (pathname === '/api/upload/raw' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    await handleRawUpload(req, res);
     return true;
   }
 
