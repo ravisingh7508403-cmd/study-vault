@@ -73,7 +73,7 @@
     statusFilter: 'all',
     searchQuery: '',
     listView: localStorage.getItem('sv_list_view') === '1',
-    darkMode: localStorage.getItem('sv_dark_mode') === '1',
+    darkMode: localStorage.getItem('sv_dark_mode') !== '0',
     readerTheme: localStorage.getItem('sv_reader_theme') || 'light',
     readerFont: localStorage.getItem('sv_reader_font') || 'sans',
     readerFontSize: Number(localStorage.getItem('sv_reader_size') || 17),
@@ -373,7 +373,7 @@
     document.querySelectorAll('.admin-only').forEach((el) => {
       el.classList.toggle('hidden', !state.isAdmin);
     });
-    $('openLoginModalBtn').classList.toggle('hidden', state.isAdmin);
+    if ($('openLoginModalBtn')) $('openLoginModalBtn').classList.add('hidden');
     $('loggedInActions').classList.toggle('hidden', !state.isAdmin);
     applySettingsUI();
   }
@@ -2094,9 +2094,7 @@
 
   async function openAdminPanel(defaultTab = 'overview') {
     if (!state.isAdmin) {
-      openLoginModal(false);
-      $('loginModal').classList.remove('hidden');
-      showToast('Please login as Admin / Owner first');
+      showToast('Admin access required');
       return;
     }
     switchAdminTab(defaultTab);
@@ -4695,11 +4693,17 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       $('goalSelect').value = effectiveGoalStream();
     }
 
-    const deepId = new URLSearchParams(window.location.search).get('material');
+    const params = new URLSearchParams(window.location.search);
+    const deepId = params.get('material');
     if (deepId && /^\d+$/.test(deepId)) {
       openReader(Number(deepId));
     } else {
       selectView('home');
+    }
+
+    if (params.get('adminPanel') === '1' && state.isAdmin) {
+      history.replaceState({}, '', window.location.pathname);
+      openAdminPanel('overview');
     }
   }
 

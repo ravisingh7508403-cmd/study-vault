@@ -5,34 +5,45 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Developer / Owner Login — StudyVolet Activity Monitor</title>
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#0f1117">
+  <meta name="theme-color" content="#1f2329">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <style>
     :root {
-      --bg: #0b0d14;
-      --surface: #131722;
-      --surface-2: #1b2131;
-      --border: #272f45;
-      --text: #eef1f8;
-      --text-muted: #93a0b8;
-      --primary: #6366f1;
-      --primary-hover: #818cf8;
-      --primary-soft: rgba(99, 102, 241, 0.16);
-      --success: #10b981;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --info: #38bdf8;
+      --bg: #1f2329;
+      --bg-elevated: #262b33;
+      --surface: #252a32;
+      --surface-2: #1a1e24;
+      --slate-blue-1: #3b4e63;
+      --slate-blue-2: #2a3644;
+      --taupe-1: #8d867a;
+      --taupe-2: #6c665d;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-warm: rgba(245, 214, 158, 0.35);
+      --glow-blue: rgba(116, 179, 255, 0.55);
+      --glow-amber: rgba(245, 214, 158, 0.65);
+      --text: #f1f3f5;
+      --text-muted: #a0a8b0;
+      --primary: #3b4e63;
+      --primary-hover: #49607a;
+      --primary-soft: rgba(116, 179, 255, 0.16);
+      --success: #34d399;
+      --warning: #f5d69e;
+      --danger: #f87171;
+      --info: #74b3ff;
       --radius: 12px;
-      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --shadow: 0 24px 56px rgba(6, 8, 12, 0.72), 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
 
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--bg);
+      background: linear-gradient(155deg, #262b33 0%, #1f2329 55%, #1b1f25 100%);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       min-height: 100vh;
     }
 
@@ -44,18 +55,18 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 24px;
       background:
-        radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.14), transparent 40%),
-        radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.08), transparent 40%),
-        var(--bg);
+        radial-gradient(circle at 20% 20%, rgba(116, 179, 255, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(245, 214, 158, 0.08), transparent 45%),
+        linear-gradient(155deg, #262b33 0%, #1f2329 60%, #1b1f25 100%);
     }
 
     .login-card {
       width: 100%;
       max-width: 420px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(42, 48, 57, 0.96) 0%, rgba(31, 35, 41, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 16px;
       padding: 28px;
       box-shadow: var(--shadow);
@@ -453,6 +464,7 @@
         <button id="refreshBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
         <button id="restoreUsersBtn" class="btn btn-ghost btn-sm">♻️ Restore Old Users</button>
         <button id="clearOldBtn" class="btn btn-ghost btn-sm">🧹 Clear &gt;30d</button>
+        <a href="/?adminPanel=1" class="btn btn-primary btn-sm">⚙️ Admin Panel</a>
         <a href="/" class="btn btn-ghost btn-sm">🏠 App</a>
         <button id="logoutBtn" class="btn btn-danger btn-sm">🔒 Lock &amp; Logout</button>
       </div>
