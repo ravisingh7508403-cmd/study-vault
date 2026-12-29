@@ -376,6 +376,11 @@
     if ($('openLoginModalBtn')) $('openLoginModalBtn').classList.add('hidden');
     $('loggedInActions').classList.toggle('hidden', !state.isAdmin);
     applySettingsUI();
+    if (state.isAdmin) {
+      resetAdminAutoLockTimer();
+    } else {
+      clearAdminAutoLockTimers();
+    }
   }
 
   async function loadSettings() {
@@ -2072,14 +2077,61 @@
     }
   }
 
-  async function handleLogout() {
-    await api('/api/auth/logout', { method: 'POST' });
+  const ADMIN_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+  const ADMIN_BG_LOCK_MS = 15 * 1000;
+  let adminIdleTimer = null;
+  let adminBgTimer = null;
+  let lastAdminActivityTs = 0;
+
+  function clearAdminAutoLockTimers() {
+    if (adminIdleTimer) {
+      clearTimeout(adminIdleTimer);
+      adminIdleTimer = null;
+    }
+    if (adminBgTimer) {
+      clearTimeout(adminBgTimer);
+      adminBgTimer = null;
+    }
+  }
+
+  function hideAllAdminModals() {
+    ['adminPanelModal', 'materialModal', 'subjectModal', 'teacherModal', 'liveModal', 'videoModal', 'passwordModal'].forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.add('hidden');
+    });
+  }
+
+  async function lockAndLogoutAdmin(message = 'Admin Panel auto-hidden, locked & logged out') {
+    clearAdminAutoLockTimers();
+    hideAllAdminModals();
+    const wasAdmin = state.isAdmin;
     state.isAdmin = false;
-    $('adminPanelModal').classList.add('hidden');
     updateAuthUI();
     updateStudentUI();
-    showToast('Switched to Student Public View');
-    await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch (_) {
+      // Ignore network errors during auto-lock logout; local state is already locked
+    }
+    if (wasAdmin) {
+      showToast(message);
+      await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+    }
+  }
+
+  function resetAdminAutoLockTimer() {
+    if (!state.isAdmin) return;
+    const now = Date.now();
+    if (adminIdleTimer && now - lastAdminActivityTs < 5000) return;
+    lastAdminActivityTs = now;
+    if (adminIdleTimer) clearTimeout(adminIdleTimer);
+    adminIdleTimer = setTimeout(() => {
+      lockAndLogoutAdmin('Admin Panel auto-hidden & locked due to inactivity');
+    }, ADMIN_IDLE_TIMEOUT_MS);
+  }
+
+  async function handleLogout() {
+    await lockAndLogoutAdmin('Switched to Student Public View');
   }
 
   // Full Admin Panel
@@ -3558,6 +3610,28 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('showForgotBtn').addEventListener('click', () => showLoginView(true));
     $('backToLoginBtn').addEventListener('click', () => showLoginView(false));
     $('logoutBtn').addEventListener('click', handleLogout);
+
+    // Auto-hide, lock & log out Admin mode on inactivity or backgrounding
+    ['pointerdown', 'keydown', 'touchstart'].forEach((evt) => {
+      document.addEventListener(evt, () => {
+        if (state.isAdmin) resetAdminAutoLockTimer();
+      }, { passive: true });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!state.isAdmin) return;
+      if (document.hidden) {
+        if (adminBgTimer) clearTimeout(adminBgTimer);
+        adminBgTimer = setTimeout(() => {
+          lockAndLogoutAdmin('Admin mode auto-locked & logged out');
+        }, ADMIN_BG_LOCK_MS);
+      } else {
+        if (adminBgTimer) {
+          clearTimeout(adminBgTimer);
+          adminBgTimer = null;
+        }
+        resetAdminAutoLockTimer();
+      }
+    });
     $('loginForm').addEventListener('submit', handleLoginSubmit);
     $('recoverForm').addEventListener('submit', handleRecoverSubmit);
     $('passwordForm').addEventListener('submit', handlePasswordSubmit);
