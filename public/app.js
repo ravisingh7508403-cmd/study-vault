@@ -2623,26 +2623,19 @@
     $('matTitle').focus();
   }
 
-  function fastRawUpload(file, { extraHeaders = {}, onProgress = null } = {}) {
+  function sendUploadXhr(url, body, headers, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      const startedAt = Date.now();
-      xhr.open('POST', '/api/upload/raw', true);
+      xhr.open('POST', url, true);
       xhr.withCredentials = true;
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'upload.bin'));
-      if (file.type) xhr.setRequestHeader('X-File-Mime', file.type);
-      for (const [k, v] of Object.entries(extraHeaders)) {
-        if (v !== undefined && v !== null) {
-          xhr.setRequestHeader(k, encodeURIComponent(String(v)));
-        }
+      xhr.timeout = 120000;
+      for (const [k, v] of Object.entries(headers)) {
+        if (v !== undefined && v !== null) xhr.setRequestHeader(k, String(v));
       }
       xhr.upload.onprogress = (ev) => {
-        if (!ev.lengthComputable || typeof onProgress !== 'function') return;
-        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-        const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
-        const mbps = (ev.loaded / (1024 * 1024) / elapsedSec).toFixed(1);
-        onProgress(pct, mbps, ev.loaded, ev.total);
+        if (ev.lengthComputable && typeof onProgress === 'function') {
+          onProgress(ev.loaded, ev.total);
+        }
       };
       xhr.onload = () => {
         let data = {};
@@ -2654,8 +2647,73 @@
         }
       };
       xhr.onerror = () => reject(new Error('Network error during upload.'));
-      xhr.send(file);
+      xhr.ontimeout = () => reject(new Error('Upload timed out.'));
+      xhr.send(body);
     });
+  }
+
+  async function fastRawUpload(file, { extraHeaders = {}, onProgress = null } = {}) {
+    const startedAt = Date.now();
+    const baseHeaders = {
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name || 'upload.bin')
+    };
+    if (file.type) baseHeaders['X-File-Mime'] = file.type;
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v !== undefined && v !== null) {
+        baseHeaders[k] = encodeURIComponent(String(v));
+      }
+    }
+
+    const reportProgress = (loadedBytes) => {
+      if (typeof onProgress !== 'function') return;
+      const total = Math.max(1, file.size || 1);
+      const pct = Math.min(100, Math.round((loadedBytes / total) * 100));
+      const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000);
+      const mbps = (loadedBytes / (1024 * 1024) / elapsedSec).toFixed(1);
+      onProgress(pct, mbps, loadedBytes, total);
+    };
+
+    const CHUNK_SIZE = 4 * 1024 * 1024;
+    if (file.size <= CHUNK_SIZE) {
+      return sendUploadXhr('/api/upload/raw', file, baseHeaders, (loaded) => reportProgress(loaded));
+    }
+
+    const uploadId = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+    let uploadedSoFar = 0;
+    let lastResult = null;
+
+    for (let idx = 0; idx < totalChunks; idx += 1) {
+      const start = idx * CHUNK_SIZE;
+      const end = Math.min(file.size, start + CHUNK_SIZE);
+      const slice = file.slice(start, end);
+      const isLast = idx === totalChunks - 1;
+      const chunkHeaders = {
+        ...baseHeaders,
+        'X-Upload-Id': uploadId,
+        'X-Chunk-Index': String(idx),
+        'X-Total-Chunks': String(totalChunks),
+        'X-Is-Last': isLast ? '1' : '0'
+      };
+
+      let attempt = 0;
+      while (true) {
+        try {
+          lastResult = await sendUploadXhr('/api/upload/chunk', slice, chunkHeaders, (loaded) => {
+            reportProgress(uploadedSoFar + loaded);
+          });
+          break;
+        } catch (err) {
+          attempt += 1;
+          if (attempt >= 3) throw err;
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+        }
+      }
+      uploadedSoFar = end;
+      reportProgress(uploadedSoFar);
+    }
+    return lastResult;
   }
 
   async function handleMaterialSubmit(e) {

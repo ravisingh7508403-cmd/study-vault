@@ -1029,6 +1029,131 @@ async function handleRawUpload(req, res) {
   });
 }
 
+/**
+ * Handles chunked binary uploads (e.g. 4 MB chunks) so large videos bypass
+ * reverse-proxy body/timeout limits and support automatic per-chunk retries.
+ */
+async function handleChunkedUpload(req, res) {
+  const maxChunkBytes = 10 * 1024 * 1024;
+  const maxTotalBytes = 250 * 1024 * 1024;
+  const uploadIdRaw = String(req.headers['x-upload-id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!uploadIdRaw || uploadIdRaw.length < 6) {
+    sendError(res, 400, 'Invalid X-Upload-Id.');
+    return;
+  }
+  const chunkIndex = Number(req.headers['x-chunk-index'] ?? 0);
+  const isLast = String(req.headers['x-is-last'] || '') === '1';
+
+  let originalName = 'uploaded-file';
+  try {
+    const rawName = String(req.headers['x-file-name'] || '').trim();
+    if (rawName) originalName = decodeURIComponent(rawName);
+  } catch {
+    originalName = String(req.headers['x-file-name'] || 'uploaded-file').trim() || 'uploaded-file';
+  }
+  const ext = path.extname(originalName).toLowerCase();
+  const headerMime = String(req.headers['x-file-mime'] || '').trim();
+  const mime = headerMime || MIME_TYPES[ext] || 'application/octet-stream';
+
+  const tmpPath = path.join(UPLOADS_DIR, `.tmp-${uploadIdRaw}`);
+  const flags = chunkIndex === 0 ? 'w' : 'a';
+
+  let chunkBytes = 0;
+  let aborted = false;
+
+  await new Promise((resolve, reject) => {
+    const ws = fs.createWriteStream(tmpPath, { flags, highWaterMark: 256 * 1024 });
+    ws.on('error', (err) => reject(err));
+    ws.on('finish', () => resolve());
+
+    req.on('data', (chunk) => {
+      chunkBytes += chunk.length;
+      if (chunkBytes > maxChunkBytes && !aborted) {
+        aborted = true;
+        ws.destroy();
+        reject(Object.assign(new Error('Chunk exceeds 10 MB limit.'), { statusCode: 413 }));
+        return;
+      }
+      if (!ws.write(chunk)) {
+        req.pause();
+        ws.once('drain', () => req.resume());
+      }
+    });
+    req.on('end', () => {
+      if (!aborted) ws.end();
+    });
+    req.on('error', (err) => {
+      aborted = true;
+      ws.destroy();
+      reject(err);
+    });
+  }).catch((err) => {
+    sendError(res, err.statusCode || 500, err.message || 'Chunk upload failed.');
+    chunkBytes = -1;
+  });
+
+  if (chunkBytes < 0) return;
+
+  const stat = await fs.promises.stat(tmpPath).catch(() => null);
+  if (!stat || stat.size > maxTotalBytes) {
+    fs.unlink(tmpPath, () => {});
+    sendError(res, 413, 'File exceeds 250 MB limit.');
+    return;
+  }
+
+  if (!isLast) {
+    sendJson(res, 200, { ok: true, chunkIndex, receivedBytes: stat.size });
+    return;
+  }
+
+  const storedName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${sanitizeFilename(originalName)}`;
+  const targetPath = path.join(UPLOADS_DIR, storedName);
+  await fs.promises.rename(tmpPath, targetPath);
+
+  supabaseSync.uploadFile(storedName, targetPath, mime).catch(() => {});
+  const fileUrl = `/uploads/${encodeURIComponent(storedName)}`;
+
+  if (String(req.headers['x-create-material'] || '') === '1') {
+    const decodeHeader = (h, fallback = '') => {
+      const v = String(req.headers[h] || '').trim();
+      if (!v) return fallback;
+      try { return decodeURIComponent(v); } catch { return v; }
+    };
+    const statusRaw = decodeHeader('x-status', 'to_read');
+    const safeStatus = ['to_read', 'reading', 'revised'].includes(statusRaw) ? statusRaw : 'to_read';
+    const subjectIdRaw = decodeHeader('x-subject-id', '');
+    const teacherIdRaw = decodeHeader('x-teacher-id', '');
+    const material = db.createMaterial({
+      subject_id: subjectIdRaw ? Number(subjectIdRaw) : null,
+      teacher_id: teacherIdRaw ? Number(teacherIdRaw) : null,
+      type: 'file',
+      title: decodeHeader('x-title', originalName) || originalName,
+      content: decodeHeader('x-content', ''),
+      file_name: originalName,
+      file_path: storedName,
+      file_mime: mime,
+      file_size: stat.size,
+      tags: decodeHeader('x-tags', ''),
+      status: safeStatus,
+      pinned: decodeHeader('x-pinned', 'false') === 'true',
+      is_public: decodeHeader('x-is-public', 'true') !== 'false'
+    });
+    await cache.invalidatePrefix('materials:', 'sitemap:');
+    supabaseSync.scheduleDbSync(db.checkpointWal, 2500);
+    sendJson(res, 201, { material, url: fileUrl });
+    return;
+  }
+
+  sendJson(res, 201, {
+    ok: true,
+    file_name: originalName,
+    file_path: storedName,
+    url: fileUrl,
+    file_mime: mime,
+    file_size: stat.size
+  });
+}
+
 function getAuthContext(req) {
   const staff = getStaffSession(req);
   if (staff) {
@@ -3394,6 +3519,12 @@ async function handleApi(req, res, urlObj) {
   if (pathname === '/api/upload/raw' && method === 'POST') {
     if (!requireAdmin(req, res)) return true;
     await handleRawUpload(req, res);
+    return true;
+  }
+
+  if (pathname === '/api/upload/chunk' && method === 'POST') {
+    if (!requireAdmin(req, res)) return true;
+    await handleChunkedUpload(req, res);
     return true;
   }
 
