@@ -6816,26 +6816,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     if ($('googleSignInBtn')) $('googleSignInBtn').addEventListener('click', handleGoogleSignIn);
     if ($('emailResetPassBtn')) $('emailResetPassBtn').addEventListener('click', handleEmailPasswordReset);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
-
-    const checkOwnerMobileInput = (e) => {
-      const digits = String(e.target.value || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
-      const banner = $('ownerDetectedBanner');
-      if (digits === '8858336040') {
-        if (e.target.id !== 'stuMobileInput') {
-          switchStudentAuthTab('password');
-          $('stuMobileInput').value = '8858336040';
-          e.target.value = '';
-        }
-        if (banner) banner.classList.remove('hidden');
-        $('stuPinInput').focus();
-      } else if (e.target.id === 'stuMobileInput' && banner) {
-        banner.classList.add('hidden');
-      }
-    };
-    ['stuBotMobileInput', 'stuOtpMobileInput', 'stuMobileInput'].forEach((id) => {
-      const el = $(id);
-      if (el) el.addEventListener('input', checkOwnerMobileInput);
-    });
+    if ($('ownerDetectedBanner')) $('ownerDetectedBanner').classList.add('hidden');
 
     if ($('adminBotSettingsForm')) {
       $('adminBotSettingsForm').addEventListener('submit', async (e) => {
