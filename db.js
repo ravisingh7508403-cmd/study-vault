@@ -2229,13 +2229,13 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   if (existing) {
     const nextName = String(name || '').trim() || existing.name;
     if (cleanPass) {
-      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), hashPassword(cleanPass), existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(safeStream, nextName.slice(0, 50), hashPassword(cleanPass), existing.id);
     } else {
-      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(safeStream, nextName.slice(0, 50), existing.id);
     }
-    maybeAutoApproveSubscription(normMobile, existing.stream || safeStream);
+    maybeAutoApproveSubscription(normMobile, safeStream);
     return { student: getStudentById(existing.id), isNew: false };
   }
 
@@ -2274,11 +2274,11 @@ function verifyFirebaseStudentLogin({ mobile, email, uid, stream, name, password
     const nextName = String(name || '').trim() || existing.name;
     const nextEmail = cleanEmail || existing.email || '';
     if (cleanPass) {
-      db.prepare("UPDATE students SET name = ?, email = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), nextEmail, hashPassword(cleanPass), existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, email = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(safeStream, nextName.slice(0, 50), nextEmail, hashPassword(cleanPass), existing.id);
     } else {
-      db.prepare("UPDATE students SET name = ?, email = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), nextEmail, existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, email = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(safeStream, nextName.slice(0, 50), nextEmail, existing.id);
     }
     maybeAutoApproveSubscription(existing.mobile, safeStream);
     return { student: getStudentById(existing.id), isNew: false };
@@ -2302,11 +2302,11 @@ function upsertStudentFromBot({ mobile, stream, name, pinHash }) {
   if (existing) {
     const nextName = String(name || '').trim() || existing.name;
     if (pinHash && pinHash !== 'otp_only') {
-      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), pinHash, existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(stream, nextName.slice(0, 50), pinHash, existing.id);
     } else {
-      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(stream, nextName.slice(0, 50), existing.id);
     }
     studentId = existing.id;
   } else {
@@ -2499,10 +2499,10 @@ function loginOrRegisterStudent({ mobile, stream, name, pin }) {
     }
     const nextName = String(name || '').trim() || existing.name;
     if (needsRehash(existing.pin_hash)) {
-      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName, hashPassword(cleanPin), existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(safeStream, nextName, hashPassword(cleanPin), existing.id);
     } else {
-      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?").run(nextName, existing.id);
+      db.prepare("UPDATE students SET stream = ?, name = ?, last_seen_at = datetime('now') WHERE id = ?").run(safeStream, nextName, existing.id);
     }
     return { student: getStudentById(existing.id), isNew: false };
   }
