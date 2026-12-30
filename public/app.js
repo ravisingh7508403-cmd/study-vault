@@ -1355,6 +1355,7 @@
       $('liveRecordBadge').classList.toggle('hidden', !shouldRecord);
     }
     $('liveBroadcasterPreview').srcObject = mediaStream;
+    $('liveBroadcasterPreview').play().catch(() => {});
     $('liveBroadcasterPanel').classList.remove('hidden');
     $('liveBroadcasterPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     syncFloatingLiveBar();
@@ -1657,12 +1658,16 @@
   function renderTeacherCallRequests(sessionId, activeStudents) {
     const box = $('teacherCallRequests');
     if (!box) return;
-    if (!activeStudents || activeStudents.length === 0 || f2fState.teacherPc) {
+    if (f2fState.teacherPc) {
       box.innerHTML = '';
       box.classList.add('hidden');
       return;
     }
     box.classList.remove('hidden');
+    if (!activeStudents || activeStudents.length === 0) {
+      box.innerHTML = '<div class="f2f-request-item"><span class="muted-text">👥 Waiting for students to join live...</span></div>';
+      return;
+    }
     box.innerHTML = '';
     for (const s of activeStudents) {
       const row = document.createElement('div');
@@ -2030,11 +2035,11 @@
       showToast('Active subscription required to watch live classes.');
       return;
     }
+    closeInAppLivePlayer();
     if (!acquireLiveAudioFocus()) {
       showToast('Phone call chal rahi hai! Call ke dauran Live nahi chal sakta.');
       return;
     }
-    closeInAppLivePlayer();
     liveWatch.sessionId = session.id;
     liveWatch.session = session;
     liveWatch.isRecordingPlayback = false;
@@ -2057,10 +2062,20 @@
     $('liveWatchPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     const video = $('liveWatchVideo');
+    video.muted = false;
+    const safePlayVideo = () => {
+      video.play().catch(() => {
+        if (!video.muted) {
+          video.muted = true;
+          video.play().catch(() => {});
+          showToast('🔇 Video par tap karke sound unmute karein');
+        }
+      });
+    };
     const fallbackWatch = () => {
       if (liveWatch.aborted) return;
       video.src = `/api/live/${session.id}/stream/watch?t=${Date.now()}`;
-      video.play().catch(() => {});
+      safePlayVideo();
     };
 
     video.onplaying = () => {
@@ -2074,7 +2089,15 @@
     };
 
     try {
-      const firstData = await api(`/api/live/${session.id}/stream/chunks?afterSeq=-1&includeInit=1&vid=${encodeURIComponent(liveWatch.viewerId)}`);
+      let firstData = await api(`/api/live/${session.id}/stream/chunks?afterSeq=-1&includeInit=1&vid=${encodeURIComponent(liveWatch.viewerId)}`);
+      let waitTries = 0;
+      while (!liveWatch.aborted && firstData && firstData.active && !firstData.hasInit && waitTries < 20) {
+        $('liveWatchStatus').textContent = 'Waiting for teacher video...';
+        await new Promise((r) => setTimeout(r, 600));
+        if (liveWatch.aborted) return;
+        firstData = await api(`/api/live/${session.id}/stream/chunks?afterSeq=-1&includeInit=1&vid=${encodeURIComponent(liveWatch.viewerId)}`);
+        waitTries += 1;
+      }
       if (liveWatch.aborted) return;
       $('liveWatchViewers').textContent = `👁 ${firstData.viewers || 0} watching`;
       const mime = firstData.mimeType || 'video/webm;codecs=vp8,opus';
@@ -2101,7 +2124,7 @@
                 if (video.currentTime - bStart > 25 && !sb.updating) {
                   try { sb.remove(bStart, video.currentTime - 15); } catch {}
                 }
-                if (video.paused) video.play().catch(() => {});
+                if (video.paused) safePlayVideo();
               }
               flushLiveAppendQueue();
             });
@@ -2173,11 +2196,11 @@
       showToast('Recording is not available for this session.');
       return;
     }
+    closeInAppLivePlayer();
     if (!acquireLiveAudioFocus()) {
       showToast('Phone call chal rahi hai! Call ke dauran class nahi chal sakti.');
       return;
     }
-    closeInAppLivePlayer();
     liveWatch.sessionId = session.id;
     liveWatch.session = session;
     liveWatch.isRecordingPlayback = true;
