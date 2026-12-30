@@ -1501,6 +1501,155 @@ function getProactiveSuggestions(section = 'general', studentId = null) {
   };
 }
 
+function extractKnowledgeQuery(raw) {
+  let q = String(raw || '').trim()
+    .replace(/[?!.।]+$/g, '')
+    .replace(/^(what\s+is|what\s+are|who\s+is|who\s+was|who\s+invented|explain|define|tell\s+me\s+about|write\s+about|describe|how\s+does|why\s+does|meaning\s+of)\s+/i, '')
+    .replace(/\b(kya\s+hai|kya\s+hota\s+hai|kaun\s+hai|kaun\s+tha|batao|samjhao|ke\s+baare\s+mein|in\s+hindi|in\s+english|in\s+short)\b/gi, '')
+    .replace(/(क्या\s+है|क्या\s+होता\s+है|कौन\s+है|कौन\s+था|बताओ|बताइए|समझाओ|समझाइए|के\s+बारे\s+में)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (q.length < 2) q = String(raw || '').trim();
+  return q.slice(0, 120);
+}
+
+async function fetchWikiSummaryForLang(lang, query) {
+  const host = `https://${lang}.wikipedia.org`;
+  const searchUrl = `${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=3&utf8=1`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const searchRes = await fetch(searchUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'StudyVolet-AITeacher/1.0' }
+    });
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json();
+    const hits = Array.isArray(searchData?.query?.search) ? searchData.query.search : [];
+    if (hits.length === 0) return null;
+
+    const topTitle = hits[0].title;
+    const sumUrl = `${host}/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`;
+    const sumRes = await fetch(sumUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'StudyVolet-AITeacher/1.0' }
+    });
+    if (!sumRes.ok) return null;
+    const sumData = await sumRes.json();
+    if (!sumData || !sumData.extract || sumData.type === 'disambiguation') {
+      // Try second hit if first is a disambiguation page
+      if (hits[1]?.title) {
+        const sumRes2 = await fetch(`${host}/api/rest_v1/page/summary/${encodeURIComponent(hits[1].title)}`, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'StudyVolet-AITeacher/1.0' }
+        });
+        if (sumRes2.ok) {
+          const sumData2 = await sumRes2.json();
+          if (sumData2?.extract) {
+            return { summary: sumData2, related: hits.slice(0, 3) };
+          }
+        }
+      }
+      if (!sumData?.extract) return null;
+    }
+    return { summary: sumData, related: hits.slice(1, 3) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchDuckDuckGoInstant(query) {
+  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'StudyVolet-AITeacher/1.0' }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = String(data?.AbstractText || data?.Answer || '').trim();
+    if (!text) return null;
+    return {
+      heading: String(data?.Heading || query).trim(),
+      text,
+      source: String(data?.AbstractSource || 'Knowledge Base').trim()
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callWebKnowledgeTeacher(question, streamLabel) {
+  const query = extractKnowledgeQuery(question);
+  if (!query) return null;
+
+  const isHindi = /[\u0900-\u097F]/.test(question);
+  const [wikiPrimary, ddg] = await Promise.all([
+    fetchWikiSummaryForLang(isHindi ? 'hi' : 'en', query),
+    fetchDuckDuckGoInstant(query)
+  ]);
+
+  let wiki = wikiPrimary;
+  if (!wiki && isHindi) {
+    wiki = await fetchWikiSummaryForLang('en', query);
+  }
+
+  if (wiki && wiki.summary && wiki.summary.extract) {
+    const title = wiki.summary.title || query;
+    const desc = wiki.summary.description ? `*${wiki.summary.description}*` : '';
+    const sentences = String(wiki.summary.extract)
+      .split(/(?<=[.।!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const lines = [
+      `### 🧑‍🏫 ${title} — AI Teacher Explanation`,
+      desc ? `${desc} *(${streamLabel})*` : `*(${streamLabel} • Teacher Mode)*`,
+      ``
+    ];
+
+    if (sentences.length > 0) {
+      lines.push(`**Core Concept:** ${sentences[0]}`);
+      if (sentences.length > 1) {
+        lines.push(``, `**Key Points:**`);
+        for (const s of sentences.slice(1, 5)) {
+          lines.push(`- ${s}`);
+        }
+      }
+    }
+
+    if (wiki.related && wiki.related.length > 0) {
+      const relTitles = wiki.related.map((r) => `**${r.title}**`).join(', ');
+      lines.push(``, `**Related Topics to Revise:** ${relTitles}`);
+    }
+
+    lines.push(``, `> 💡 **Teacher Tip:** Is topic ke 2–3 key terms aur 1 real-life example apni notebook mein note karein aur turant ek quick recall test lein.`);
+    return { text: lines.join('\n'), model: 'studyvolet-web-teacher' };
+  }
+
+  if (ddg && ddg.text) {
+    return {
+      text: [
+        `### 🧑‍🏫 ${ddg.heading} — AI Teacher Explanation`,
+        `*(${streamLabel} • ${ddg.source})*`,
+        ``,
+        ddg.text,
+        ``,
+        `> 💡 **Teacher Tip:** Main concept ko 1-line summary mein likh kar revise karein.`
+      ].join('\n'),
+      model: 'studyvolet-web-teacher'
+    };
+  }
+
+  return null;
+}
+
 async function askAiTeacher(question, section = 'general', history = [], options = {}) {
   const cleanQ = String(question || '').trim();
   const requestedMode = String(options.mode || 'auto').toLowerCase();
@@ -1625,10 +1774,10 @@ async function askAiTeacher(question, section = 'general', history = [], options
   } else if (intent === 'suggestions') {
     parts.push(buildSuggestionsReply(ctx, catalog));
   } else {
-    // Topic knowledge base match (use word boundaries for short ASCII tokens like 'ph', 'ac', 'si')
+    // Topic knowledge base match (use word boundaries for single-word ASCII tokens)
     const lower = cleanQ.toLowerCase();
     const matchesGuideKw = (kw) => {
-      if (kw.length <= 3 && /^[a-z0-9]+$/i.test(kw)) {
+      if (/^[a-z0-9]+$/i.test(kw)) {
         return new RegExp(`\\b${kw}\\b`, 'i').test(lower);
       }
       return lower.includes(kw);
@@ -1641,9 +1790,34 @@ async function askAiTeacher(question, section = 'general', history = [], options
       }
     }
 
+    if (!matchedTopic && parts.length === 0) {
+      const webAns = await callWebKnowledgeTeacher(cleanQ, ctx.streamLabel);
+      if (webAns && webAns.text) {
+        parts.push(webAns.text);
+        matchedTopic = 'web-teacher';
+      }
+    }
+
     // Add catalog matches when helpful
     const catalogMd = buildCatalogMarkdown(catalog);
     if (catalogMd) parts.push(catalogMd);
+  }
+
+  // Universal Web Knowledge AI Teacher fallback (works on Render with zero API key & zero personal data)
+  if (parts.length === 0) {
+    const webAns = await callWebKnowledgeTeacher(cleanQ, ctx.streamLabel);
+    if (webAns && webAns.text) {
+      return {
+        mode: 'web-teacher',
+        provider: 'web-teacher',
+        model: webAns.model,
+        answer: webAns.text,
+        suggestions: buildFollowUpSuggestions(intent, '', ctx),
+        recommendations: catalog,
+        quiz: null,
+        mentorContext: ctx
+      };
+    }
   }
 
   // Smart mentor fallback if nothing matched (never dead-end!)

@@ -4789,6 +4789,7 @@
   function getAiBadgeLabel(metaMode) {
     if (metaMode === 'gemini-live') return 'Live Gemini';
     if (metaMode === 'eco-teacher') return 'Eco Teacher';
+    if (metaMode === 'web-teacher') return 'AI Teacher';
     if (metaMode === 'custom-llm') return 'Live LLM';
     if (metaMode === 'built-in-quiz') return 'Quiz Check';
     return 'Smart Mentor';
