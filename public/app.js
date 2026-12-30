@@ -3826,12 +3826,27 @@
   }
 
   // Auth + Forgot Password
+  function switchStaffLoginTab(tabName) {
+    document.querySelectorAll('#staffAuthTabs .tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.stafftab === tabName);
+    });
+    const isTeacher = tabName === 'teacher';
+    $('loginForm').classList.toggle('hidden', isTeacher);
+    $('recoverForm').classList.add('hidden');
+    if ($('teacherAuthPanel')) $('teacherAuthPanel').classList.toggle('hidden', !isTeacher);
+    $('loginError').classList.add('hidden');
+    if ($('teacherLoginError')) $('teacherLoginError').classList.add('hidden');
+    if ($('teacherReqError')) $('teacherReqError').classList.add('hidden');
+    $('loginModalTitle').textContent = isTeacher ? '👩‍🏫 Teacher ID Portal' : '🔐 Admin Login';
+  }
+
   function showLoginView(showRecover = false) {
+    switchStaffLoginTab('admin');
     $('loginError').classList.add('hidden');
     $('recoverError').classList.add('hidden');
     $('loginForm').classList.toggle('hidden', showRecover);
     $('recoverForm').classList.toggle('hidden', !showRecover);
-    $('loginModalTitle').textContent = showRecover ? '🛟 Reset Admin Password' : '🔐 Admin Login';
+    $('loginModalTitle').textContent = showRecover ? '🛟 Reset Admin Password' : '🔐 Admin & Teacher Portal';
     if (showRecover) $('recoverKeyInput').focus();
     else $('loginPassword').focus();
   }
@@ -3974,18 +3989,21 @@
   }
 
   async function loadAdminOverview() {
-    const [data, subData, botData, smsData, fbData] = await Promise.all([
+    const [data, subData, botData, smsData, fbData, teacherReqData] = await Promise.all([
       api('/api/admin/overview'),
       api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] })),
       api('/api/admin/bot').catch(() => ({ botSettings: {}, confirmations: [] })),
       api('/api/admin/sms-key').catch(() => null),
-      api('/api/admin/firebase-config').catch(() => null)
+      api('/api/admin/firebase-config').catch(() => null),
+      api('/api/admin/teacher-requests').catch(() => ({ requests: [], teachers: [] }))
     ]);
     state.adminOverview = data;
     state.adminSubscriptions = subData.subscriptions || [];
     state.adminActivationKeys = subData.activationKeys || [];
     state.adminBotSettings = botData.botSettings || {};
     state.adminBotConfirmations = botData.confirmations || [];
+    state.adminTeacherRequests = (teacherReqData && teacherReqData.requests) || [];
+    state.adminActiveTeachers = (teacherReqData && teacherReqData.teachers) || [];
     if (smsData && $('smsGatewayStatus')) {
       $('smsGatewayStatus').textContent = smsData.configured
         ? `✅ Active (${smsData.provider.toUpperCase()})`
@@ -4008,6 +4026,81 @@
     renderAdminTable();
     renderAdminSubscriptions();
     renderAdminBot();
+    renderAdminTeacherRequests();
+  }
+
+  function renderAdminTeacherRequests() {
+    const reqBody = $('adminTeacherReqBody');
+    const activeBody = $('adminActiveTeachersBody');
+    if (reqBody) {
+      reqBody.innerHTML = '';
+      const rows = state.adminTeacherRequests || [];
+      if (rows.length === 0) {
+        reqBody.innerHTML = '<tr><td colspan="6" class="muted-text">No teacher requests yet.</td></tr>';
+      }
+      for (const r of rows) {
+        const tr = document.createElement('tr');
+        const verifyLabel = r.verify_method === 'email'
+          ? (r.email_verified ? '📧 Email Verified' : '📧 Email Pending')
+          : (r.bot_verified ? '🤖 Bot Verified' : '🤖 Bot Pending');
+        const statusCls = r.status === 'approved' ? 'status-revised' : (r.status === 'pending' ? 'status-reading' : 'status-to_read');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(r.name)}</strong></td>
+          <td><code>${escapeHtml(r.username)}</code></td>
+          <td>${escapeHtml(r.subject || '-')}</td>
+          <td>${verifyLabel}</td>
+          <td><span class="status-pill ${statusCls}">${escapeHtml(r.status)}</span></td>
+          <td>
+            <div style="display:flex;gap:6px">
+              ${r.status === 'pending'
+                ? `<button type="button" class="btn btn-primary btn-xs" data-treq="approve">✅ Approve</button>
+                   <button type="button" class="btn btn-danger btn-xs" data-treq="reject">❌ Reject</button>`
+                : '<span class="muted-text">—</span>'}
+            </div>
+          </td>
+        `;
+        tr.querySelectorAll('[data-treq]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              await api(`/api/admin/teacher-requests/${r.id}/${btn.dataset.treq}`, { method: 'POST' });
+              showToast(btn.dataset.treq === 'approve' ? `✅ Teacher "${r.name}" approved!` : 'Request rejected');
+              await loadAdminOverview();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        });
+        reqBody.appendChild(tr);
+      }
+    }
+
+    if (activeBody) {
+      activeBody.innerHTML = '';
+      const list = state.adminActiveTeachers || [];
+      if (list.length === 0) {
+        activeBody.innerHTML = '<tr><td colspan="4" class="muted-text">No active teacher accounts yet.</td></tr>';
+      }
+      for (const t of list) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><code>${escapeHtml(t.username)}</code></td>
+          <td>👩‍🏫 ${escapeHtml(t.role)}</td>
+          <td>${escapeHtml(t.last_login_at || 'Never')}</td>
+          <td><button type="button" class="mini-btn" data-tdel title="Remove Teacher">🗑</button></td>
+        `;
+        tr.querySelector('[data-tdel]').addEventListener('click', async () => {
+          if (!confirm(`Remove teacher access for "${t.username}"?`)) return;
+          try {
+            await api(`/api/admin/roles/users/${t.id}`, { method: 'DELETE' });
+            showToast('Teacher removed');
+            await loadAdminOverview();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+        activeBody.appendChild(tr);
+      }
+    }
   }
 
   function renderAdminBot() {
@@ -6156,6 +6249,96 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     });
     $('loginForm').addEventListener('submit', handleLoginSubmit);
     $('recoverForm').addEventListener('submit', handleRecoverSubmit);
+    document.querySelectorAll('#staffAuthTabs .tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchStaffLoginTab(tab.dataset.stafftab));
+    });
+    if ($('showTeacherReqBtn')) {
+      $('showTeacherReqBtn').addEventListener('click', () => {
+        $('teacherLoginForm').classList.add('hidden');
+        $('teacherRequestForm').classList.remove('hidden');
+        if ($('teacherReqStatusBox')) $('teacherReqStatusBox').classList.add('hidden');
+        if ($('teacherReqError')) $('teacherReqError').classList.add('hidden');
+      });
+    }
+    if ($('backToTeacherLoginBtn')) {
+      $('backToTeacherLoginBtn').addEventListener('click', () => {
+        $('teacherRequestForm').classList.add('hidden');
+        $('teacherLoginForm').classList.remove('hidden');
+      });
+    }
+    if ($('teacherLoginForm')) {
+      $('teacherLoginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = $('teacherLoginError');
+        if (errEl) errEl.classList.add('hidden');
+        try {
+          const res = await api('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: $('teacherLoginUserInput').value.trim(),
+              password: $('teacherLoginPassInput').value
+            })
+          });
+          $('teacherLoginPassInput').value = '';
+          $('loginModal').classList.add('hidden');
+          state.isAdmin = true;
+          state.staffRole = (res && res.role) || 'teacher';
+          updateAuthUI();
+          updateStudentUI();
+          showToast(`👩‍🏫 Signed in as ${res.username || 'Teacher'}`);
+          await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          }
+        }
+      });
+    }
+    if ($('teacherRequestForm')) {
+      $('teacherRequestForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = $('teacherReqError');
+        const statusEl = $('teacherReqStatusBox');
+        if (errEl) errEl.classList.add('hidden');
+        if (statusEl) statusEl.classList.add('hidden');
+        const verifyMethod = ($('teacherReqVerifySelect') && $('teacherReqVerifySelect').value) || 'bot';
+        let firebaseIdToken = '';
+        if (verifyMethod === 'email') {
+          const fbAuth = ensureFirebaseAuth();
+          if (fbAuth && fbAuth.currentUser && fbAuth.currentUser.getIdToken) {
+            firebaseIdToken = await fbAuth.currentUser.getIdToken().catch(() => '');
+          }
+        }
+        try {
+          const res = await api('/api/teacher/request-access', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: $('teacherReqNameInput').value.trim(),
+              username: $('teacherReqUserInput').value.trim(),
+              email: $('teacherReqUserInput').value.includes('@') ? $('teacherReqUserInput').value.trim() : '',
+              subject: $('teacherReqSubInput').value.trim(),
+              password: $('teacherReqPassInput').value,
+              verifyMethod,
+              firebaseIdToken
+            })
+          });
+          if (statusEl) {
+            statusEl.textContent = `✅ ${res.message}`;
+            statusEl.classList.remove('hidden');
+          }
+          $('teacherReqPassInput').value = '';
+          showToast('Teacher request submitted! Waiting for Admin approval.');
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          }
+        }
+      });
+    }
     $('passwordForm').addEventListener('submit', handlePasswordSubmit);
 
     // Admin Panel

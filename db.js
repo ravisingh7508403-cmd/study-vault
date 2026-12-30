@@ -289,6 +289,21 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS teacher_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL COLLATE NOCASE,
+    name TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    subject TEXT DEFAULT '',
+    password_hash TEXT NOT NULL,
+    verify_method TEXT NOT NULL DEFAULT 'bot' CHECK(verify_method IN ('bot', 'email')),
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    bot_verified INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS dpp_questions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stream TEXT NOT NULL DEFAULT 'general',
@@ -2833,8 +2848,8 @@ function listRbacAccounts() {
 
 function createRbacAccount({ username, role, password }) {
   const cleanUser = String(username || '').trim().toLowerCase();
-  if (!/^[a-z0-9_.-]{3,32}$/.test(cleanUser)) {
-    throw new Error('Username must be 3-32 chars (letters, numbers, _, ., -).');
+  if (!/^[a-z0-9_.@-]{3,64}$/.test(cleanUser)) {
+    throw new Error('Username/Email must be 3-64 chars (letters, numbers, _, ., @, -).');
   }
   const cleanRole = String(role || 'moderator').trim().toLowerCase();
   if (!VALID_RBAC_ROLES.includes(cleanRole)) {
@@ -2895,6 +2910,97 @@ function verifyRbacLogin(username, password) {
     db.prepare("UPDATE rbac_accounts SET last_login_at = datetime('now') WHERE id = ?").run(row.id);
   }
   return { id: row.id, username: row.username, role: row.role };
+}
+
+function createTeacherAccessRequest({ username, name, email = '', subject = '', password, verifyMethod = 'bot', emailVerified = false, botVerified = false }) {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.@-]{3,64}$/.test(cleanUser)) {
+    throw new Error('Teacher ID / Email must be 3-64 chars (letters, numbers, _, ., @, -).');
+  }
+  const cleanName = String(name || '').trim().slice(0, 60);
+  if (!cleanName) throw new Error('Teacher full name is required.');
+  const cleanPass = String(password || '');
+  if (cleanPass.length < 6) throw new Error('Password must be at least 6 characters.');
+
+  const existingAccount = db.prepare('SELECT id, role FROM rbac_accounts WHERE username = ?').get(cleanUser);
+  if (existingAccount) {
+    throw new Error('This Teacher ID is already approved. Please sign in directly.');
+  }
+
+  const method = verifyMethod === 'email' ? 'email' : 'bot';
+  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+  const cleanSubject = String(subject || '').trim().slice(0, 80);
+  const passHash = hashPassword(cleanPass);
+
+  const pendingRow = db.prepare("SELECT id FROM teacher_requests WHERE username = ? AND status = 'pending'").get(cleanUser);
+  if (pendingRow) {
+    db.prepare(`
+      UPDATE teacher_requests
+      SET name = ?, email = ?, subject = ?, password_hash = ?, verify_method = ?, email_verified = ?, bot_verified = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(cleanName, cleanEmail, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0, pendingRow.id);
+    return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(pendingRow.id);
+  }
+
+  const info = db.prepare(`
+    INSERT INTO teacher_requests (username, name, email, subject, password_hash, verify_method, email_verified, bot_verified, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+  `).run(cleanUser, cleanName, cleanEmail, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0);
+  return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(info.lastInsertRowid);
+}
+
+function listTeacherAccessRequests() {
+  return db.prepare(`
+    SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at
+    FROM teacher_requests
+    ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, id DESC
+    LIMIT 100
+  `).all().map((r) => ({
+    ...r,
+    email_verified: Boolean(r.email_verified),
+    bot_verified: Boolean(r.bot_verified)
+  }));
+}
+
+function getTeacherRequestStatus(username) {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!cleanUser) return null;
+  return db.prepare(`
+    SELECT id, username, status, verify_method, email_verified, bot_verified
+    FROM teacher_requests
+    WHERE username = ?
+    ORDER BY id DESC
+    LIMIT 1
+  `).get(cleanUser) || null;
+}
+
+function approveTeacherAccessRequest(id) {
+  const reqRow = db.prepare('SELECT * FROM teacher_requests WHERE id = ?').get(Number(id));
+  if (!reqRow) return null;
+
+  const existing = db.prepare('SELECT id FROM rbac_accounts WHERE username = ?').get(reqRow.username);
+  if (existing) {
+    db.prepare(`
+      UPDATE rbac_accounts
+      SET role = 'teacher', password_hash = ?, is_active = 1, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(reqRow.password_hash, existing.id);
+  } else {
+    db.prepare(`
+      INSERT INTO rbac_accounts (username, role, password_hash, is_active)
+      VALUES (?, 'teacher', ?, 1)
+    `).run(reqRow.username, reqRow.password_hash);
+  }
+
+  db.prepare("UPDATE teacher_requests SET status = 'approved', updated_at = datetime('now') WHERE id = ?").run(reqRow.id);
+  return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(reqRow.id);
+}
+
+function rejectTeacherAccessRequest(id) {
+  const reqRow = db.prepare('SELECT id FROM teacher_requests WHERE id = ?').get(Number(id));
+  if (!reqRow) return null;
+  db.prepare("UPDATE teacher_requests SET status = 'rejected', updated_at = datetime('now') WHERE id = ?").run(reqRow.id);
+  return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(reqRow.id);
 }
 
 const BACKUPS_DIR = process.env.BACKUPS_DIR
@@ -3328,6 +3434,11 @@ module.exports = {
   updateRbacAccount,
   deleteRbacAccount,
   verifyRbacLogin,
+  createTeacherAccessRequest,
+  listTeacherAccessRequests,
+  getTeacherRequestStatus,
+  approveTeacherAccessRequest,
+  rejectTeacherAccessRequest,
   BACKUPS_DIR,
   BACKUP_MAX_KEEP,
   BACKUP_INTERVAL_MS,

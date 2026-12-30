@@ -1643,6 +1643,102 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  // Teacher ID Access Request (Bot / Email Verification + Mandatory Admin Approval)
+  if (pathname === '/api/teacher/request-access' && method === 'POST') {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(ip);
+    if (!limit.allowed) {
+      sendError(res, 429, `Too many requests. Try again in ${limit.retryAfterSec}s.`);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const verifyMethod = body.verifyMethod === 'email' ? 'email' : 'bot';
+    let emailVerified = false;
+    let botVerified = false;
+    let verifiedEmail = String(body.email || '').trim().toLowerCase();
+    let finalUsername = String(body.username || '').trim().toLowerCase();
+
+    if (verifyMethod === 'email' && body.firebaseIdToken) {
+      const fb = getFirebaseConfig();
+      if (fb.enabled && fb.config && fb.config.apiKey) {
+        try {
+          const verifyRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.config.apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ idToken: String(body.firebaseIdToken) })
+            }
+          );
+          const verifyData = await verifyRes.json().catch(() => ({}));
+          const fbUser = verifyData && Array.isArray(verifyData.users) ? verifyData.users[0] : null;
+          if (verifyRes.ok && fbUser && fbUser.email) {
+            emailVerified = true;
+            verifiedEmail = String(fbUser.email).trim().toLowerCase();
+            if (!finalUsername) finalUsername = verifiedEmail;
+          }
+        } catch {
+          // ignore transient lookup error
+        }
+      }
+    } else if (verifyMethod === 'bot') {
+      botVerified = Boolean(db.getSetting('bot_enabled') !== '0');
+    }
+
+    try {
+      const request = db.createTeacherAccessRequest({
+        username: finalUsername || verifiedEmail,
+        name: body.name,
+        email: verifiedEmail,
+        subject: body.subject,
+        password: body.password,
+        verifyMethod,
+        emailVerified,
+        botVerified
+      });
+      recordActivity(req, 'teacher_access_request', {
+        actorType: 'guest',
+        actorName: request.name,
+        actorIdentifier: `${request.username} (${verifyMethod})`,
+        targetType: 'auth',
+        details: `Pending Admin Approval | Method: ${verifyMethod}`
+      });
+      sendJson(res, 201, {
+        ok: true,
+        request,
+        message: 'Teacher request submitted & verified! Admin approve karne ke baad aap Teacher ID se login kar sakenge.'
+      });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/admin/teacher-requests' && method === 'GET') {
+    if (!requirePermission(req, res, 'admin:roles')) return true;
+    const requests = db.listTeacherAccessRequests();
+    const teachers = db.listRbacAccounts().filter((a) => a.role === 'teacher');
+    sendJson(res, 200, { requests, teachers });
+    return true;
+  }
+
+  const teacherReqMatch = pathname.match(/^\/api\/admin\/teacher-requests\/(\d+)\/(approve|reject)$/);
+  if (teacherReqMatch && method === 'POST') {
+    if (!requirePermission(req, res, 'admin:roles')) return true;
+    const reqId = Number(teacherReqMatch[1]);
+    const act = teacherReqMatch[2];
+    const updated = act === 'approve'
+      ? db.approveTeacherAccessRequest(reqId)
+      : db.rejectTeacherAccessRequest(reqId);
+    if (!updated) {
+      sendError(res, 404, 'Teacher request not found.');
+      return true;
+    }
+    supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
+    sendJson(res, 200, { ok: true, request: updated });
+    return true;
+  }
+
   if (pathname === '/api/auth/login' && method === 'POST') {
     const ip = getClientIp(req);
     const limit = checkRateLimit(ip);
@@ -1658,6 +1754,15 @@ async function handleApi(req, res, urlObj) {
     if (username) {
       const staffUser = db.verifyRbacLogin(username, password);
       if (!staffUser) {
+        const reqStatus = db.getTeacherRequestStatus(username);
+        if (reqStatus && reqStatus.status === 'pending') {
+          sendError(res, 403, 'Aapka Teacher ID verify ho gaya hai, lekin Admin approval pending hai.');
+          return true;
+        }
+        if (reqStatus && reqStatus.status === 'rejected') {
+          sendError(res, 403, 'Aapki Teacher request Admin dwara reject kar di gayi hai.');
+          return true;
+        }
         recordFailedAuth(ip);
         sendError(res, 401, 'Invalid username or password.');
         return true;

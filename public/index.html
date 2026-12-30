@@ -1058,8 +1058,13 @@
   <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <h3 id="loginModalTitle">🔐 Admin Login</h3>
+        <h3 id="loginModalTitle">🔐 Admin &amp; Teacher Portal</h3>
         <button class="icon-btn close-modal" data-close="loginModal">✕</button>
+      </div>
+
+      <div class="tabs" id="staffAuthTabs" style="margin:0 18px">
+        <button type="button" class="tab active" data-stafftab="admin">🔐 Admin Login</button>
+        <button type="button" class="tab" data-stafftab="teacher">👩‍🏫 Teacher ID Login</button>
       </div>
 
       <form id="loginForm" class="form-body">
@@ -1098,6 +1103,67 @@
           <button type="submit" class="btn btn-primary">Reset Password</button>
         </div>
       </form>
+
+      <!-- Teacher ID Login & Verification Request Panel (Inside Admin/Staff Portal) -->
+      <div id="teacherAuthPanel" class="form-body hidden">
+        <form id="teacherLoginForm" style="display:flex;flex-direction:column;gap:10px">
+          <p class="muted-text" style="margin:0">
+            Sirf Admin-approved <strong>Teachers</strong> hi apni Teacher ID se login karke Live Class start kar sakte hain.
+          </p>
+          <label class="field">
+            <span>Teacher ID / Email *</span>
+            <input id="teacherLoginUserInput" type="text" required placeholder="e.g., rahul_sir or teacher@gmail.com">
+          </label>
+          <label class="field">
+            <span>Password *</span>
+            <input id="teacherLoginPassInput" type="password" required placeholder="Enter teacher password">
+          </label>
+          <div id="teacherLoginError" class="form-error hidden"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" id="showTeacherReqBtn" class="btn btn-ghost btn-sm">＋ New Teacher Request</button>
+            <button type="submit" class="btn btn-primary btn-sm">👩‍🏫 Teacher Login →</button>
+          </div>
+        </form>
+
+        <form id="teacherRequestForm" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+          <p class="muted-text" style="margin:0">
+            Apni detail bhejein (Bot ya Email verify ke saath). <strong>Admin approve</strong> karte hi aapki Teacher ID active ho jayegi.
+          </p>
+          <label class="field">
+            <span>Full Name *</span>
+            <input id="teacherReqNameInput" type="text" maxlength="60" required placeholder="e.g., Prof. Rahul Sharma">
+          </label>
+          <div class="form-row two-col">
+            <label class="field">
+              <span>Teacher ID / Email *</span>
+              <input id="teacherReqUserInput" type="text" maxlength="64" required placeholder="e.g., rahul_sir or mail">
+            </label>
+            <label class="field">
+              <span>Subject / Stream</span>
+              <input id="teacherReqSubInput" type="text" maxlength="80" placeholder="e.g., Physics / NEET">
+            </label>
+          </div>
+          <div class="form-row two-col">
+            <label class="field">
+              <span>Verification Mode</span>
+              <select id="teacherReqVerifySelect">
+                <option value="bot">🤖 Bot Auto-Verify</option>
+                <option value="email">📧 Email Verify</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Set Password (6+ chars) *</span>
+              <input id="teacherReqPassInput" type="password" minlength="6" maxlength="64" required placeholder="Min 6 chars">
+            </label>
+          </div>
+          <div id="teacherReqStatusBox" class="admin-reply-box hidden" style="font-weight:700"></div>
+          <div id="teacherReqError" class="form-error hidden"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" id="backToTeacherLoginBtn" class="btn btn-ghost btn-sm">← Back to Login</button>
+            <button type="submit" id="teacherReqSubmitBtn" class="btn btn-primary btn-sm">Submit for Admin Approval →</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -1111,6 +1177,7 @@
 
       <div class="tabs admin-tabs" id="adminPanelTabs">
         <button type="button" class="tab active" data-atab="overview">📊 Overview</button>
+        <button type="button" class="tab" data-atab="teachers">👩‍🏫 Teachers</button>
         <button type="button" class="tab" data-atab="subscriptions">💳 Subscriptions &amp; Keys</button>
         <button type="button" class="tab" data-atab="bot">🤖 Login Bot</button>
         <button type="button" class="tab" data-atab="content">🗂️ Materials</button>
@@ -1128,6 +1195,44 @@
             <button type="button" id="apQuickAddTeacher" class="btn btn-ghost">👩‍🏫 Add Teacher</button>
             <button type="button" id="apQuickAddLive" class="btn btn-ghost">🔴 Add Live Session</button>
             <a href="/api/export" class="btn btn-ghost" download>⬇ Export Backup</a>
+          </div>
+        </div>
+
+        <div id="atab-teachers" class="atab-pane hidden">
+          <div class="admin-section-card" style="margin-bottom:16px">
+            <h4>👩‍🏫 Pending Teacher ID Approvals (Bot / Email Verified)</h4>
+            <p class="muted-text" style="margin-top:0">Jab aap <strong>Approve</strong> karenge tabhi teacher ki ID activate hogi aur wo Live aa sakenge.</p>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Teacher ID / Email</th>
+                    <th>Subject</th>
+                    <th>Verification</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="adminTeacherReqBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="admin-section-card">
+            <h4>✅ Approved Active Teachers</h4>
+            <div class="table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Teacher ID</th>
+                    <th>Role</th>
+                    <th>Last Login</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="adminActiveTeachersBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
