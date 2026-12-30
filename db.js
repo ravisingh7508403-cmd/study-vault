@@ -307,6 +307,15 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS student_xp_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    delta INTEGER NOT NULL,
+    reason TEXT NOT NULL DEFAULT 'study',
+    total_after INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS dpp_questions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stream TEXT NOT NULL DEFAULT 'general',
@@ -417,6 +426,14 @@ if (!teacherReqCols.some((c) => c.name === 'aadhaar')) {
 }
 if (!teacherReqCols.some((c) => c.name === 'qualification')) {
   db.exec("ALTER TABLE teacher_requests ADD COLUMN qualification TEXT DEFAULT ''");
+}
+
+const studentCols = db.prepare('PRAGMA table_info(students)').all();
+if (!studentCols.some((c) => c.name === 'xp_points')) {
+  db.exec('ALTER TABLE students ADD COLUMN xp_points INTEGER NOT NULL DEFAULT 0');
+}
+if (!studentCols.some((c) => c.name === 'study_minutes')) {
+  db.exec('ALTER TABLE students ADD COLUMN study_minutes INTEGER NOT NULL DEFAULT 0');
 }
 
 // Expand video_courses category CHECK constraint if migrating an older DB
@@ -2786,7 +2803,104 @@ function submitDppAttempt({ student_id = null, stream = 'general', answers = [],
   db.prepare(
     'INSERT INTO dpp_attempts (student_id, stream, total_questions, correct_count, score_pct, duration_sec) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(student_id, stream || 'general', total, correct, scorePct, Number(duration_sec) || 0);
-  return { total, correct, score_pct: scorePct, results };
+  let xpDelta = 0;
+  if (student_id && total > 0) {
+    xpDelta = scorePct < 30 ? -10 : (25 + correct * 5 + (scorePct >= 80 ? 20 : 0));
+    awardStudentXp(student_id, xpDelta, scorePct < 30 ? 'dpp_low_score' : 'dpp_solve', Math.ceil((Number(duration_sec) || 0) / 60));
+  }
+  return { total, correct, score_pct: scorePct, results, xpDelta };
+}
+
+function computeLevelInfo(rawXp) {
+  const xp = Math.max(0, Number(rawXp) || 0);
+  const level = Math.floor(Math.sqrt(xp / 50)) + 1;
+  const minXp = 50 * Math.pow(level - 1, 2);
+  const nextLevelXp = 50 * Math.pow(level, 2);
+  const span = Math.max(1, nextLevelXp - minXp);
+  const progressPct = Math.min(100, Math.max(0, Math.round(((xp - minXp) / span) * 100)));
+  let badge = '🌱 Beginner';
+  if (level >= 11) badge = '👑 Legend';
+  else if (level >= 8) badge = '💎 Master Mind';
+  else if (level >= 5) badge = '🔥 Pro Learner';
+  else if (level >= 3) badge = '⚡ Rising Scholar';
+  return { xp, level, badge, minXp, nextLevelXp, progressPct };
+}
+
+function awardStudentXp(studentId, delta, reason = 'study', addMinutes = 0) {
+  const id = Number(studentId);
+  if (!id) return null;
+  const row = db.prepare('SELECT id, xp_points, study_minutes, last_seen_at FROM students WHERE id = ?').get(id);
+  if (!row) return null;
+
+  let currentXp = Number(row.xp_points || 0);
+  if (row.last_seen_at) {
+    const lastMs = Date.parse(`${row.last_seen_at}Z`);
+    if (Number.isFinite(lastMs)) {
+      const daysIdle = Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000));
+      if (daysIdle >= 7) {
+        const decay = Math.min(currentXp, Math.floor(daysIdle / 7) * 20);
+        if (decay > 0) {
+          currentXp = Math.max(0, currentXp - decay);
+          db.prepare('INSERT INTO student_xp_logs (student_id, delta, reason, total_after) VALUES (?, ?, ?, ?)')
+            .run(id, -decay, 'inactivity_decay', currentXp);
+        }
+      }
+    }
+  }
+
+  const nextXp = Math.max(0, currentXp + Number(delta || 0));
+  const nextMinutes = Math.max(0, Number(row.study_minutes || 0) + Math.max(0, Number(addMinutes || 0)));
+  db.prepare("UPDATE students SET xp_points = ?, study_minutes = ?, last_seen_at = datetime('now') WHERE id = ?")
+    .run(nextXp, nextMinutes, id);
+  if (delta !== 0) {
+    db.prepare('INSERT INTO student_xp_logs (student_id, delta, reason, total_after) VALUES (?, ?, ?, ?)')
+      .run(id, Number(delta), String(reason || 'study').slice(0, 40), nextXp);
+  }
+  return computeLevelInfo(nextXp);
+}
+
+function getStudentGamification(studentId = null) {
+  const topRow = db.prepare(`
+    SELECT id, name, stream, xp_points
+    FROM students
+    ORDER BY xp_points DESC, id ASC
+    LIMIT 1
+  `).get();
+
+  const topInfo = topRow ? computeLevelInfo(topRow.xp_points) : computeLevelInfo(0);
+  const topStudent = topRow
+    ? {
+        name: topRow.name,
+        stream: topRow.stream,
+        xp: topInfo.xp,
+        level: topInfo.level,
+        badge: topInfo.badge
+      }
+    : null;
+
+  let me = { ...computeLevelInfo(0), studyMinutes: 0, curve: [0, 10, 25, 40, 55, 75, 100] };
+  if (studentId) {
+    const row = db.prepare('SELECT id, xp_points, study_minutes FROM students WHERE id = ?').get(Number(studentId));
+    if (row) {
+      const info = computeLevelInfo(row.xp_points);
+      const logs = db.prepare(`
+        SELECT total_after
+        FROM student_xp_logs
+        WHERE student_id = ?
+        ORDER BY id DESC
+        LIMIT 7
+      `).all(Number(studentId)).reverse().map((r) => Number(r.total_after || 0));
+      const curve = logs.length >= 2
+        ? logs
+        : [0, Math.round(info.xp * 0.25), Math.round(info.xp * 0.5), Math.round(info.xp * 0.75), info.xp];
+      me = {
+        ...info,
+        studyMinutes: Number(row.study_minutes || 0),
+        curve
+      };
+    }
+  }
+  return { me, topStudent };
 }
 
 function getDppStats(studentId = null) {
@@ -3455,6 +3569,9 @@ module.exports = {
   createDppQuestion,
   submitDppAttempt,
   getDppStats,
+  computeLevelInfo,
+  awardStudentXp,
+  getStudentGamification,
   VALID_RBAC_ROLES,
   ROLE_PERMISSIONS,
   hasPermission,

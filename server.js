@@ -3687,6 +3687,31 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  if (pathname === '/api/student/gamification' && method === 'GET') {
+    const student = getStudentRequest(req);
+    sendJson(res, 200, db.getStudentGamification(student ? student.id : null));
+    return true;
+  }
+
+  if (pathname === '/api/student/xp/ping' && method === 'POST') {
+    const student = getStudentRequest(req);
+    if (!student) {
+      sendJson(res, 200, { ok: false, guest: true });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const kind = String(body.kind || 'study_minute').trim();
+    const xpMap = {
+      pdf_read: { delta: 15, mins: 1 },
+      class_join: { delta: 30, mins: 2 },
+      study_minute: { delta: 1, mins: 1 }
+    };
+    const rule = xpMap[kind] || xpMap.study_minute;
+    db.awardStudentXp(student.id, rule.delta, kind, rule.mins);
+    sendJson(res, 200, { ok: true, awarded: rule.delta, ...db.getStudentGamification(student.id) });
+    return true;
+  }
+
   // AI Teacher & Mentor
   if (pathname === '/api/ai/ask' && method === 'POST') {
     const body = await readJsonBody(req);

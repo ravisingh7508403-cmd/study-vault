@@ -500,6 +500,61 @@
     `;
   }
 
+  async function loadGamification() {
+    try {
+      const data = await api('/api/student/gamification');
+      state.gamification = data;
+      updateTopStudentBadge();
+      if (state.view === 'home') renderHomeView();
+    } catch {
+      // non-blocking
+    }
+  }
+
+  function updateTopStudentBadge() {
+    const box = $('topStudentBadgeBox');
+    if (!box) return;
+    const top = state.gamification && state.gamification.topStudent;
+    if (state.view === 'home' && top && top.name) {
+      box.textContent = `👑 ${top.name} • Lv ${top.level} ${top.badge.split(' ')[0]}`;
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+    }
+  }
+
+  async function awardStudyXp(kind) {
+    if (!state.student) return;
+    try {
+      const res = await api('/api/student/xp/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind })
+      });
+      if (res && res.ok) {
+        state.gamification = { me: res.me, topStudent: res.topStudent };
+        updateTopStudentBadge();
+        if (state.view === 'home') renderHomeView();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function buildGrowthCurveSvg(curveArr) {
+    const pts = Array.isArray(curveArr) && curveArr.length >= 2 ? curveArr : [0, 20, 40, 65, 90];
+    const min = Math.min(...pts);
+    const max = Math.max(...pts, min + 1);
+    const w = 140;
+    const h = 34;
+    const coords = pts.map((v, idx) => {
+      const x = Math.round((idx / Math.max(1, pts.length - 1)) * (w - 8) + 4);
+      const y = Math.round(h - 4 - ((v - min) / (max - min)) * (h - 8));
+      return `${x},${y}`;
+    }).join(' ');
+    return `<svg class="sv-growth-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${coords}" /></svg>`;
+  }
+
   async function loadMaterials() {
     const isLib = !['teachers', 'live', 'stream-login', 'chat', 'ai-teacher', 'feedback', 'support', 'home', 'batches', 'dpp'].includes(state.view) && !state.view.startsWith('videos');
     if (isLib) {
@@ -786,6 +841,7 @@
 
     $('homeContainer').classList.toggle('hidden', !isHome);
     if ($('resultCount')) $('resultCount').classList.toggle('hidden', isHome);
+    updateTopStudentBadge();
     $('batchesContainer').classList.toggle('hidden', !isBatches);
     $('dppContainer').classList.toggle('hidden', !isDpp);
     if ($('profileContainer')) $('profileContainer').classList.toggle('hidden', !isProfile);
@@ -2380,6 +2436,7 @@
       showToast('Active subscription required to watch live classes.');
       return;
     }
+    awardStudyXp('class_join');
     closeInAppLivePlayer();
     if (!acquireLiveAudioFocus()) {
       showToast('Phone call chal rahi hai! Call ke dauran Live nahi chal sakta.');
@@ -7134,11 +7191,25 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
     `).join('');
 
+    const gMe = (state.gamification && state.gamification.me) || {
+      xp: 0, level: 1, badge: '🌱 Beginner', nextLevelXp: 50, progressPct: 0, curve: [0, 15, 30, 50]
+    };
+
     container.innerHTML = `
-      <div class="sv-hero">
-        <div>
-          <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
-          <p>${subStatusLine}</p>
+      <div class="sv-home-top-row">
+        <div class="sv-hero">
+          <div>
+            <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
+            <p>${subStatusLine}</p>
+          </div>
+        </div>
+        <div class="sv-growth-card">
+          <div class="sv-growth-head">
+            <span>📈 Lv ${gMe.level} ${escapeHtml(gMe.badge.split(' ')[0])}</span>
+            <span style="color:var(--primary-accent)">${gMe.xp} XP</span>
+          </div>
+          ${buildGrowthCurveSvg(gMe.curve)}
+          <div class="sv-xp-bar"><div class="sv-xp-fill" style="width:${gMe.progressPct}%"></div></div>
         </div>
       </div>
 
@@ -7679,8 +7750,12 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       loadLiveSessions(),
       loadVideos(),
       loadMaterials(),
+      loadGamification(),
       api('/api/dpp/stats').then((s) => { state.dppStats = s; }).catch(() => {})
     ]);
+    setInterval(() => {
+      if (!document.hidden && state.student) awardStudyXp('study_minute');
+    }, 60000);
 
     if ($('goalSelect')) {
       $('goalSelect').value = effectiveGoalStream();
