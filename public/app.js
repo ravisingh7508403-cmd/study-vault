@@ -5848,38 +5848,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       renderMaterials();
     });
 
-    let sidebarTapCount = 0;
-    let sidebarTapTimer = null;
-    $('openSidebarBtn').addEventListener('click', () => {
-      sidebarTapCount += 1;
-      if (sidebarTapTimer) clearTimeout(sidebarTapTimer);
-
-      if (sidebarTapCount >= 10) {
-        sidebarTapCount = 0;
-        closeSidebarMobile();
-        showLoginView(false);
-        switchStaffLoginTab('admin');
-        $('loginModal').classList.remove('hidden');
-        return;
-      }
-
-      if (sidebarTapCount === 1) {
-        openSidebarMobile();
-      } else {
-        closeSidebarMobile();
-      }
-
-      sidebarTapTimer = setTimeout(() => {
-        const count = sidebarTapCount;
-        sidebarTapCount = 0;
-        if (count >= 5 && count < 10) {
-          closeSidebarMobile();
-          showLoginView(false);
-          switchStaffLoginTab('teacher');
-          $('loginModal').classList.remove('hidden');
-        }
-      }, 480);
-    });
+    $('openSidebarBtn').addEventListener('click', openSidebarMobile);
     $('closeSidebarBtn').addEventListener('click', closeSidebarMobile);
     $('sidebarBackdrop').addEventListener('click', closeSidebarMobile);
 
@@ -6533,25 +6502,37 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       });
     }
 
-    // Secret 5-tap gesture on StudyVolet brand logo/title opens hidden Owner Console
-    const secretBrand = document.querySelector('.sidebar-header .brand');
-    if (secretBrand) {
+    // Secret 5-tap (Teacher) / 10-tap (Admin) gesture on StudyVolet App Logo
+    const logoTargets = [
+      $('topbarBrandLogo'),
+      document.querySelector('.sidebar-header .brand')
+    ].filter(Boolean);
+    logoTargets.forEach((logoEl) => {
       let tapCount = 0;
       let tapTimer = null;
-      secretBrand.addEventListener('click', () => {
+      logoEl.addEventListener('click', () => {
         tapCount += 1;
-        clearTimeout(tapTimer);
-        if (tapCount >= 5) {
+        if (tapTimer) clearTimeout(tapTimer);
+        if (tapCount >= 10) {
           tapCount = 0;
-          showToast('👑 Opening Owner Console...');
-          window.location.href = '/owner';
+          closeSidebarMobile();
+          showLoginView(false);
+          switchStaffLoginTab('admin');
+          $('loginModal').classList.remove('hidden');
           return;
         }
         tapTimer = setTimeout(() => {
+          const count = tapCount;
           tapCount = 0;
-        }, 2500);
+          if (count >= 5 && count < 10) {
+            closeSidebarMobile();
+            showLoginView(false);
+            switchStaffLoginTab('teacher');
+            $('loginModal').classList.remove('hidden');
+          }
+        }, 520);
       });
-    }
+    });
     $('apQuickAddMat').addEventListener('click', () => openMaterialModal());
     $('apQuickAddVideo').addEventListener('click', () => openVideoModal());
     $('apQuickAddSub').addEventListener('click', () => openSubjectModal());
