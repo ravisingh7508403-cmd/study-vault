@@ -7084,9 +7084,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       : 'Welcome to Ravi Classes!';
 
     if ($('currentViewTitle')) {
-      $('currentViewTitle').textContent = state.student
-        ? `Welcome back, ${state.student.name}!`
-        : 'Welcome to Ravi Classes!';
+      $('currentViewTitle').textContent = 'Welcome to Ravi Classes!';
     }
 
     const subStatusLine = state.student
