@@ -3640,6 +3640,73 @@ body:not(.dark) .admin-table tbody tr {
   margin-top: 10px;
 }
 
+/* High-Contrast Sunlight-Readable Light Mode for Login Modals & Inputs */
+body:not(.dark) .modal-card {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #94a3b8;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --text: #0f172a;
+  --text-muted: #334155;
+  --border: #94a3b8;
+}
+
+body:not(.dark) .modal-card .field > span,
+body:not(.dark) .modal-card label.field span {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+body:not(.dark) .modal-card .field input,
+body:not(.dark) .modal-card .field select,
+body:not(.dark) .modal-card .field textarea {
+  background: #ffffff;
+  color: #000000;
+  caret-color: #000000;
+  border: 1.5px solid #64748b;
+}
+
+body:not(.dark) .modal-card .field input::placeholder,
+body:not(.dark) .modal-card .field textarea::placeholder {
+  color: #64748b;
+}
+
+body:not(.dark) .modal-card .tab {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+body:not(.dark) .modal-card .tab.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+
+body:not(.dark) .modal-card .btn-ghost {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+body:not(.dark) .modal-card .form-error {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #ef4444;
+}
+
+body:not(.dark) .modal-card .admin-reply-box {
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-color: #38bdf8;
+}
+
+body:not(.dark) .modal-card .otp-captcha-timer,
+body:not(.dark) .modal-card .muted-text {
+  color: #334155;
+}
+
 @media (max-width: 520px) {
   #loginPassword,
 #recoverKeyInput,
