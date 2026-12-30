@@ -4433,12 +4433,27 @@
       return;
     }
     const provider = new window.firebase.auth.GoogleAuthProvider();
+    const isAndroidApp = Boolean(window.StudyVoletUpdater) || /; wv\b/i.test(navigator.userAgent || '');
+    if (isAndroidApp) {
+      try {
+        sessionStorage.setItem('sv_pending_google_stream', stream);
+        localStorage.setItem('sv_pending_google_stream', stream);
+        await fbAuth.signInWithRedirect(provider);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = formatFirebaseAuthError(err, 'google');
+          errEl.classList.remove('hidden');
+        }
+      }
+      return;
+    }
     try {
       const cred = await fbAuth.signInWithPopup(provider);
       await finishFirebaseAccountLogin(cred.user, stream);
     } catch (err) {
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
         sessionStorage.setItem('sv_pending_google_stream', stream);
+        localStorage.setItem('sv_pending_google_stream', stream);
         await fbAuth.signInWithRedirect(provider);
         return;
       }
@@ -4510,12 +4525,17 @@
     try {
       const res = await fbAuth.getRedirectResult();
       if (res && res.user) {
-        const stream = sessionStorage.getItem('sv_pending_google_stream') || 'neet';
+        const stream = sessionStorage.getItem('sv_pending_google_stream')
+          || localStorage.getItem('sv_pending_google_stream')
+          || 'neet';
         sessionStorage.removeItem('sv_pending_google_stream');
+        localStorage.removeItem('sv_pending_google_stream');
         await finishFirebaseAccountLogin(res.user, stream);
       }
-    } catch {
+    } catch (err) {
       sessionStorage.removeItem('sv_pending_google_stream');
+      localStorage.removeItem('sv_pending_google_stream');
+      showToast(formatFirebaseAuthError(err, 'google'));
     }
   }
 
