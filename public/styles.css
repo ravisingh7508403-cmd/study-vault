@@ -2920,7 +2920,7 @@ body:not(.dark) .admin-table tbody tr {
 }
 .floating-live-bar {
   position: fixed;
-  bottom: 74px;
+  bottom: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1200;
