@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "2.4.0",
+  "versionCode": 10,
+  "versionName": "2.4.1",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Built-in Offline Teacher & Math Solver embedded inside the Android APK — works for every student without Termux or internet."
+  "notes": "Live Studio Hub (Go Live, Polls, Doubt Comments, Camera/Whiteboard Switch, Rotate Fullscreen, Saved Videos) with existing student login & data preserved."
 }
