@@ -1323,6 +1323,19 @@ function requireAdmin(req, res) {
   return Boolean(requirePermission(req, res, 'content:write'));
 }
 
+function requireTeacherBroadcast(req, res) {
+  const auth = getAuthContext(req);
+  if (auth.role === 'teacher') {
+    return auth;
+  }
+  if (auth.role === 'guest') {
+    sendError(res, 401, 'Teacher authentication required to broadcast live.');
+    return null;
+  }
+  sendError(res, 403, 'Forbidden: Only Teacher accounts can Go Live. Admin has watch-only access.');
+  return null;
+}
+
 function getRateLimitRule(pathname, method) {
   if (method === 'POST' && pathname === '/api/ai/ask') {
     return { bucket: 'ai', max: 20, windowSec: 60 };
@@ -2519,7 +2532,7 @@ async function handleApi(req, res, urlObj) {
     const voterKey = studentUser ? `stu_${studentUser.id}` : (isStaff ? `staff_${adminUser.id}` : `ip_${getClientIp(req)}`);
 
     if (feature === 'recording/delete' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       const oldUrl = String(session.recording_url || '');
       if (oldUrl.startsWith('/uploads/')) {
         const rel = oldUrl.replace(/^\/uploads\//, '');
@@ -2571,7 +2584,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (feature === 'poll' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       const body = await readJsonBody(req);
       if (body.action === 'close') {
         if (room.poll) room.poll.active = false;
@@ -2643,7 +2656,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (action === 'start' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       cleanupLiveRoom(id);
       const body = await readJsonBody(req);
       const room = getOrCreateLiveRoom(id);
@@ -2663,7 +2676,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (action === 'record' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       const room = liveStreams.get(id);
       if (!room || !room.active) {
         sendError(res, 404, 'No active live broadcast.');
@@ -2685,7 +2698,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (action === 'chunk' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       const room = getOrCreateLiveRoom(id);
       const mime = String(req.headers['x-stream-mime'] || '').trim();
       if (mime) room.mimeType = mime.slice(0, 120);
@@ -2750,7 +2763,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (action === 'stop' && method === 'POST') {
-      if (!requireAdmin(req, res)) return true;
+      if (!requireTeacherBroadcast(req, res)) return true;
       const body = await readJsonBody(req);
       const room = liveStreams.get(id);
       const savedRecordingUrl = room ? await stopRoomRecording(room) : '';

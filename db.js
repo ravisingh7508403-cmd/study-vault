@@ -2796,7 +2796,8 @@ const ROLE_PERMISSIONS = {
     'feedback:reply',
     'support:write',
     'support:manage',
-    'admin:overview'
+    'admin:overview',
+    'live:broadcast'
   ],
   moderator: [
     'catalog:read',
@@ -2810,7 +2811,8 @@ const ROLE_PERMISSIONS = {
     'feedback:reply',
     'support:write',
     'support:manage',
-    'admin:overview'
+    'admin:overview',
+    'live:broadcast'
   ],
   admin: ['*']
 };

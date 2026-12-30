@@ -390,9 +390,14 @@
   }
 
   async function loadAuth() {
-    const { isAdmin } = await api('/api/auth');
+    const { isAdmin, role } = await api('/api/auth');
     state.isAdmin = Boolean(isAdmin);
+    state.staffRole = role || '';
     updateAuthUI();
+  }
+
+  function canBroadcastLive() {
+    return Boolean(state.isAdmin && state.staffRole === 'teacher');
   }
 
   async function loadSubjects() {
@@ -1245,29 +1250,35 @@
   }
 
   function getActiveServerBroadcastSession() {
-    if (!state.isAdmin || !Array.isArray(state.liveSessions)) return null;
+    if (!canBroadcastLive() || !Array.isArray(state.liveSessions)) return null;
     return state.liveSessions.find((s) => s && s.is_broadcasting) || null;
   }
 
   function syncLiveStudioHub() {
     const pill = $('liveStudioStatusPill');
     const studentStrip = $('liveHubStudentStrip');
+    const isTeacher = canBroadcastLive();
     const activeServer = getActiveServerBroadcastSession();
     const isLiveNow = Boolean(liveBroadcast.active || activeServer);
     const liveList = (state.liveSessions || []).filter((s) => s && s.is_broadcasting);
+
+    if ($('hubGoLiveBtn')) $('hubGoLiveBtn').classList.toggle('hidden', !isTeacher);
+    if ($('hubCancelLiveBtn')) $('hubCancelLiveBtn').classList.toggle('hidden', !isTeacher);
+    if ($('goLiveDirectBtn')) $('goLiveDirectBtn').classList.toggle('hidden', !isTeacher);
+    if ($('saveAndGoLiveBtn')) $('saveAndGoLiveBtn').classList.toggle('hidden', !isTeacher);
 
     if (pill) {
       if (isLiveNow || liveList.length > 0) {
         pill.innerHTML = '<span class="live-dot"></span> LIVE ACTIVE';
         pill.className = 'live-pill live';
       } else {
-        pill.textContent = state.isAdmin ? 'Studio Ready' : 'Live Classes';
+        pill.textContent = isTeacher ? 'Teacher Studio Ready' : (state.isAdmin ? 'Admin Watch-Only' : 'Live Classes');
         pill.className = 'live-pill upcoming';
       }
     }
 
     if (studentStrip) {
-      if (state.isAdmin) {
+      if (isTeacher) {
         studentStrip.classList.add('hidden');
         studentStrip.innerHTML = '';
       } else {
@@ -1283,7 +1294,8 @@
           }
         } else {
           const recCount = (state.liveSessions || []).filter((s) => s && s.recording_url).length;
-          studentStrip.innerHTML = `<span class="muted-text">Abhi koi live class nahi chal rahi. Neeche ${recCount} saved live video(s) dekh sakte hain.</span>`;
+          const prefix = state.isAdmin ? 'Admin Watch-Only Mode: ' : '';
+          studentStrip.innerHTML = `<span class="muted-text">${prefix}Abhi koi live class nahi chal rahi. Neeche ${recCount} saved live video(s) dekh sakte hain.</span>`;
         }
       }
     }
@@ -1463,7 +1475,10 @@
   }
 
   async function startInAppBroadcast(session, options = {}) {
-    if (!state.isAdmin) return;
+    if (!canBroadcastLive()) {
+      showToast('Live broadcast karne ka access sirf Teacher ko hai. Admin sirf watch kar sakte hain.');
+      return;
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
       showToast('Camera/Mic live streaming is not supported on this browser.');
       return;
@@ -2752,23 +2767,25 @@
       let primaryActionHtml = '';
       if (isThisBroadcasting) {
         primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch>🔴 Watch Live In-App</button>`;
-        if (state.isAdmin) {
+        if (canBroadcastLive()) {
           primaryActionHtml += ` <button type="button" class="btn btn-danger btn-sm" data-lstop-live-main>⏹ End Live</button>`;
         }
       } else if (l.recording_url) {
         primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch-rec>▶ Watch Recording</button>`;
         if (state.isAdmin) {
           primaryActionHtml += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(l.recording_url)}?download=1" download>⬇ Save Video</a>`;
+        }
+        if (canBroadcastLive()) {
           primaryActionHtml += ` <button type="button" class="btn btn-danger btn-sm" data-ldel-rec>🗑 Delete Recording</button>`;
         }
       } else if (cleanUrl) {
         primaryActionHtml = `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${l.status === 'live' ? '🔴 Join Live Class ↗' : 'Open Class Link ↗'}</a>`;
       } else if (l.status === 'live') {
-        primaryActionHtml = state.isAdmin
+        primaryActionHtml = canBroadcastLive()
           ? `<button type="button" class="btn btn-primary btn-sm" data-lgo-live>🎥 Start Camera/Mic Live</button>`
           : `<span class="muted-text">Teacher is connecting live...</span>`;
       } else {
-        primaryActionHtml = state.isAdmin
+        primaryActionHtml = canBroadcastLive()
           ? `<button type="button" class="btn btn-ghost btn-sm" data-lgo-live>🎥 Go Live Now</button>`
           : '<span class="muted-text">Starting soon</span>';
       }
@@ -2789,9 +2806,9 @@
           </div>
           ${state.isAdmin ? `
             <div class="card-actions">
-              ${isThisBroadcasting
+              ${canBroadcastLive() ? (isThisBroadcasting
                 ? `<button class="mini-btn" data-lstop-live title="Stop Broadcast">⏹</button>`
-                : `<button class="mini-btn" data-lgo-live title="Go Live Directly">🎥</button>`}
+                : `<button class="mini-btn" data-lgo-live title="Go Live Directly">🎥</button>`) : ''}
               <button class="mini-btn" data-ledit title="Edit">✎</button>
               <button class="mini-btn" data-ldel title="Delete">🗑</button>
             </div>
@@ -3824,7 +3841,7 @@
     const errEl = $('loginError');
     errEl.classList.add('hidden');
     try {
-      await api('/api/auth/login', {
+      const loginData = await api('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: $('loginPassword').value })
@@ -3832,6 +3849,7 @@
       $('loginPassword').value = '';
       $('loginModal').classList.add('hidden');
       state.isAdmin = true;
+      state.staffRole = (loginData && loginData.role) || 'admin';
       updateAuthUI();
       updateStudentUI();
       showToast('Signed in as Admin');
@@ -3898,6 +3916,7 @@
     hideAllAdminModals();
     const wasAdmin = state.isAdmin;
     state.isAdmin = false;
+    state.staffRole = '';
     updateAuthUI();
     updateStudentUI();
     try {
@@ -6287,6 +6306,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       if (!confirm('Log out all active Admin sessions on every device?')) return;
       await api('/api/admin/logout-all', { method: 'POST' });
       state.isAdmin = false;
+      state.staffRole = '';
       $('adminPanelModal').classList.add('hidden');
       updateAuthUI();
       showToast('All admin sessions logged out');

@@ -396,10 +396,33 @@ test('Direct in-app live streaming works without external URL and is restricted 
   assert.ok(session && session.id);
   assert.equal(session.stream_url, '');
 
-  // 2. Admin starts direct in-app broadcast and pushes WebM init + cluster chunks
-  const startRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/start`, {
+  // 2. Admin has watch-only access on Live (403 on broadcast start); only Teacher can broadcast
+  const adminStartBlocked = await fetch(`${BASE_URL}/api/live/${session.id}/stream/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ mimeType: 'video/webm;codecs=vp8,opus' })
+  });
+  assert.equal(adminStartBlocked.status, 403);
+
+  const teacherUser = `live_teacher_${Date.now()}`;
+  const createTeacherRes = await fetch(`${BASE_URL}/api/admin/roles/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ username: teacherUser, password: 'teacher-pass-123', role: 'teacher' })
+  });
+  assert.equal(createTeacherRes.status, 201);
+
+  const teacherLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: teacherUser, password: 'teacher-pass-123' })
+  });
+  assert.equal(teacherLoginRes.status, 200);
+  const teacherCookie = teacherLoginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+  const startRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: teacherCookie },
     body: JSON.stringify({ mimeType: 'video/webm;codecs=vp8,opus' })
   });
   assert.equal(startRes.status, 200);
@@ -408,7 +431,7 @@ test('Direct in-app live streaming works without external URL and is restricted 
   const chunk0Res = await fetch(`${BASE_URL}/api/live/${session.id}/stream/chunk`, {
     method: 'POST',
     headers: {
-      Cookie: adminCookie,
+      Cookie: teacherCookie,
       'Content-Type': 'application/octet-stream',
       'X-Stream-Mime': 'video/webm;codecs=vp8,opus',
       'X-Stream-Seq': '0'
@@ -421,7 +444,7 @@ test('Direct in-app live streaming works without external URL and is restricted 
   const chunk1Res = await fetch(`${BASE_URL}/api/live/${session.id}/stream/chunk`, {
     method: 'POST',
     headers: {
-      Cookie: adminCookie,
+      Cookie: teacherCookie,
       'Content-Type': 'application/octet-stream',
       'X-Stream-Seq': '1'
     },
@@ -576,10 +599,10 @@ test('Direct in-app live streaming works without external URL and is restricted 
   assert.ok(chunksJson.initB64 && chunksJson.initB64.length > 0);
   assert.ok(Array.isArray(chunksJson.chunks) && chunksJson.chunks.length >= 1);
 
-  // 6. Admin stops the broadcast -> recording is saved to recording_url
+  // 6. Teacher stops the broadcast -> recording is saved to recording_url
   const stopRes = await fetch(`${BASE_URL}/api/live/${session.id}/stream/stop`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    headers: { 'Content-Type': 'application/json', Cookie: teacherCookie },
     body: JSON.stringify({ status: 'recorded' })
   });
   assert.equal(stopRes.status, 200);
