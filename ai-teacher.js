@@ -1360,6 +1360,39 @@ async function callCustomOpenAiCompatible(question, history, systemPrompt) {
   if (!baseUrl) return null;
   const apiKey = process.env.AI_API_KEY || db.getSetting('ai_api_key') || '';
   const model = process.env.AI_MODEL || db.getSetting('ai_model') || 'llama-3.3-70b-versatile';
+  return postOpenAiChatCompletions({ baseUrl, apiKey, model, systemPrompt, question, history, timeoutMs: 25000 });
+}
+
+function buildEcoTeacherSystemPrompt(streamLabel) {
+  return [
+    'You are Eco AI (Teacher Mode) inside StudyVolet Ask Guru.',
+    'Role: Pure subject teacher only. Explain concepts, formulas, code, and exam problems step-by-step from basics to exam level.',
+    `Target Subject / Stream: ${streamLabel || 'General Studies'}.`,
+    'Privacy rule: Operate strictly in Teacher Mode with zero personal data. Do not ask for or reference personal student details.',
+    'Language rule: Mirror the question language naturally (Hinglish, Hindi, or English).',
+    'Formatting rule: Use clean Markdown headings, bullet points, bold key terms, and code/formula blocks.'
+  ].join('\n\n');
+}
+
+async function callEcoTeacherAi(question, history, streamLabel) {
+  const baseUrl = (process.env.ECO_AI_URL || db.getSetting('eco_ai_url') || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  const model = process.env.ECO_AI_MODEL || db.getSetting('eco_ai_model') || 'qwen2.5-coder:1.5b';
+  const systemPrompt = buildEcoTeacherSystemPrompt(streamLabel);
+  const cleanHistory = Array.isArray(history) ? history.slice(-6) : [];
+  return postOpenAiChatCompletions({
+    baseUrl,
+    apiKey: process.env.ECO_AI_KEY || '',
+    model,
+    systemPrompt,
+    question,
+    history: cleanHistory,
+    timeoutMs: 15000,
+    maxTokens: 1200
+  });
+}
+
+async function postOpenAiChatCompletions({ baseUrl, apiKey = '', model, systemPrompt, question, history = [], timeoutMs = 25000, maxTokens = 1600 }) {
   const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
   const messages = [{ role: 'system', content: systemPrompt }];
@@ -1378,7 +1411,7 @@ async function callCustomOpenAiCompatible(question, history, systemPrompt) {
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -1388,7 +1421,7 @@ async function callCustomOpenAiCompatible(question, history, systemPrompt) {
         model,
         messages,
         temperature: 0.45,
-        max_tokens: 1600
+        max_tokens: maxTokens
       })
     });
     if (!res.ok) return null;
@@ -1508,6 +1541,21 @@ async function askAiTeacher(question, section = 'general', history = [], options
       provider: 'custom-llm',
       model: customRes.model,
       answer: customRes.text,
+      suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
+      recommendations: catalog,
+      quiz: null,
+      mentorContext: ctx
+    };
+  }
+
+  // Eco AI (Teacher Mode only, zero personal data shared)
+  const ecoRes = await callEcoTeacherAi(cleanQ, history, ctx.streamLabel);
+  if (ecoRes) {
+    return {
+      mode: 'eco-teacher',
+      provider: 'eco-teacher',
+      model: ecoRes.model,
+      answer: ecoRes.text,
       suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
       recommendations: catalog,
       quiz: null,

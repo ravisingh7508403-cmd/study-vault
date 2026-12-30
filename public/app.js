@@ -4730,7 +4730,9 @@
     const pill = $('aiStatusPill');
     if (!pill || !aiStatus) return;
     if (aiStatus.liveAiEnabled) {
-      const label = aiStatus.provider === 'gemini-live' ? '🟢 Live Gemini AI' : '🟢 Live Custom LLM';
+      const label = aiStatus.provider === 'gemini-live'
+        ? '🟢 Live Gemini AI'
+        : (aiStatus.provider === 'eco-teacher' ? '🟢 Eco Teacher AI' : '🟢 Live Custom LLM');
       pill.textContent = label;
       pill.classList.add('is-live');
       pill.title = `Connected model: ${aiStatus.model || 'live'}`;
@@ -4785,6 +4787,7 @@
 
   function getAiBadgeLabel(metaMode) {
     if (metaMode === 'gemini-live') return 'Live Gemini';
+    if (metaMode === 'eco-teacher') return 'Eco Teacher';
     if (metaMode === 'custom-llm') return 'Live LLM';
     if (metaMode === 'built-in-quiz') return 'Quiz Check';
     return 'Smart Mentor';
@@ -4923,7 +4926,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       if (res.mentorContext) updateAiProgressPill(res.mentorContext);
       if (res.provider) {
         updateAiStatusBadge({
-          liveAiEnabled: res.provider === 'gemini-live' || res.provider === 'custom-llm',
+          liveAiEnabled: res.provider === 'gemini-live' || res.provider === 'custom-llm' || res.provider === 'eco-teacher',
           provider: res.provider,
           model: res.model
         });
