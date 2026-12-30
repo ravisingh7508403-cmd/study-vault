@@ -538,9 +538,26 @@
     }
   }
 
+  function matchesLibraryCategory(mat, cat) {
+    if (!cat || cat === 'all') return true;
+    const hay = `${mat.title || ''} ${mat.tags || ''} ${mat.subject_name || ''} ${mat.type || ''}`.toLowerCase();
+    if (cat === 'pyq') {
+      return /\b(pyq|previous|last[- ]?5[- ]?years|paper|question[- ]?bank|exam)\b/i.test(hay);
+    }
+    if (cat === 'ebook') {
+      return mat.type === 'file' || /\b(ebook|book|pdf|chapter|module|notes|bpharm|sem)\b/i.test(hay);
+    }
+    if (cat === 'reference') {
+      return mat.type === 'link' || /\b(ref|reference|guide|syllabus|formula|cheatsheet)\b/i.test(hay);
+    }
+    return true;
+  }
+
   function getFilteredMaterials() {
-    if (state.isAdmin) return state.materials;
+    const libCat = state.libraryCategory || 'all';
     return state.materials.filter((mat) => {
+      if (!matchesLibraryCategory(mat, libCat)) return false;
+      if (state.isAdmin) return true;
       const eff = getEffectiveStatus(mat);
       if (state.view === 'to_read' && eff !== 'to_read') return false;
       if (state.statusFilter !== 'all' && eff !== state.statusFilter) return false;
@@ -718,8 +735,9 @@
     const isAi = resolvedKey === 'ai-teacher';
     const isFeedback = resolvedKey === 'feedback';
     const isSupport = resolvedKey === 'support';
+    const isProfile = resolvedKey === 'profile';
     const isSyllabus = resolvedKey === 'syllabus';
-    const isPublicUtility = isHome || isBatches || isDpp || isStreamLogin || isFeedback || isSupport;
+    const isPublicUtility = isHome || isBatches || isDpp || isStreamLogin || isFeedback || isSupport || isProfile;
 
     let showPaywall = false;
     if (!state.isAdmin && !isPublicUtility) {
@@ -735,6 +753,7 @@
       !isHome &&
       !isBatches &&
       !isDpp &&
+      !isProfile &&
       !isTeachers &&
       !isLive &&
       !isVideos &&
@@ -768,6 +787,7 @@
     $('homeContainer').classList.toggle('hidden', !isHome);
     $('batchesContainer').classList.toggle('hidden', !isBatches);
     $('dppContainer').classList.toggle('hidden', !isDpp);
+    if ($('profileContainer')) $('profileContainer').classList.toggle('hidden', !isProfile);
     $('materialsContainer').classList.toggle('hidden', !isLibrary);
     $('videosContainer').classList.toggle('hidden', showPaywall || !isVideos);
     $('teachersContainer').classList.toggle('hidden', showPaywall || !isTeachers);
@@ -820,7 +840,9 @@
       return;
     }
 
-    if (isHome) {
+    if (isProfile) {
+      renderProfileView();
+    } else if (isHome) {
       renderHomeView();
     } else if (isBatches) {
       renderBatchesView();
@@ -6079,6 +6101,41 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     if ($('liveCloseWatchTopBtn')) {
       $('liveCloseWatchTopBtn').addEventListener('click', closeInAppLivePlayer);
     }
+    if ($('liveWatchSpeedSelect')) {
+      $('liveWatchSpeedSelect').addEventListener('change', (e) => {
+        const v = $('liveWatchVideo');
+        const rate = Number(e.target.value) || 1;
+        if (v) v.playbackRate = rate;
+        showToast(`Playback speed: ${rate}x`);
+      });
+    }
+    document.querySelectorAll('#liveRoomTabs [data-lroomtab]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.lroomtab;
+        document.querySelectorAll('#liveRoomTabs [data-lroomtab]').forEach((t) => {
+          t.classList.toggle('active', t.dataset.lroomtab === target);
+        });
+        ['chat', 'notes', 'doubt', 'polls'].forEach((k) => {
+          const pane = $(`liveRoomTab-${k}`);
+          if (pane) pane.classList.toggle('hidden', k !== target);
+        });
+      });
+    });
+    if ($('liveRoomOpenLibBtn')) {
+      $('liveRoomOpenLibBtn').addEventListener('click', () => selectView('all'));
+    }
+    if ($('liveRoomOpenAiBtn')) {
+      $('liveRoomOpenAiBtn').addEventListener('click', () => selectView('doubts'));
+    }
+    document.querySelectorAll('#libraryCategoryChips [data-libcat]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.libraryCategory = chip.dataset.libcat || 'all';
+        document.querySelectorAll('#libraryCategoryChips [data-libcat]').forEach((c) => {
+          c.classList.toggle('active', c.dataset.libcat === state.libraryCategory);
+        });
+        renderMaterials();
+      });
+    });
     if ($('liveWatchFullscreenBtn')) {
       $('liveWatchFullscreenBtn').addEventListener('click', () => {
         enterLandscapeFullscreen($('liveWatchStage') || $('liveWatchVideo'));
@@ -6934,6 +6991,86 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     };
   }
 
+  function renderProfileView() {
+    const container = $('profileContainer');
+    if (!container) return;
+    $('resultCount').textContent = 'Account & Role';
+
+    const roleTitle = state.isAdmin
+      ? (state.staffRole === 'teacher' ? '👩‍🏫 Teacher Account (Live Broadcast Enabled)' : '🔐 Admin Control Account')
+      : (state.student ? `🎓 Student (${state.student.stream.toUpperCase()})` : '👋 Guest User');
+
+    const userName = state.isAdmin
+      ? (state.staffRole === 'teacher' ? 'Approved Teacher' : 'Administrator')
+      : (state.student ? state.student.name : 'Not Signed In');
+
+    const userSub = state.student
+      ? `${state.student.mobile_masked || state.student.email || ''} • ${state.student.hasActiveSubscription ? '✅ Active Pass' : '🔒 Free Plan'}`
+      : (state.isAdmin ? 'Staff session active' : 'Select a role below to sign in');
+
+    container.innerHTML = `
+      <div class="profile-glass-card">
+        <span class="sv-hero-badge">${roleTitle}</span>
+        <h3 style="margin:8px 0 4px">${escapeHtml(userName)}</h3>
+        <p class="muted-text" style="margin:0 0 12px">${escapeHtml(userSub)}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${state.student ? '<button type="button" id="profStudentLogoutBtn" class="btn btn-danger btn-sm">Logout Student</button>' : ''}
+          ${state.isAdmin ? '<button type="button" id="profOpenAdminBtn" class="btn btn-primary btn-sm">⚙️ Open Admin Panel</button>' : ''}
+          <button type="button" id="profCheckUpdateBtn" class="btn btn-ghost btn-sm">⬇ Check App Update</button>
+        </div>
+      </div>
+
+      <div class="profile-glass-card">
+        <h4 style="margin:0 0 4px">🔑 Role Selection &amp; Login</h4>
+        <p class="muted-text" style="margin:0;font-size:0.82rem">Students can sign up freely; Teacher &amp; Admin require approved roles.</p>
+        <div class="role-selector-grid">
+          <button type="button" id="profRoleStudentBtn" class="live-hub-tile primary">
+            <span class="hub-ico">🎓</span>
+            <strong>Student Login</strong>
+            <small>Email / Google / OTP / Bot</small>
+          </button>
+          <button type="button" id="profRoleTeacherBtn" class="live-hub-tile">
+            <span class="hub-ico">👩‍🏫</span>
+            <strong>Teacher ID Login</strong>
+            <small>Approved Teachers Only</small>
+          </button>
+          <button type="button" id="profRoleAdminBtn" class="live-hub-tile">
+            <span class="hub-ico">🔐</span>
+            <strong>Admin Login</strong>
+            <small>Control Center &amp; Approvals</small>
+          </button>
+        </div>
+      </div>
+    `;
+
+    if ($('profStudentLogoutBtn')) {
+      $('profStudentLogoutBtn').addEventListener('click', handleStudentLogout);
+    }
+    if ($('profOpenAdminBtn')) {
+      $('profOpenAdminBtn').addEventListener('click', () => openAdminPanel('overview'));
+    }
+    if ($('profCheckUpdateBtn')) {
+      $('profCheckUpdateBtn').addEventListener('click', () => checkAppUpdate({ silent: false }));
+    }
+    if ($('profRoleStudentBtn')) {
+      $('profRoleStudentBtn').addEventListener('click', () => openStudentBranchLogin(effectiveGoalStream() === 'all' ? 'bpharm' : effectiveGoalStream()));
+    }
+    if ($('profRoleTeacherBtn')) {
+      $('profRoleTeacherBtn').addEventListener('click', () => {
+        showLoginView(false);
+        switchStaffLoginTab('teacher');
+        $('loginModal').classList.remove('hidden');
+      });
+    }
+    if ($('profRoleAdminBtn')) {
+      $('profRoleAdminBtn').addEventListener('click', () => {
+        showLoginView(false);
+        switchStaffLoginTab('admin');
+        $('loginModal').classList.remove('hidden');
+      });
+    }
+  }
+
   function renderHomeView() {
     const container = $('homeContainer');
     if (!container) return;
@@ -6975,6 +7112,25 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
     `).join('');
 
+    const batchScrollCards = STREAM_LIST.slice(0, 6).map((s) => `
+      <div class="sv-batch-pill-card${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
+        <span style="font-size:1.25rem">${s.icon}</span>
+        <strong>${escapeHtml(s.name)}</strong>
+        <span class="muted-text" style="font-size:0.74rem">${escapeHtml(s.desc)}</span>
+      </div>
+    `).join('');
+
+    const continueReadingMats = (state.materials || [])
+      .filter((m) => getEffectiveStatus(m) === 'reading')
+      .slice(0, 3);
+    const continueReadingHtml = continueReadingMats.map((m) => `
+      <div class="sv-quick-card" data-home-mat="${m.id}">
+        <span class="sv-batch-tag">📖 Continue Reading</span>
+        <strong>${escapeHtml(m.title)}</strong>
+        <span class="muted-text" style="font-size:0.78rem">${escapeHtml(m.subject_name || 'Study Material')}</span>
+      </div>
+    `).join('');
+
     container.innerHTML = `
       <div class="sv-hero">
         <div>
@@ -6990,45 +7146,47 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         </div>
       </div>
 
-      <div class="sv-quick-grid">
-        <button type="button" class="sv-quick-card" data-home-go="batches">
-          <span style="font-size:1.5rem;">📚</span>
-          <strong>Batch Classroom</strong>
-          <span class="muted-text" style="font-size:0.82rem;">Lectures, Notes, Syllabus &amp; DPPs structured by Batch</span>
-        </button>
-        <button type="button" class="sv-quick-card" data-home-go="dpp">
-          <span style="font-size:1.5rem;">✍️</span>
-          <strong>Today's DPP &amp; Tests</strong>
-          <span class="muted-text" style="font-size:0.82rem;">Solve Daily Practice Problems with timer &amp; instant solutions</span>
-        </button>
+      <div class="sv-section-title"><span>🎓 My Batches</span><button type="button" class="text-btn" data-home-go="batches">See All →</button></div>
+      <div class="sv-batches-scroll">${batchScrollCards}</div>
+
+      <div class="sv-tiles-2x2">
         <button type="button" class="sv-quick-card" data-home-go="live">
           <span style="font-size:1.5rem;">🔴</span>
           <strong>Live Classes (${goalLive.length})</strong>
-          <span class="muted-text" style="font-size:0.82rem;">Join active &amp; upcoming scheduled live lectures</span>
+          <span class="muted-text" style="font-size:0.8rem;">Join active &amp; upcoming live</span>
+        </button>
+        <button type="button" class="sv-quick-card" data-home-go="videos">
+          <span style="font-size:1.5rem;">🎬</span>
+          <strong>Recorded (${goalVideos.length})</strong>
+          <span class="muted-text" style="font-size:0.8rem;">Lectures &amp; Marathons</span>
+        </button>
+        <button type="button" class="sv-quick-card" data-home-go="dpp">
+          <span style="font-size:1.5rem;">✍️</span>
+          <strong>Test Series / DPP</strong>
+          <span class="muted-text" style="font-size:0.8rem;">Practice tests &amp; accuracy</span>
         </button>
         <button type="button" class="sv-quick-card" data-home-go="doubts">
           <span style="font-size:1.5rem;">🤖</span>
-          <strong>24×7 AI Guru &amp; Doubts</strong>
-          <span class="muted-text" style="font-size:0.82rem;">Ask doubts, join batch chat, or browse faculty</span>
+          <strong>Doubt Solving</strong>
+          <span class="muted-text" style="font-size:0.8rem;">24×7 AI Guru &amp; Chat</span>
         </button>
       </div>
 
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h3 style="margin:0;">🔴 Today's Live Schedule</h3>
-          <button type="button" class="text-btn" data-home-go="live">View All →</button>
-        </div>
-        <div class="sv-quick-grid">${liveCards || '<div class="panel-card muted-text">No live sessions scheduled for this goal right now.</div>'}</div>
-      </div>
-
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h3 style="margin:0;">🎬 Top Lectures &amp; Marathons</h3>
-          <button type="button" class="text-btn" data-home-go="videos">Explore All →</button>
-        </div>
-        <div class="sv-quick-grid">${topVideos || '<div class="panel-card muted-text">No lectures found for this goal yet.</div>'}</div>
-      </div>
+      ${(continueReadingHtml || topVideos) ? `
+        <div class="sv-section-title"><span>▶️ Continue Watching &amp; Reading</span><button type="button" class="text-btn" data-home-go="all">Library →</button></div>
+        <div class="sv-quick-grid">${continueReadingHtml}${topVideos}</div>
+      ` : ''}
     `;
+
+    container.querySelectorAll('[data-home-batch]').forEach((el) => {
+      el.addEventListener('click', () => {
+        setGoalStream(el.dataset.homeBatch);
+        selectView('batches');
+      });
+    });
+    container.querySelectorAll('[data-home-mat]').forEach((el) => {
+      el.addEventListener('click', () => openReader(Number(el.dataset.homeMat)));
+    });
 
     container.querySelectorAll('[data-home-go]').forEach((el) => {
       el.addEventListener('click', () => selectView(el.dataset.homeGo));

@@ -237,6 +237,12 @@
         </div>
 
         <div id="libraryFilters" class="filter-groups">
+          <div class="chip-group" id="libraryCategoryChips">
+            <button type="button" class="chip active" data-libcat="all">📚 All</button>
+            <button type="button" class="chip" data-libcat="ebook">📖 E-Books</button>
+            <button type="button" class="chip" data-libcat="reference">🔖 Reference</button>
+            <button type="button" class="chip" data-libcat="pyq">📝 PYQs</button>
+          </div>
           <div class="chip-group" id="typeFilters">
             <button class="chip active" data-type="all">All</button>
             <button class="chip" data-type="note">📝 Notes</button>
@@ -559,6 +565,13 @@
         </div>
         <div class="live-studio-controls">
           <button type="button" id="liveWatchPauseBtn" class="btn btn-ghost btn-sm">⏸ Pause</button>
+          <select id="liveWatchSpeedSelect" class="goal-pill-select" aria-label="Playback Speed" style="max-width:86px">
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+          </select>
           <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
           <button type="button" id="liveWatchFullscreenBtn" class="btn btn-primary btn-sm">⛶ Rotate / Full</button>
           <select id="liveWatchSwitchSelect" class="goal-pill-select hidden" aria-label="Switch Live Video" style="max-width:210px"></select>
@@ -567,8 +580,16 @@
           <button type="button" id="liveCloseWatchBtn" class="btn btn-danger btn-sm">✕ Stop / Close</button>
         </div>
 
+        <!-- Live Class Room Tabs (Live Chat, Notes, Doubt, Polls) -->
+        <div class="live-room-tabs" id="liveRoomTabs">
+          <button type="button" class="chip active" data-lroomtab="chat">💬 Live Chat</button>
+          <button type="button" class="chip" data-lroomtab="notes">📝 Notes</button>
+          <button type="button" class="chip" data-lroomtab="doubt">🤖 Ask Doubt</button>
+          <button type="button" class="chip" data-lroomtab="polls">📊 Polls</button>
+        </div>
+
         <!-- Live Doubt Comments (Student View) -->
-        <div class="live-comments-panel">
+        <div id="liveRoomTab-chat" class="live-comments-panel">
           <div class="live-comments-head">
             <strong>💬 Live Doubt Comments</strong>
             <span id="studentLiveCommentCount" class="muted-text">0 comments</span>
@@ -579,10 +600,27 @@
             <button type="submit" class="btn btn-primary btn-sm">Send Doubt</button>
           </form>
         </div>
+        <div id="liveRoomTab-notes" class="live-comments-panel hidden">
+          <strong>📝 Session Notes &amp; Study Material</strong>
+          <p id="liveRoomNotesText" class="muted-text" style="margin:6px 0 10px">Is live class ke notes aur PDFs Digital Library mein available hain.</p>
+          <button type="button" id="liveRoomOpenLibBtn" class="btn btn-ghost btn-sm">📚 Open Digital Library →</button>
+        </div>
+        <div id="liveRoomTab-doubt" class="live-comments-panel hidden">
+          <strong>🤖 Quick AI Doubt Solver</strong>
+          <p class="muted-text" style="margin:6px 0 10px">Live class ke beech kisi bhi concept par instant AI Teacher help lein.</p>
+          <button type="button" id="liveRoomOpenAiBtn" class="btn btn-primary btn-sm">✨ Open AI Guru →</button>
+        </div>
+        <div id="liveRoomTab-polls" class="live-comments-panel hidden">
+          <strong>📊 Active Live Poll</strong>
+          <p class="muted-text" style="margin:6px 0 0">Teacher jab poll launch karenge to screen ke upar aur yahan live options dikhenge.</p>
+        </div>
       </section>
 
       <!-- Live Classes Section -->
       <section id="liveContainer" class="live-grid hidden"></section>
+
+      <!-- Profile & Role Hub Section -->
+      <section id="profileContainer" class="sv-section hidden"></section>
 
       <!-- Branch / Stream Mobile Login Section -->
       <section id="streamLoginContainer" class="community-section hidden">
@@ -894,22 +932,22 @@
       </section>
     </main>
 
-    <!-- StudyVolet Mobile Bottom Navigation -->
+    <!-- StudyVolet Mobile Bottom Navigation (5 Fixed Tabs) -->
     <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Primary Mobile Navigation">
       <button type="button" class="mb-nav-item active" data-view="home">
         <span>🏠</span><small>Home</small>
       </button>
-      <button type="button" class="mb-nav-item" data-view="batches">
-        <span>📚</span><small>Batches</small>
-      </button>
       <button type="button" class="mb-nav-item" data-view="live">
         <span>🔴</span><small>Live</small>
       </button>
-      <button type="button" class="mb-nav-item" data-view="dpp">
-        <span>✍️</span><small>DPP</small>
+      <button type="button" class="mb-nav-item" data-view="all">
+        <span>📚</span><small>Library</small>
       </button>
-      <button type="button" class="mb-nav-item" data-view="doubts">
-        <span>🤖</span><small>Doubts</small>
+      <button type="button" class="mb-nav-item" data-view="dpp">
+        <span>✍️</span><small>DPP/Test</small>
+      </button>
+      <button type="button" class="mb-nav-item" data-view="profile">
+        <span>👤</span><small>Profile</small>
       </button>
     </nav>
   </div>

@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "2.4.1",
+  "versionCode": 11,
+  "versionName": "2.5.0",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Live Studio Hub (Go Live, Polls, Doubt Comments, Camera/Whiteboard Switch, Rotate Fullscreen, Saved Videos) with existing student login & data preserved."
+  "notes": "Study Volet Dark Glassmorphism UI (#0b1120 + #22d3ee), 5-Tab Bottom Nav (Home, Live, Library, DPP/Test, Profile), Live Room Tabs & Speed Controls, and Teacher/Admin Role Separation."
 }

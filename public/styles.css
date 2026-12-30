@@ -1,41 +1,41 @@
 :root {
-  /* Background & Canvas */
-  --bg: #1f2329;
-  --bg-2: #262b33;
-  --surface: #252a32;
-  --surface-2: #1a1e24;
-  --surface-elevated: #2c323c;
+  /* Deep Navy & Glassmorphism Theme */
+  --bg: #0b1120;
+  --bg-2: #0f172a;
+  --surface: rgba(15, 23, 42, 0.72);
+  --surface-2: rgba(15, 23, 42, 0.52);
+  --surface-elevated: rgba(30, 41, 59, 0.85);
 
   /* Primary & Secondary Metallic Surfaces */
-  --slate-blue-1: #3b4e63;
-  --slate-blue-2: #2a3644;
-  --taupe-1: #8d867a;
-  --taupe-2: #6c665d;
+  --slate-blue-1: #0891b2;
+  --slate-blue-2: #0f172a;
+  --taupe-1: #64748b;
+  --taupe-2: #334155;
 
   /* Accent Glows */
-  --glow-blue: rgba(116, 179, 255, 0.55);
-  --glow-blue-soft: rgba(116, 179, 255, 0.16);
-  --glow-amber: rgba(245, 214, 158, 0.65);
-  --glow-amber-soft: rgba(245, 214, 158, 0.18);
+  --glow-blue: rgba(34, 211, 238, 0.55);
+  --glow-blue-soft: rgba(34, 211, 238, 0.16);
+  --glow-amber: rgba(34, 211, 238, 0.45);
+  --glow-amber-soft: rgba(34, 211, 238, 0.14);
 
   /* Text */
-  --text: #f1f3f5;
-  --text-muted: #a0a8b0;
-  --text-on-light: #1f2329;
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-on-light: #0b1120;
 
-  /* Borders & Rim Lighting */
-  --border: rgba(255, 255, 255, 0.12);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-warm: rgba(245, 214, 158, 0.38);
+  /* Subtle Cyan Borders */
+  --border: rgba(34, 211, 238, 0.24);
+  --border-subtle: rgba(34, 211, 238, 0.10);
+  --border-warm: rgba(34, 211, 238, 0.42);
 
   /* Semantic */
-  --primary: #3b4e63;
-  --primary-hover: #49607a;
-  --primary-accent: #74b3ff;
-  --primary-soft: rgba(116, 179, 255, 0.16);
+  --primary: #0891b2;
+  --primary-hover: #06b6d4;
+  --primary-accent: #22d3ee;
+  --primary-soft: rgba(34, 211, 238, 0.15);
   --danger: #f87171;
   --success: #34d399;
-  --warning: #f5d69e;
+  --warning: #fbbf24;
 
   /* Elevation & Shadows */
   --shadow-1: 0 2px 6px rgba(10, 12, 16, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -3342,4 +3342,106 @@ body:not(.dark) .admin-table tbody tr {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+/* Glassmorphism & Study Volet Mobile-First Enhancements */
+.card,
+.live-card,
+.video-card,
+.teacher-card,
+.modal-card,
+.live-studio-panel,
+.live-studio-hub,
+.sv-hero,
+.sv-quick-card,
+.mobile-bottom-nav,
+.panel-card,
+.admin-section-card {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.sv-batches-scroll {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 16px;
+  scroll-snap-type: x mandatory;
+}
+
+.sv-batch-pill-card {
+  flex: 0 0 210px;
+  scroll-snap-align: start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.sv-batch-pill-card.active {
+  border-color: var(--primary-accent);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.22);
+}
+
+.sv-tiles-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.sv-section-title {
+  margin: 14px 0 10px;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lib-chips-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.live-room-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-glass-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 16px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.role-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+@media (max-width: 520px) {
+  .role-selector-grid {
+    grid-template-columns: 1fr;
+  }
 }
