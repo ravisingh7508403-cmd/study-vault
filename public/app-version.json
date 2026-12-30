@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "2.3.3",
+  "versionCode": 9,
+  "versionName": "2.4.0",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Offline AI Guru (Ollama llama3.2:1b & qwen2.5-coder:1.5b) support in Teacher Mode even without internet."
+  "notes": "Built-in Offline Teacher & Math Solver embedded inside the Android APK — works for every student without Termux or internet."
 }
