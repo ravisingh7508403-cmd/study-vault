@@ -3508,11 +3508,12 @@
   }
 
   async function loadAdminOverview() {
-    const [data, subData, botData, smsData] = await Promise.all([
+    const [data, subData, botData, smsData, fbData] = await Promise.all([
       api('/api/admin/overview'),
       api('/api/admin/subscriptions').catch(() => ({ subscriptions: [], activationKeys: [] })),
       api('/api/admin/bot').catch(() => ({ botSettings: {}, confirmations: [] })),
-      api('/api/admin/sms-key').catch(() => null)
+      api('/api/admin/sms-key').catch(() => null),
+      api('/api/admin/firebase-config').catch(() => null)
     ]);
     state.adminOverview = data;
     state.adminSubscriptions = subData.subscriptions || [];
@@ -3525,6 +3526,17 @@
         : '⚠️ Not configured (Demo OTP mode)';
       if ($('smsProviderSelect')) $('smsProviderSelect').value = smsData.provider || 'fast2sms';
       if ($('smsWebhookUrlInput')) $('smsWebhookUrlInput').value = smsData.webhookUrl || '';
+    }
+    if (fbData && $('firebaseGatewayStatus')) {
+      $('firebaseGatewayStatus').textContent = fbData.enabled
+        ? `✅ Active (${fbData.config.projectId})`
+        : '⚠️ Not configured';
+      if (fbData.config) {
+        if ($('firebaseApiKeyInput')) $('firebaseApiKeyInput').value = fbData.config.apiKey || '';
+        if ($('firebaseAuthDomainInput')) $('firebaseAuthDomainInput').value = fbData.config.authDomain || '';
+        if ($('firebaseProjectIdInput')) $('firebaseProjectIdInput').value = fbData.config.projectId || '';
+        if ($('firebaseAppIdInput')) $('firebaseAppIdInput').value = fbData.config.appId || '';
+      }
     }
     renderAdminOverview();
     renderAdminTable();
@@ -4120,6 +4132,47 @@
     }
   }
 
+  let firebaseAuthState = {
+    enabled: false,
+    config: null,
+    app: null,
+    recaptchaVerifier: null,
+    confirmationResult: null
+  };
+
+  async function loadFirebaseConfig() {
+    try {
+      const data = await api('/api/firebase-config');
+      firebaseAuthState.enabled = Boolean(data && data.enabled && data.config && data.config.apiKey);
+      firebaseAuthState.config = (data && data.config) || null;
+    } catch {
+      firebaseAuthState.enabled = false;
+      firebaseAuthState.config = null;
+    }
+  }
+
+  function ensureFirebaseAuth() {
+    if (!firebaseAuthState.enabled || !firebaseAuthState.config || !window.firebase) return null;
+    try {
+      if (!firebaseAuthState.app) {
+        firebaseAuthState.app = window.firebase.apps && window.firebase.apps.length
+          ? window.firebase.app()
+          : window.firebase.initializeApp(firebaseAuthState.config);
+      }
+      return window.firebase.auth();
+    } catch {
+      return null;
+    }
+  }
+
+  function formatE164Phone(rawMobile) {
+    const raw = String(rawMobile || '').trim();
+    if (raw.startsWith('+')) return `+${raw.replace(/\D/g, '')}`;
+    const digits = raw.replace(/\D/g, '').replace(/^0(?=\d{10}$)/, '');
+    if (digits.length === 10) return `+91${digits}`;
+    return `+${digits}`;
+  }
+
   async function handleSendOtp() {
     const errEl = $('studentOtpError');
     const statusBox = $('otpStatusBox');
@@ -4130,7 +4183,27 @@
     const btn = $('sendOtpBtn');
     btn.disabled = true;
     btn.textContent = 'Sending...';
+    firebaseAuthState.confirmationResult = null;
     try {
+      const fbAuth = ensureFirebaseAuth();
+      if (fbAuth && window.firebase.auth.RecaptchaVerifier) {
+        if (!firebaseAuthState.recaptchaVerifier) {
+          firebaseAuthState.recaptchaVerifier = new window.firebase.auth.RecaptchaVerifier(
+            'firebaseRecaptchaContainer',
+            { size: 'invisible' }
+          );
+        }
+        const e164 = formatE164Phone(mobile);
+        firebaseAuthState.confirmationResult = await fbAuth.signInWithPhoneNumber(
+          e164,
+          firebaseAuthState.recaptchaVerifier
+        );
+        statusBox.textContent = `📲 Real OTP aapke mobile (${e164}) par Firebase SMS se bhej diya gaya hai.`;
+        statusBox.classList.remove('hidden');
+        $('stuOtpCodeInput').focus();
+        return;
+      }
+
       const res = await api('/api/student/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4142,6 +4215,10 @@
       statusBox.classList.remove('hidden');
       $('stuOtpCodeInput').focus();
     } catch (err) {
+      if (firebaseAuthState.recaptchaVerifier) {
+        try { firebaseAuthState.recaptchaVerifier.clear(); } catch {}
+        firebaseAuthState.recaptchaVerifier = null;
+      }
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
     } finally {
@@ -4179,6 +4256,19 @@
     const stream = $('stuStreamInput').value;
 
     try {
+      if (firebaseAuthState.confirmationResult) {
+        const cred = await firebaseAuthState.confirmationResult.confirm(otp);
+        const idToken = await cred.user.getIdToken();
+        const { student, isNew } = await api('/api/student/firebase-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken, mobile, stream, name, password })
+        });
+        firebaseAuthState.confirmationResult = null;
+        await finishStudentLogin(student, isNew, mobile);
+        return;
+      }
+
       const { student, isNew } = await api('/api/student/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -5105,6 +5195,36 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         }
       });
     }
+    if ($('firebaseSettingsForm')) {
+      $('firebaseSettingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/admin/firebase-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              apiKey: $('firebaseApiKeyInput').value.trim(),
+              authDomain: $('firebaseAuthDomainInput').value.trim(),
+              projectId: $('firebaseProjectIdInput').value.trim(),
+              appId: $('firebaseAppIdInput').value.trim()
+            })
+          });
+          firebaseAuthState.enabled = Boolean(res.enabled);
+          firebaseAuthState.config = res.config || null;
+          firebaseAuthState.app = null;
+          firebaseAuthState.recaptchaVerifier = null;
+          if ($('firebaseGatewayStatus')) {
+            $('firebaseGatewayStatus').textContent = res.enabled
+              ? `✅ Active (${res.config.projectId})`
+              : '⚠️ Not configured';
+          }
+          showToast('Firebase OTP settings saved!');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
     if ($('smsSettingsForm')) {
       $('smsSettingsForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -6189,7 +6309,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       $('checkAppUpdateBtn').addEventListener('click', () => checkAppUpdate({ silent: false }));
     }
     checkAppUpdate({ silent: true });
-    await Promise.all([loadSettings(), loadAuth(), loadStudentAuth()]);
+    await Promise.all([loadSettings(), loadAuth(), loadStudentAuth(), loadFirebaseConfig()]);
     await Promise.all([
       loadSubjects(),
       loadTeachers(),

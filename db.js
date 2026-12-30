@@ -2156,6 +2156,45 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   return { student: getStudentById(res.lastInsertRowid), isNew: true };
 }
 
+function verifyFirebaseStudentLogin({ mobile, stream, name, password }) {
+  const normMobile = normalizeMobile(mobile);
+  const safeStream = String(stream || '').toLowerCase().trim();
+  if (!/^\d{10,13}$/.test(normMobile)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (!VALID_STREAMS.includes(safeStream)) {
+    throw new Error('Please choose a valid branch / stream.');
+  }
+
+  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  const cleanPass = String(password || '').trim();
+  if (cleanPass && cleanPass.length < 4) {
+    throw new Error('Password must be at least 4 characters if provided.');
+  }
+
+  if (existing) {
+    const nextName = String(name || '').trim() || existing.name;
+    if (cleanPass) {
+      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), hashPassword(cleanPass), existing.id);
+    } else {
+      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), existing.id);
+    }
+    maybeAutoApproveSubscription(normMobile, safeStream);
+    return { student: getStudentById(existing.id), isNew: false };
+  }
+
+  const cleanName = String(name || '').trim() || `Student ${normMobile.slice(-4)}`;
+  const initialHash = cleanPass ? hashPassword(cleanPass) : 'otp_only';
+  const res = db.prepare(`
+    INSERT INTO students (mobile, stream, name, pin_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(normMobile, safeStream, cleanName.slice(0, 50), initialHash);
+  maybeAutoApproveSubscription(normMobile, safeStream);
+  return { student: getStudentById(res.lastInsertRowid), isNew: true };
+}
+
 function upsertStudentFromBot({ mobile, stream, name, pinHash }) {
   const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(mobile, stream);
   let studentId;
@@ -3220,6 +3259,7 @@ module.exports = {
   normalizeMobile,
   createStudentOtp,
   verifyStudentOtpAndLogin,
+  verifyFirebaseStudentLogin,
   loginOrRegisterStudent,
   getStudentById,
   touchStudentActivity,

@@ -381,6 +381,18 @@ function recordActivity(req, action, opts = {}) {
   });
 }
 
+function getFirebaseConfig() {
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || db.getSetting('firebase_api_key') || '';
+  const authDomain = process.env.FIREBASE_AUTH_DOMAIN || db.getSetting('firebase_auth_domain') || '';
+  const projectId = process.env.FIREBASE_PROJECT_ID || db.getSetting('firebase_project_id') || '';
+  const appId = process.env.FIREBASE_APP_ID || db.getSetting('firebase_app_id') || '';
+  const enabled = Boolean(apiKey && projectId);
+  return {
+    enabled,
+    config: enabled ? { apiKey, authDomain, projectId, appId } : null
+  };
+}
+
 function getSmsGatewayStatus() {
   const fastKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key') || '';
   const twoFactorKey = process.env.TWOFACTOR_API_KEY || db.getSetting('twofactor_api_key') || '';
@@ -1302,6 +1314,7 @@ function getRateLimitRule(pathname, method) {
       '/api/owner/login',
       '/api/student/send-otp',
       '/api/student/verify-otp',
+      '/api/student/firebase-login',
       '/api/student/login',
       '/api/student/bot-confirm'
     ].includes(pathname)
@@ -2903,6 +2916,82 @@ async function handleApi(req, res, urlObj) {
     return true;
   }
 
+  if (pathname === '/api/firebase-config' && method === 'GET') {
+    sendJson(res, 200, getFirebaseConfig());
+    return true;
+  }
+
+  if (pathname === '/api/student/firebase-login' && method === 'POST') {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      sendError(res, 429, `Too many attempts. Try again in ${rate.retryAfterSec}s.`);
+      return true;
+    }
+    const fb = getFirebaseConfig();
+    if (!fb.enabled || !fb.config || !fb.config.apiKey) {
+      sendError(res, 400, 'Firebase Authentication is not configured on the server.');
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const idToken = String(body.idToken || '').trim();
+    if (!idToken) {
+      sendError(res, 400, 'Missing Firebase idToken.');
+      return true;
+    }
+    try {
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.config.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken })
+        }
+      );
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      const fbUser = verifyData && Array.isArray(verifyData.users) ? verifyData.users[0] : null;
+      if (!verifyRes.ok || !fbUser || !fbUser.phoneNumber) {
+        recordFailedAuth(ip);
+        sendError(res, 401, 'Invalid or expired Firebase phone verification token.');
+        return true;
+      }
+      const verifiedMobile = db.normalizeMobile(fbUser.phoneNumber);
+      const requestedMobile = body.mobile ? db.normalizeMobile(body.mobile) : verifiedMobile;
+      if (requestedMobile && verifiedMobile !== requestedMobile) {
+        recordFailedAuth(ip);
+        sendError(res, 401, 'Verified phone number does not match entered mobile number.');
+        return true;
+      }
+      const { student, isNew } = db.verifyFirebaseStudentLogin({
+        mobile: verifiedMobile,
+        stream: body.stream,
+        name: body.name,
+        password: body.password
+      });
+      authAttempts.delete(ip);
+      const token = createStudentToken(student);
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
+      recordActivity(req, isNew ? 'student_register' : 'student_login', {
+        actorType: 'student',
+        actorId: student.id,
+        actorName: student.name,
+        actorIdentifier: `${student.mobile_masked || ''} (${student.stream || ''})`,
+        targetType: 'auth',
+        details: `Firebase Phone Auth | Stream: ${student.stream}`
+      });
+      sendJson(
+        res,
+        200,
+        { student, isNew, firebaseVerified: true },
+        { 'Set-Cookie': cookieHeader(req, token, Math.floor(STUDENT_SESSION_TTL_MS / 1000), STUDENT_COOKIE_NAME) }
+      );
+    } catch (err) {
+      recordFailedAuth(ip);
+      sendError(res, err.status || 400, err.message || 'Firebase verification failed.');
+    }
+    return true;
+  }
+
   if (pathname === '/api/student/verify-otp' && method === 'POST') {
     const ip = getClientIp(req);
     const rate = checkRateLimit(ip);
@@ -3414,6 +3503,24 @@ async function handleApi(req, res, urlObj) {
     }
     supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
     sendJson(res, 200, { saved: true, ...getSmsGatewayStatus() });
+    return true;
+  }
+
+  if (pathname === '/api/admin/firebase-config' && method === 'GET') {
+    if (!requirePermission(req, res, 'settings:manage')) return true;
+    sendJson(res, 200, getFirebaseConfig());
+    return true;
+  }
+
+  if (pathname === '/api/admin/firebase-config' && method === 'POST') {
+    if (!requirePermission(req, res, 'settings:manage')) return true;
+    const body = await readJsonBody(req);
+    if (body.apiKey !== undefined) db.setSetting('firebase_api_key', String(body.apiKey || '').trim());
+    if (body.authDomain !== undefined) db.setSetting('firebase_auth_domain', String(body.authDomain || '').trim());
+    if (body.projectId !== undefined) db.setSetting('firebase_project_id', String(body.projectId || '').trim());
+    if (body.appId !== undefined) db.setSetting('firebase_app_id', String(body.appId || '').trim());
+    supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
+    sendJson(res, 200, { saved: true, ...getFirebaseConfig() });
     return true;
   }
 
