@@ -516,7 +516,7 @@
     if (!box) return;
     const top = state.gamification && state.gamification.topStudent;
     if (state.view === 'home' && top && top.name) {
-      box.textContent = `👑 ${top.name} • Lv ${top.level} ${top.badge.split(' ')[0]}`;
+      box.textContent = `👑 ${top.name} • ${top.tierName || 'Beginner'} ${top.starsDisplay || '★☆☆☆☆'}`;
       box.classList.remove('hidden');
     } else {
       box.classList.add('hidden');
@@ -7192,8 +7192,9 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     `).join('');
 
     const gMe = (state.gamification && state.gamification.me) || {
-      xp: 0, level: 1, badge: '🌱 Beginner', nextLevelXp: 50, progressPct: 0, curve: [0, 15, 30, 50]
+      xp: 0, level: 1, tierName: 'Beginner', tierIcon: '🌱', starsDisplay: '★☆☆☆☆', badge: '🌱 Beginner', progressPct: 20, dailyMinutes: 0, curve: [0, 15, 30, 50]
     };
+    const dailyHrs = (Number(gMe.dailyMinutes || 0) / 60).toFixed(1);
 
     container.innerHTML = `
       <div class="sv-home-top-row">
@@ -7205,8 +7206,8 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         </div>
         <div class="sv-growth-card">
           <div class="sv-growth-head">
-            <span>📈 Lv ${gMe.level} ${escapeHtml(gMe.badge.split(' ')[0])}</span>
-            <span style="color:var(--primary-accent)">${gMe.xp} XP</span>
+            <span>${escapeHtml(gMe.tierIcon || '🌱')} ${escapeHtml(gMe.tierName || 'Beginner')} ${escapeHtml(gMe.starsDisplay || '★☆☆☆☆')}</span>
+            <span style="color:var(--primary-accent)">${dailyHrs}h • ${gMe.xp} XP</span>
           </div>
           ${buildGrowthCurveSvg(gMe.curve)}
           <div class="sv-xp-bar"><div class="sv-xp-fill" style="width:${gMe.progressPct}%"></div></div>

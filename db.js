@@ -435,6 +435,24 @@ if (!studentCols.some((c) => c.name === 'xp_points')) {
 if (!studentCols.some((c) => c.name === 'study_minutes')) {
   db.exec('ALTER TABLE students ADD COLUMN study_minutes INTEGER NOT NULL DEFAULT 0');
 }
+if (!studentCols.some((c) => c.name === 'tier_index')) {
+  db.exec('ALTER TABLE students ADD COLUMN tier_index INTEGER NOT NULL DEFAULT 0');
+}
+if (!studentCols.some((c) => c.name === 'tier_stars')) {
+  db.exec('ALTER TABLE students ADD COLUMN tier_stars INTEGER NOT NULL DEFAULT 1');
+}
+if (!studentCols.some((c) => c.name === 'daily_minutes')) {
+  db.exec('ALTER TABLE students ADD COLUMN daily_minutes INTEGER NOT NULL DEFAULT 0');
+}
+if (!studentCols.some((c) => c.name === 'streak_days')) {
+  db.exec('ALTER TABLE students ADD COLUMN streak_days INTEGER NOT NULL DEFAULT 0');
+}
+if (!studentCols.some((c) => c.name === 'last_study_date')) {
+  db.exec("ALTER TABLE students ADD COLUMN last_study_date TEXT DEFAULT ''");
+}
+if (!studentCols.some((c) => c.name === 'last_star_date')) {
+  db.exec("ALTER TABLE students ADD COLUMN last_star_date TEXT DEFAULT ''");
+}
 
 // Expand video_courses category CHECK constraint if migrating an older DB
 const videoSchemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'video_courses'").get();
@@ -2811,78 +2829,151 @@ function submitDppAttempt({ student_id = null, stream = 'general', answers = [],
   return { total, correct, score_pct: scorePct, results, xpDelta };
 }
 
-function computeLevelInfo(rawXp) {
+const BGMI_TIERS = [
+  { name: 'Beginner', icon: '🌱', minHours: 4, maxHours: 6 },
+  { name: 'Rising', icon: '⚡', minHours: 7, maxHours: 10 },
+  { name: 'Pro', icon: '🔥', minHours: 10, maxHours: 13 },
+  { name: 'Master Mind', icon: '💎', minHours: 13, maxHours: 15 },
+  { name: 'Legend', icon: '👑', minHours: 15, maxHours: 18 }
+];
+
+function formatStarsDisplay(stars) {
+  const s = Math.max(1, Math.min(5, Number(stars) || 1));
+  return '★'.repeat(s) + '☆'.repeat(5 - s);
+}
+
+function computeLevelInfo(rawXp, tierIndex = 0, tierStars = 1) {
   const xp = Math.max(0, Number(rawXp) || 0);
-  const level = Math.floor(Math.sqrt(xp / 50)) + 1;
-  const minXp = 50 * Math.pow(level - 1, 2);
-  const nextLevelXp = 50 * Math.pow(level, 2);
-  const span = Math.max(1, nextLevelXp - minXp);
-  const progressPct = Math.min(100, Math.max(0, Math.round(((xp - minXp) / span) * 100)));
-  let badge = '🌱 Beginner';
-  if (level >= 11) badge = '👑 Legend';
-  else if (level >= 8) badge = '💎 Master Mind';
-  else if (level >= 5) badge = '🔥 Pro Learner';
-  else if (level >= 3) badge = '⚡ Rising Scholar';
-  return { xp, level, badge, minXp, nextLevelXp, progressPct };
+  const idx = Math.max(0, Math.min(BGMI_TIERS.length - 1, Number(tierIndex) || 0));
+  const stars = Math.max(1, Math.min(5, Number(tierStars) || 1));
+  const tier = BGMI_TIERS[idx];
+  const level = idx * 5 + stars;
+  const progressPct = Math.round((stars / 5) * 100);
+  return {
+    xp,
+    level,
+    tierIndex: idx,
+    tierName: tier.name,
+    tierIcon: tier.icon,
+    stars,
+    starsDisplay: formatStarsDisplay(stars),
+    badge: `${tier.icon} ${tier.name}`,
+    nextLevelXp: (idx + 1) * 300,
+    progressPct
+  };
+}
+
+function syncStudentBgmiStreak(row, addMinutes = 0) {
+  const today = new Date().toISOString().slice(0, 10);
+  const lastDate = String(row.last_study_date || '');
+  let tierIdx = Math.max(0, Math.min(4, Number(row.tier_index || 0)));
+  let stars = Math.max(1, Math.min(5, Number(row.tier_stars || 1)));
+  let dailyMins = Number(row.daily_minutes || 0);
+  let streak = Number(row.streak_days || 0);
+  let lastStarDate = String(row.last_star_date || '');
+
+  if (lastDate && lastDate !== today) {
+    const diffDays = Math.round((Date.parse(today) - Date.parse(lastDate)) / (24 * 60 * 60 * 1000));
+    if (diffDays > 1) {
+      // Streak broken: deduct 1 star per missed day (demote tier if stars < 1, like BGMI)
+      let penalty = diffDays - 1;
+      while (penalty > 0) {
+        if (stars > 1) {
+          stars -= 1;
+        } else if (tierIdx > 0) {
+          tierIdx -= 1;
+          stars = 5;
+        }
+        penalty -= 1;
+      }
+      streak = 1;
+    } else if (diffDays === 1) {
+      streak += 1;
+    }
+    dailyMins = 0;
+  } else if (!lastDate) {
+    streak = 1;
+  }
+
+  dailyMins += Math.max(0, Number(addMinutes || 0));
+  const dailyHours = dailyMins / 60;
+  let earnedTier = -1;
+  if (dailyHours >= 15) earnedTier = 4;
+  else if (dailyHours >= 13) earnedTier = 3;
+  else if (dailyHours >= 10) earnedTier = 2;
+  else if (dailyHours >= 7) earnedTier = 1;
+  else if (dailyHours >= 4) earnedTier = 0;
+
+  if (earnedTier >= 0 && lastStarDate !== today) {
+    lastStarDate = today;
+    if (earnedTier > tierIdx) {
+      tierIdx = earnedTier;
+      stars = 1;
+    } else if (stars < 5) {
+      stars += 1;
+    } else if (tierIdx < 4) {
+      tierIdx += 1;
+      stars = 1;
+    }
+  }
+
+  return { tierIdx, stars, dailyMins, streak, today, lastStarDate };
 }
 
 function awardStudentXp(studentId, delta, reason = 'study', addMinutes = 0) {
   const id = Number(studentId);
   if (!id) return null;
-  const row = db.prepare('SELECT id, xp_points, study_minutes, last_seen_at FROM students WHERE id = ?').get(id);
+  const row = db.prepare(`
+    SELECT id, xp_points, study_minutes, tier_index, tier_stars, daily_minutes, streak_days, last_study_date, last_star_date
+    FROM students WHERE id = ?
+  `).get(id);
   if (!row) return null;
 
-  let currentXp = Number(row.xp_points || 0);
-  if (row.last_seen_at) {
-    const lastMs = Date.parse(`${row.last_seen_at}Z`);
-    if (Number.isFinite(lastMs)) {
-      const daysIdle = Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000));
-      if (daysIdle >= 7) {
-        const decay = Math.min(currentXp, Math.floor(daysIdle / 7) * 20);
-        if (decay > 0) {
-          currentXp = Math.max(0, currentXp - decay);
-          db.prepare('INSERT INTO student_xp_logs (student_id, delta, reason, total_after) VALUES (?, ?, ?, ?)')
-            .run(id, -decay, 'inactivity_decay', currentXp);
-        }
-      }
-    }
-  }
-
+  const currentXp = Number(row.xp_points || 0);
   const nextXp = Math.max(0, currentXp + Number(delta || 0));
   const nextMinutes = Math.max(0, Number(row.study_minutes || 0) + Math.max(0, Number(addMinutes || 0)));
-  db.prepare("UPDATE students SET xp_points = ?, study_minutes = ?, last_seen_at = datetime('now') WHERE id = ?")
-    .run(nextXp, nextMinutes, id);
+  const bgmi = syncStudentBgmiStreak(row, addMinutes);
+
+  db.prepare(`
+    UPDATE students
+    SET xp_points = ?, study_minutes = ?, tier_index = ?, tier_stars = ?, daily_minutes = ?, streak_days = ?, last_study_date = ?, last_star_date = ?, last_seen_at = datetime('now')
+    WHERE id = ?
+  `).run(nextXp, nextMinutes, bgmi.tierIdx, bgmi.stars, bgmi.dailyMins, bgmi.streak, bgmi.today, bgmi.lastStarDate, id);
+
   if (delta !== 0) {
     db.prepare('INSERT INTO student_xp_logs (student_id, delta, reason, total_after) VALUES (?, ?, ?, ?)')
       .run(id, Number(delta), String(reason || 'study').slice(0, 40), nextXp);
   }
-  return computeLevelInfo(nextXp);
+  return computeLevelInfo(nextXp, bgmi.tierIdx, bgmi.stars);
 }
 
 function getStudentGamification(studentId = null) {
   const topRow = db.prepare(`
-    SELECT id, name, stream, xp_points
+    SELECT id, name, stream, xp_points, tier_index, tier_stars
     FROM students
-    ORDER BY xp_points DESC, id ASC
+    ORDER BY tier_index DESC, tier_stars DESC, xp_points DESC, id ASC
     LIMIT 1
   `).get();
 
-  const topInfo = topRow ? computeLevelInfo(topRow.xp_points) : computeLevelInfo(0);
+  const topInfo = topRow
+    ? computeLevelInfo(topRow.xp_points, topRow.tier_index, topRow.tier_stars)
+    : computeLevelInfo(0, 0, 1);
   const topStudent = topRow
     ? {
         name: topRow.name,
         stream: topRow.stream,
-        xp: topInfo.xp,
-        level: topInfo.level,
-        badge: topInfo.badge
+        ...topInfo
       }
     : null;
 
-  let me = { ...computeLevelInfo(0), studyMinutes: 0, curve: [0, 10, 25, 40, 55, 75, 100] };
+  let me = { ...computeLevelInfo(0, 0, 1), studyMinutes: 0, dailyMinutes: 0, streakDays: 0, curve: [0, 10, 25, 40, 55, 75, 100] };
   if (studentId) {
-    const row = db.prepare('SELECT id, xp_points, study_minutes FROM students WHERE id = ?').get(Number(studentId));
+    const row = db.prepare(`
+      SELECT id, xp_points, study_minutes, tier_index, tier_stars, daily_minutes, streak_days
+      FROM students WHERE id = ?
+    `).get(Number(studentId));
     if (row) {
-      const info = computeLevelInfo(row.xp_points);
+      const info = computeLevelInfo(row.xp_points, row.tier_index, row.tier_stars);
       const logs = db.prepare(`
         SELECT total_after
         FROM student_xp_logs
@@ -2896,6 +2987,8 @@ function getStudentGamification(studentId = null) {
       me = {
         ...info,
         studyMinutes: Number(row.study_minutes || 0),
+        dailyMinutes: Number(row.daily_minutes || 0),
+        streakDays: Number(row.streak_days || 0),
         curve
       };
     }
