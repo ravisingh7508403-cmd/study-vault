@@ -395,6 +395,16 @@
         </div>
         <div class="live-video-wrap">
           <video id="liveBroadcasterPreview" autoplay muted playsinline></video>
+          <div id="liveWhiteboardWrap" class="live-whiteboard-wrap hidden">
+            <canvas id="liveWhiteboardCanvas" width="854" height="480"></canvas>
+            <div class="live-wb-toolbar">
+              <button type="button" class="btn btn-ghost btn-xs" data-wb-color="#ffffff">⚪ White</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-wb-color="#fcd34d">🟡 Yellow</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-wb-color="#60a5fa">🔵 Blue</button>
+              <button type="button" id="liveWbClearBtn" class="btn btn-ghost btn-xs">🗑 Clear</button>
+              <button type="button" id="liveBackToCamBtn" class="btn btn-primary btn-xs">📷 Back to Camera</button>
+            </div>
+          </div>
           <div id="teacherF2fBox" class="f2f-pip-box hidden">
             <video id="teacherF2fRemoteVideo" autoplay playsinline></video>
             <div class="f2f-pip-bar">
@@ -409,6 +419,7 @@
           <button type="button" id="liveToggleCamBtn" class="btn btn-ghost btn-sm">📷 Cam On</button>
           <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Switch Cam</button>
           <button type="button" id="liveShareScreenBtn" class="btn btn-ghost btn-sm">🖥 Share Screen</button>
+          <button type="button" id="liveWhiteboardBtn" class="btn btn-ghost btn-sm">📝 Whiteboard</button>
           <button type="button" id="liveToggleRecordBtn" class="btn btn-danger btn-sm">⏺ Rec: ON</button>
           <div style="flex:1"></div>
           <button type="button" id="liveStopBroadcastBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
@@ -446,6 +457,8 @@
         </div>
         <div class="live-studio-controls">
           <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
+          <button type="button" id="liveWatchFullscreenBtn" class="btn btn-ghost btn-sm">⛶ Fullscreen</button>
+          <select id="liveWatchSwitchSelect" class="goal-pill-select hidden" aria-label="Switch Live Video" style="max-width:210px"></select>
           <span id="studentF2fStatus" class="muted-text"></span>
           <div style="flex:1"></div>
           <button type="button" id="liveCloseWatchBtn" class="btn btn-ghost btn-sm">✕ Close Player</button>
@@ -1912,6 +1925,7 @@
     <span class="live-pill live"><span class="live-dot"></span> <span id="floatingLiveMode">LIVE</span></span>
     <strong id="floatingLiveTitle" class="floating-live-title">Live Class</strong>
     <span id="floatingLiveTimer" class="muted-text"></span>
+    <button type="button" id="floatingLiveReturnBtn" class="btn btn-ghost btn-sm">📺 Open</button>
     <button type="button" id="floatingLiveActionBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
   </div>
 

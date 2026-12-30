@@ -435,6 +435,7 @@
     }
 
     if (state.view === 'live') renderLiveView();
+    syncFloatingLiveBar();
   }
 
   async function loadVideos() {
@@ -1238,6 +1239,11 @@
     }
   }
 
+  function getActiveServerBroadcastSession() {
+    if (!state.isAdmin || !Array.isArray(state.liveSessions)) return null;
+    return state.liveSessions.find((s) => s && s.is_broadcasting) || null;
+  }
+
   function syncFloatingLiveBar() {
     const bar = $('floatingLiveBar');
     if (!bar) return;
@@ -1245,17 +1251,29 @@
     const titleEl = $('floatingLiveTitle');
     const timerEl = $('floatingLiveTimer');
     const btnEl = $('floatingLiveActionBtn');
+    const retEl = $('floatingLiveReturnBtn');
+    const serverBroadcast = !liveBroadcast.active ? getActiveServerBroadcastSession() : null;
+
     if (liveBroadcast.active) {
       if (modeEl) modeEl.textContent = 'BROADCASTING';
       if (titleEl) titleEl.textContent = ($('liveBroadcastTitle') && $('liveBroadcastTitle').textContent) || 'Live Class';
       if (timerEl) timerEl.textContent = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
       if (btnEl) btnEl.textContent = '⏹ End Live';
+      if (retEl) retEl.textContent = '🎥 Studio';
+      bar.classList.remove('hidden');
+    } else if (serverBroadcast) {
+      if (modeEl) modeEl.textContent = 'LIVE ON SERVER';
+      if (titleEl) titleEl.textContent = serverBroadcast.title || 'Live Class';
+      if (timerEl) timerEl.textContent = '';
+      if (btnEl) btnEl.textContent = '⏹ End Live';
+      if (retEl) retEl.textContent = '🎥 Open';
       bar.classList.remove('hidden');
     } else if (liveWatch.sessionId) {
       if (modeEl) modeEl.textContent = liveWatch.isRecordingPlayback ? 'RECORDING' : 'WATCHING LIVE';
       if (titleEl) titleEl.textContent = (liveWatch.session && liveWatch.session.title) || 'Live Class';
       if (timerEl) timerEl.textContent = '';
       if (btnEl) btnEl.textContent = '✕ Leave Live';
+      if (retEl) retEl.textContent = '📺 Player';
       bar.classList.remove('hidden');
     } else {
       bar.classList.add('hidden');
@@ -1276,6 +1294,52 @@
       endTeacherF2fCall(true);
     }
   };
+
+  function attachBroadcastRecorder(sessionId, mediaStream, mimeType) {
+    if (!liveBroadcast.active || !mediaStream) return;
+    if (liveBroadcast.recorder && liveBroadcast.recorder.state !== 'inactive') {
+      try {
+        liveBroadcast.recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    const recorder = new MediaRecorder(
+      mediaStream,
+      mimeType
+        ? { mimeType, videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
+        : { videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
+    );
+    liveBroadcast.recorder = recorder;
+    liveBroadcast.mimeType = recorder.mimeType || liveBroadcast.mimeType;
+
+    recorder.ondataavailable = (ev) => {
+      if (!ev.data || ev.data.size === 0 || !liveBroadcast.active) return;
+      const chunkSeq = liveBroadcast.seq++;
+      const blob = ev.data;
+      liveBroadcast.uploadChain = liveBroadcast.uploadChain
+        .then(() =>
+          fetch(`/api/live/${sessionId}/stream/chunk`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Stream-Mime': liveBroadcast.mimeType,
+              'X-Stream-Seq': String(chunkSeq)
+            },
+            body: blob
+          })
+        )
+        .catch(() => {});
+    };
+
+    recorder.start(750);
+  }
+
+  function restartBroadcastRecorder() {
+    if (!liveBroadcast.active || !liveBroadcast.sessionId || !liveBroadcast.stream) return;
+    attachBroadcastRecorder(liveBroadcast.sessionId, liveBroadcast.stream, liveBroadcast.mimeType);
+  }
 
   async function startInAppBroadcast(session, options = {}) {
     if (!state.isAdmin) return;
@@ -1356,6 +1420,7 @@
     }
     $('liveBroadcasterPreview').srcObject = mediaStream;
     $('liveBroadcasterPreview').play().catch(() => {});
+    if ($('liveWhiteboardWrap')) $('liveWhiteboardWrap').classList.add('hidden');
     $('liveBroadcasterPanel').classList.remove('hidden');
     $('liveBroadcasterPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     syncFloatingLiveBar();
@@ -1369,36 +1434,7 @@
       });
     });
 
-    const recorder = new MediaRecorder(
-      mediaStream,
-      mimeType
-        ? { mimeType, videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
-        : { videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 }
-    );
-    liveBroadcast.recorder = recorder;
-    liveBroadcast.mimeType = recorder.mimeType || liveBroadcast.mimeType;
-
-    recorder.ondataavailable = (ev) => {
-      if (!ev.data || ev.data.size === 0 || !liveBroadcast.active) return;
-      const chunkSeq = liveBroadcast.seq++;
-      const blob = ev.data;
-      liveBroadcast.uploadChain = liveBroadcast.uploadChain
-        .then(() =>
-          fetch(`/api/live/${session.id}/stream/chunk`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'X-Stream-Mime': liveBroadcast.mimeType,
-              'X-Stream-Seq': String(chunkSeq)
-            },
-            body: blob
-          })
-        )
-        .catch(() => {});
-    };
-
-    recorder.start(750);
+    attachBroadcastRecorder(session.id, mediaStream, mimeType);
 
     liveBroadcast.timerInterval = setInterval(() => {
       const dur = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
@@ -1423,6 +1459,7 @@
     showToast('You are LIVE now! Subscribers can watch directly in-app.');
     await loadLiveSessions();
     if (state.view === 'live') renderLiveView();
+    syncFloatingLiveBar();
   }
 
   async function stopInAppBroadcast(markRecorded = true, fallbackSessionId = null) {
@@ -1458,6 +1495,7 @@
       liveBroadcast.stream = null;
     }
     $('liveBroadcasterPreview').srcObject = null;
+    if ($('liveWhiteboardWrap')) $('liveWhiteboardWrap').classList.add('hidden');
     $('liveBroadcasterPanel').classList.add('hidden');
     liveBroadcast.sessionId = null;
     releaseLiveAudioFocus();
@@ -1481,6 +1519,7 @@
     showToast(savedRecUrl ? 'Live broadcast ended & recording saved!' : 'Live broadcast ended');
     await loadLiveSessions();
     if (state.view === 'live') renderLiveView();
+    syncFloatingLiveBar();
   }
 
   async function toggleBroadcastRecord() {
@@ -1591,19 +1630,43 @@
     }
   }
 
+  function replaceBroadcastVideoTrack(newTrack) {
+    if (!liveBroadcast.stream || !newTrack) return;
+    const oldTrack = liveBroadcast.stream.getVideoTracks()[0];
+    if (oldTrack && oldTrack !== newTrack) {
+      liveBroadcast.stream.removeTrack(oldTrack);
+      oldTrack.stop();
+    }
+    if (!liveBroadcast.stream.getVideoTracks().includes(newTrack)) {
+      liveBroadcast.stream.addTrack(newTrack);
+    }
+    const preview = $('liveBroadcasterPreview');
+    if (preview) {
+      preview.srcObject = liveBroadcast.stream;
+      preview.play().catch(() => {});
+    }
+    replacePeerVideoTrack(f2fState.teacherPc, newTrack);
+    restartBroadcastRecorder();
+  }
+
   async function flipBroadcastCamera() {
     if (!liveBroadcast.active || !liveBroadcast.stream) return;
+    if ($('liveWhiteboardWrap')) $('liveWhiteboardWrap').classList.add('hidden');
     const prevFacing = liveBroadcast.facingMode;
     const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
     try {
       const newTrack = await acquireSwitchedCameraTrack(liveBroadcast.stream, nextFacing, {
-        width: { ideal: 1280 },
-        height: { ideal: 720 }
+        width: { ideal: 854 },
+        height: { ideal: 480 }
       });
       liveBroadcast.facingMode = nextFacing;
-      newTrack.enabled = liveBroadcast.camEnabled;
+      liveBroadcast.camEnabled = true;
+      newTrack.enabled = true;
+      if ($('liveToggleCamBtn')) $('liveToggleCamBtn').textContent = '📷 Cam On';
       $('liveBroadcasterPreview').srcObject = liveBroadcast.stream;
+      $('liveBroadcasterPreview').play().catch(() => {});
       replacePeerVideoTrack(f2fState.teacherPc, newTrack);
+      restartBroadcastRecorder();
       showToast(nextFacing === 'environment' ? 'Switched to Back Camera' : 'Switched to Front Camera');
     } catch (err) {
       liveBroadcast.facingMode = prevFacing;
@@ -1611,23 +1674,108 @@
     }
   }
 
+  async function switchBroadcastBackToCamera() {
+    if (!liveBroadcast.active || !liveBroadcast.stream) return;
+    if ($('liveWhiteboardWrap')) $('liveWhiteboardWrap').classList.add('hidden');
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: liveBroadcast.facingMode, width: { ideal: 854 }, height: { ideal: 480 } }
+      });
+      const camTrack = camStream.getVideoTracks()[0];
+      if (!camTrack) return;
+      liveBroadcast.camEnabled = true;
+      if ($('liveToggleCamBtn')) $('liveToggleCamBtn').textContent = '📷 Cam On';
+      replaceBroadcastVideoTrack(camTrack);
+      showToast('Switched back to Camera');
+    } catch (err) {
+      showToast(`Could not restore camera: ${err.message}`);
+    }
+  }
+
+  let wbInitialized = false;
+  let wbColor = '#ffffff';
+  function initLiveWhiteboard() {
+    if (wbInitialized) return;
+    const canvas = $('liveWhiteboardCanvas');
+    if (!canvas || !canvas.getContext) return;
+    wbInitialized = true;
+    const ctx = canvas.getContext('2d');
+    const resetCanvas = () => {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+    resetCanvas();
+
+    let drawing = false;
+    let lastPt = null;
+    const getPt = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const src = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+      return {
+        x: ((src.clientX - rect.left) / rect.width) * canvas.width,
+        y: ((src.clientY - rect.top) / rect.height) * canvas.height
+      };
+    };
+    const startDraw = (ev) => { drawing = true; lastPt = getPt(ev); };
+    const moveDraw = (ev) => {
+      if (!drawing || !lastPt) return;
+      const pt = getPt(ev);
+      ctx.strokeStyle = wbColor;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      lastPt = pt;
+    };
+    const endDraw = () => { drawing = false; lastPt = null; };
+    canvas.addEventListener('pointerdown', startDraw);
+    canvas.addEventListener('pointermove', moveDraw);
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+    document.querySelectorAll('[data-wb-color]').forEach((b) => {
+      b.addEventListener('click', () => { wbColor = b.dataset.wbColor || '#ffffff'; });
+    });
+    if ($('liveWbClearBtn')) {
+      $('liveWbClearBtn').addEventListener('click', resetCanvas);
+    }
+  }
+
+  function startBroadcastWhiteboard() {
+    if (!liveBroadcast.active || !liveBroadcast.stream) return;
+    const canvas = $('liveWhiteboardCanvas');
+    const wrap = $('liveWhiteboardWrap');
+    if (!canvas || !wrap || typeof canvas.captureStream !== 'function') {
+      showToast('Whiteboard streaming is not supported on this browser.');
+      return;
+    }
+    initLiveWhiteboard();
+    wrap.classList.remove('hidden');
+    const wbStream = canvas.captureStream(20);
+    const wbTrack = wbStream.getVideoTracks()[0];
+    if (wbTrack) {
+      replaceBroadcastVideoTrack(wbTrack);
+      showToast('📝 Whiteboard is now LIVE for students!');
+    }
+  }
+
   async function shareBroadcastScreen() {
-    if (!liveBroadcast.active || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      showToast('Screen sharing is not supported on this device.');
+    if (!liveBroadcast.active) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      startBroadcastWhiteboard();
       return;
     }
     try {
       const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
       const screenTrack = screenStream.getVideoTracks()[0];
       if (!screenTrack || !liveBroadcast.stream) return;
-      const oldTrack = liveBroadcast.stream.getVideoTracks()[0];
-      if (oldTrack) {
-        liveBroadcast.stream.removeTrack(oldTrack);
-        oldTrack.stop();
-      }
-      liveBroadcast.stream.addTrack(screenTrack);
-      $('liveBroadcasterPreview').srcObject = liveBroadcast.stream;
-      showToast('Sharing screen live');
+      if ($('liveWhiteboardWrap')) $('liveWhiteboardWrap').classList.add('hidden');
+      screenTrack.addEventListener('ended', () => {
+        if (liveBroadcast.active) switchBroadcastBackToCamera();
+      });
+      replaceBroadcastVideoTrack(screenTrack);
+      showToast('🖥 Sharing screen live');
     } catch (err) {
       showToast(`Screen share cancelled: ${err.message}`);
     }
@@ -2030,6 +2178,28 @@
     }
   }
 
+  function populateLiveWatchSwitcher(currentSessionId) {
+    const sel = $('liveWatchSwitchSelect');
+    if (!sel) return;
+    const candidates = (Array.isArray(state.liveSessions) ? state.liveSessions : []).filter(
+      (s) => s && (s.is_broadcasting || s.recording_url)
+    );
+    if (candidates.length <= 1) {
+      sel.classList.add('hidden');
+      sel.innerHTML = '';
+      return;
+    }
+    sel.innerHTML = '';
+    for (const s of candidates) {
+      const opt = document.createElement('option');
+      opt.value = String(s.id);
+      opt.textContent = `${s.is_broadcasting ? '🔴 ' : '▶ '}${s.title}`;
+      if (Number(s.id) === Number(currentSessionId)) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.classList.remove('hidden');
+  }
+
   async function openInAppLivePlayer(session) {
     if (!hasLiveAccess()) {
       showToast('Active subscription required to watch live classes.');
@@ -2048,6 +2218,7 @@
     liveWatch.appendQueue = [];
     liveWatch.appending = false;
     syncFloatingLiveBar();
+    populateLiveWatchSwitcher(session.id);
 
     if ($('liveWatchBadge')) {
       $('liveWatchBadge').innerHTML = '<span class="live-dot"></span> LIVE IN-APP';
@@ -5442,6 +5613,12 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('liveToggleCamBtn').addEventListener('click', toggleBroadcastCam);
     $('liveFlipCamBtn').addEventListener('click', flipBroadcastCamera);
     $('liveShareScreenBtn').addEventListener('click', shareBroadcastScreen);
+    if ($('liveWhiteboardBtn')) {
+      $('liveWhiteboardBtn').addEventListener('click', startBroadcastWhiteboard);
+    }
+    if ($('liveBackToCamBtn')) {
+      $('liveBackToCamBtn').addEventListener('click', switchBroadcastBackToCamera);
+    }
     if ($('liveToggleRecordBtn')) {
       $('liveToggleRecordBtn').addEventListener('click', toggleBroadcastRecord);
     }
@@ -5483,10 +5660,40 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     if ($('liveCloseWatchTopBtn')) {
       $('liveCloseWatchTopBtn').addEventListener('click', closeInAppLivePlayer);
     }
+    if ($('liveWatchFullscreenBtn')) {
+      $('liveWatchFullscreenBtn').addEventListener('click', () => {
+        const v = $('liveWatchVideo');
+        if (v && v.requestFullscreen) v.requestFullscreen().catch(() => {});
+      });
+    }
+    if ($('liveWatchSwitchSelect')) {
+      $('liveWatchSwitchSelect').addEventListener('change', (e) => {
+        const targetId = Number(e.target.value);
+        const found = (state.liveSessions || []).find((s) => Number(s.id) === targetId);
+        if (!found) return;
+        if (found.is_broadcasting) openInAppLivePlayer(found);
+        else if (found.recording_url) openRecordedLivePlayer(found);
+      });
+    }
+    if ($('floatingLiveReturnBtn')) {
+      $('floatingLiveReturnBtn').addEventListener('click', () => {
+        selectView('live');
+        if (liveBroadcast.active && $('liveBroadcasterPanel')) {
+          $('liveBroadcasterPanel').classList.remove('hidden');
+          $('liveBroadcasterPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (liveWatch.sessionId && $('liveWatchPanel')) {
+          $('liveWatchPanel').classList.remove('hidden');
+          $('liveWatchPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
     if ($('floatingLiveActionBtn')) {
       $('floatingLiveActionBtn').addEventListener('click', () => {
+        const serverBroadcast = !liveBroadcast.active ? getActiveServerBroadcastSession() : null;
         if (liveBroadcast.active) {
           stopInAppBroadcast(true);
+        } else if (serverBroadcast) {
+          stopInAppBroadcast(true, serverBroadcast.id);
         } else if (liveWatch.sessionId) {
           closeInAppLivePlayer();
         }
