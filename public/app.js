@@ -4994,22 +4994,42 @@
     try {
       const fbAuth = ensureFirebaseAuth();
       if (fbAuth && window.firebase.auth.RecaptchaVerifier) {
-        if (!firebaseAuthState.recaptchaVerifier) {
-          firebaseAuthState.recaptchaVerifier = new window.firebase.auth.RecaptchaVerifier(
-            'firebaseRecaptchaContainer',
-            { size: 'invisible' }
+        try {
+          if (!firebaseAuthState.recaptchaVerifier) {
+            firebaseAuthState.recaptchaVerifier = new window.firebase.auth.RecaptchaVerifier(
+              'firebaseRecaptchaContainer',
+              { size: 'invisible' }
+            );
+          }
+          const e164 = formatE164Phone(mobile);
+          firebaseAuthState.confirmationResult = await fbAuth.signInWithPhoneNumber(
+            e164,
+            firebaseAuthState.recaptchaVerifier
           );
+          statusBox.textContent = `📲 Real OTP aapke mobile (${e164}) par Firebase SMS se bhej diya gaya hai.`;
+          statusBox.classList.remove('hidden');
+          refreshOtpCaptcha(true);
+          $('stuOtpCodeInput').focus();
+          return;
+        } catch (fbErr) {
+          firebaseAuthState.confirmationResult = null;
+          if (firebaseAuthState.recaptchaVerifier) {
+            try { firebaseAuthState.recaptchaVerifier.clear(); } catch {}
+            firebaseAuthState.recaptchaVerifier = null;
+          }
+          const fbCode = fbErr && fbErr.code ? String(fbErr.code) : '';
+          const shouldFallback = [
+            'auth/billing-not-enabled',
+            'auth/operation-not-allowed',
+            'auth/quota-exceeded',
+            'auth/captcha-check-failed',
+            'auth/invalid-app-credential',
+            'auth/unauthorized-domain'
+          ].includes(fbCode);
+          if (!shouldFallback) {
+            throw fbErr;
+          }
         }
-        const e164 = formatE164Phone(mobile);
-        firebaseAuthState.confirmationResult = await fbAuth.signInWithPhoneNumber(
-          e164,
-          firebaseAuthState.recaptchaVerifier
-        );
-        statusBox.textContent = `📲 Real OTP aapke mobile (${e164}) par Firebase SMS se bhej diya gaya hai.`;
-        statusBox.classList.remove('hidden');
-        refreshOtpCaptcha(true);
-        $('stuOtpCodeInput').focus();
-        return;
       }
 
       const res = await api('/api/student/send-otp', {
