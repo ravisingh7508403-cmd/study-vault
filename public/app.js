@@ -436,6 +436,7 @@
 
     if (state.view === 'live') renderLiveView();
     syncFloatingLiveBar();
+    syncLiveStudioHub();
   }
 
   async function loadVideos() {
@@ -750,6 +751,10 @@
     $('videoFiltersBar').classList.toggle('hidden', showPaywall || !isVideos);
     $('teacherActionsBar').classList.toggle('hidden', showPaywall || !isTeachers);
     $('liveActionsBar').classList.toggle('hidden', showPaywall || !isLive);
+    if ($('liveStudioHub')) {
+      $('liveStudioHub').classList.toggle('hidden', showPaywall || !isLive);
+      if (isLive && !showPaywall) syncLiveStudioHub();
+    }
     if (!isLive || showPaywall) {
       if (!liveBroadcast.active) $('liveBroadcasterPanel').classList.add('hidden');
       if (liveWatch.sessionId) closeInAppLivePlayer();
@@ -1244,6 +1249,46 @@
     return state.liveSessions.find((s) => s && s.is_broadcasting) || null;
   }
 
+  function syncLiveStudioHub() {
+    const pill = $('liveStudioStatusPill');
+    const studentStrip = $('liveHubStudentStrip');
+    const activeServer = getActiveServerBroadcastSession();
+    const isLiveNow = Boolean(liveBroadcast.active || activeServer);
+    const liveList = (state.liveSessions || []).filter((s) => s && s.is_broadcasting);
+
+    if (pill) {
+      if (isLiveNow || liveList.length > 0) {
+        pill.innerHTML = '<span class="live-dot"></span> LIVE ACTIVE';
+        pill.className = 'live-pill live';
+      } else {
+        pill.textContent = state.isAdmin ? 'Studio Ready' : 'Live Classes';
+        pill.className = 'live-pill upcoming';
+      }
+    }
+
+    if (studentStrip) {
+      if (state.isAdmin) {
+        studentStrip.classList.add('hidden');
+        studentStrip.innerHTML = '';
+      } else {
+        studentStrip.classList.remove('hidden');
+        if (liveList.length > 0) {
+          const top = liveList[0];
+          studentStrip.innerHTML = `
+            <div><strong>🔴 ${escapeHtml(top.title)}</strong> <span class="muted-text">(${Number(top.viewer_count || 0)} watching)</span></div>
+            <button type="button" id="hubStudentWatchBtn" class="btn btn-primary btn-sm">▶ Watch Live Now</button>
+          `;
+          if ($('hubStudentWatchBtn')) {
+            $('hubStudentWatchBtn').addEventListener('click', () => openInAppLivePlayer(top));
+          }
+        } else {
+          const recCount = (state.liveSessions || []).filter((s) => s && s.recording_url).length;
+          studentStrip.innerHTML = `<span class="muted-text">Abhi koi live class nahi chal rahi. Neeche ${recCount} saved live video(s) dekh sakte hain.</span>`;
+        }
+      }
+    }
+  }
+
   function syncFloatingLiveBar() {
     const bar = $('floatingLiveBar');
     if (!bar) return;
@@ -1542,6 +1587,7 @@
     await loadLiveSessions();
     if (state.view === 'live') renderLiveView();
     syncFloatingLiveBar();
+    syncLiveStudioHub();
   }
 
   async function stopInAppBroadcast(markRecorded = true, fallbackSessionId = null) {
@@ -1606,6 +1652,7 @@
     await loadLiveSessions();
     if (state.view === 'live') renderLiveView();
     syncFloatingLiveBar();
+    syncLiveStudioHub();
   }
 
   async function toggleBroadcastRecord() {
@@ -5837,6 +5884,37 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('addTeacherBtn').addEventListener('click', () => openTeacherModal());
     $('addLiveBtn').addEventListener('click', () => openLiveModal());
     $('goLiveDirectBtn').addEventListener('click', () => openLiveModal());
+    if ($('hubGoLiveBtn')) {
+      $('hubGoLiveBtn').addEventListener('click', () => openLiveModal());
+    }
+    if ($('hubUploadVideoBtn')) {
+      $('hubUploadVideoBtn').addEventListener('click', () => openVideoModal());
+    }
+    if ($('hubDoPostBtn')) {
+      $('hubDoPostBtn').addEventListener('click', () => openMaterialModal());
+    }
+    if ($('hubScheduleLiveBtn')) {
+      $('hubScheduleLiveBtn').addEventListener('click', () => openLiveModal());
+    }
+    if ($('hubCancelLiveBtn')) {
+      $('hubCancelLiveBtn').addEventListener('click', () => {
+        const srv = getActiveServerBroadcastSession();
+        if (liveBroadcast.active) {
+          stopInAppBroadcast(true);
+        } else if (srv) {
+          stopInAppBroadcast(true, srv.id);
+        } else {
+          showToast('Abhi koi active live stream nahi chal rahi hai.');
+        }
+      });
+    }
+    if ($('hubSavedLiveBtn')) {
+      $('hubSavedLiveBtn').addEventListener('click', () => {
+        const firstRec = document.querySelector('#liveContainer [data-lwatch-rec], #liveContainer .live-card');
+        if (firstRec) firstRec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        else showToast('Abhi koi saved live video nahi hai.');
+      });
+    }
     $('saveAndGoLiveBtn').addEventListener('click', () => saveLiveSessionFromModal(true));
     $('liveToggleMicBtn').addEventListener('click', toggleBroadcastMic);
     $('liveToggleCamBtn').addEventListener('click', toggleBroadcastCam);

@@ -354,6 +354,50 @@
         </div>
       </section>
 
+      <!-- Organized Live Studio Hub (opened from center Live button) -->
+      <section id="liveStudioHub" class="live-studio-hub hidden">
+        <div class="live-studio-hub-head">
+          <div>
+            <h3 style="margin:0;font-size:1.05rem">🎛️ StudyVolet Live Studio</h3>
+            <p class="muted-text" style="margin:2px 0 0;font-size:0.8rem">Go Live, Upload Video, Post Notes, Cancel Live &amp; Saved Live Videos — sab ek jagah</p>
+          </div>
+          <span id="liveStudioStatusPill" class="live-pill upcoming">Studio Ready</span>
+        </div>
+        <div class="live-hub-grid admin-only hidden" id="liveHubAdminGrid">
+          <button type="button" id="hubGoLiveBtn" class="live-hub-tile primary">
+            <span class="hub-ico">🎥</span>
+            <strong>Go Live</strong>
+            <small>Camera / Mic / Screen</small>
+          </button>
+          <button type="button" id="hubUploadVideoBtn" class="live-hub-tile">
+            <span class="hub-ico">🎬</span>
+            <strong>Upload Video</strong>
+            <small>Lecture / Marathon</small>
+          </button>
+          <button type="button" id="hubDoPostBtn" class="live-hub-tile">
+            <span class="hub-ico">📝</span>
+            <strong>Do Post</strong>
+            <small>Notes / PDF / Update</small>
+          </button>
+          <button type="button" id="hubScheduleLiveBtn" class="live-hub-tile">
+            <span class="hub-ico">📅</span>
+            <strong>Schedule Live</strong>
+            <small>Upcoming Class</small>
+          </button>
+          <button type="button" id="hubCancelLiveBtn" class="live-hub-tile danger">
+            <span class="hub-ico">⏹</span>
+            <strong>Cancel / End Live</strong>
+            <small>Stop Active Stream</small>
+          </button>
+          <button type="button" id="hubSavedLiveBtn" class="live-hub-tile">
+            <span class="hub-ico">💾</span>
+            <strong>Save Live Videos</strong>
+            <small>Recordings &amp; Delete</small>
+          </button>
+        </div>
+        <div id="liveHubStudentStrip" class="live-hub-student-strip hidden"></div>
+      </section>
+
       <!-- StudyVolet Home Dashboard -->
       <section id="homeContainer" class="sv-section"></section>
 
