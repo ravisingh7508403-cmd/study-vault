@@ -3359,15 +3359,22 @@ body:not(.dark) .admin-table tbody tr {
 
 .sv-batches-scroll {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 6px;
   margin-bottom: 16px;
   scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sv-batches-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .sv-batch-pill-card {
-  flex: 0 0 210px;
+  flex: 0 0 185px;
+  min-height: 98px;
   scroll-snap-align: start;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -3376,6 +3383,7 @@ body:not(.dark) .admin-table tbody tr {
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 4px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -3389,8 +3397,19 @@ body:not(.dark) .admin-table tbody tr {
 .sv-tiles-2x2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   margin-bottom: 18px;
+}
+
+.sv-tiles-2x2 .sv-quick-card {
+  min-height: 110px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
 }
 
 .sv-section-title {
@@ -3411,12 +3430,19 @@ body:not(.dark) .admin-table tbody tr {
 }
 
 .live-room-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin-top: 12px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 8px;
-  flex-wrap: wrap;
+}
+
+.live-room-tabs .chip {
+  text-align: center;
+  justify-content: center;
+  padding: 7px 6px;
+  font-size: 0.78rem;
 }
 
 .profile-glass-card {
