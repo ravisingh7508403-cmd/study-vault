@@ -3429,6 +3429,20 @@ body:not(.dark) .admin-table tbody tr {
   -webkit-backdrop-filter: blur(12px);
 }
 
+#loginPassword,
+#recoverKeyInput,
+#recoverNewPassInput {
+  background: #f8fafc;
+  color: #000000;
+  caret-color: #000000;
+}
+
+#loginPassword::placeholder,
+#recoverKeyInput::placeholder,
+#recoverNewPassInput::placeholder {
+  color: #64748b;
+}
+
 .role-selector-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3437,7 +3451,21 @@ body:not(.dark) .admin-table tbody tr {
 }
 
 @media (max-width: 520px) {
-  .role-selector-grid {
+  #loginPassword,
+#recoverKeyInput,
+#recoverNewPassInput {
+  background: #f8fafc;
+  color: #000000;
+  caret-color: #000000;
+}
+
+#loginPassword::placeholder,
+#recoverKeyInput::placeholder,
+#recoverNewPassInput::placeholder {
+  color: #64748b;
+}
+
+.role-selector-grid {
     grid-template-columns: 1fr;
   }
 }
