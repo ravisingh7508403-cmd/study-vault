@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "2.3.2",
+  "versionCode": 8,
+  "versionName": "2.3.3",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Add local Eco AI Teacher Mode bridge inside StudyVolet Android app (zero personal data)."
+  "notes": "Offline AI Guru (Ollama llama3.2:1b & qwen2.5-coder:1.5b) support in Teacher Mode even without internet."
 }

@@ -4950,7 +4950,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     btn.disabled = true;
     btn.textContent = 'Thinking...';
     try {
-      if (modeToUse === 'eco-teacher' && window.StudyVoletEcoAi) {
+      if ((modeToUse === 'eco-teacher' || !navigator.onLine) && window.StudyVoletEcoAi) {
         const secEl = $('aiSectionSelect');
         const streamLabel = (secEl && secEl.options && secEl.selectedIndex >= 0)
           ? secEl.options[secEl.selectedIndex].text

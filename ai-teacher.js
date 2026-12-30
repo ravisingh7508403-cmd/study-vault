@@ -1374,10 +1374,31 @@ function buildEcoTeacherSystemPrompt(streamLabel) {
   ].join('\n\n');
 }
 
+async function resolveEcoOllamaModel(baseUrl) {
+  const configured = process.env.ECO_AI_MODEL || process.env.OLLAMA_MODEL || db.getSetting('eco_ai_model');
+  if (configured) return configured;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    const res = await fetch(`${baseUrl}/models`, { signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data?.data) ? data.data : [];
+      const preferred = list.find((m) => String(m?.id || '').includes('llama3.2')) || list[0];
+      if (preferred?.id) return preferred.id;
+    }
+  } catch {
+    // ignore
+  } finally {
+    clearTimeout(timer);
+  }
+  return 'llama3.2:1b';
+}
+
 async function callEcoTeacherAi(question, history, streamLabel) {
-  const baseUrl = (process.env.ECO_AI_URL || db.getSetting('eco_ai_url') || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
+  const baseUrl = (process.env.ECO_AI_URL || process.env.OLLAMA_BASE_URL || db.getSetting('eco_ai_url') || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
   if (!baseUrl) return null;
-  const model = process.env.ECO_AI_MODEL || db.getSetting('eco_ai_model') || 'qwen2.5-coder:1.5b';
+  const model = await resolveEcoOllamaModel(baseUrl);
   const systemPrompt = buildEcoTeacherSystemPrompt(streamLabel);
   const cleanHistory = Array.isArray(history) ? history.slice(-6) : [];
   return postOpenAiChatCompletions({
