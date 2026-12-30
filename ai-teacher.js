@@ -1518,53 +1518,71 @@ async function askAiTeacher(question, section = 'general', history = [], options
     };
   }
 
-  // 2) Try live LLM providers first (Gemini, then OpenAI-compatible)
-  const systemPrompt = buildSystemPrompt(requestedMode, ctx, catalogLines.join('\n'));
-  const geminiRes = await callExternalGemini(cleanQ, history, systemPrompt);
-  if (geminiRes) {
-    return {
-      mode: 'gemini-live',
-      provider: 'gemini-live',
-      model: geminiRes.model,
-      answer: geminiRes.text,
-      suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
-      recommendations: catalog,
-      quiz: null,
-      mentorContext: ctx
-    };
-  }
+  // 2) If Eco Teacher Mode is selected, use Eco AI strictly in Teacher Mode (zero personal data)
+  if (requestedMode === 'eco-teacher') {
+    const ecoDirect = await callEcoTeacherAi(cleanQ, history, ctx.streamLabel);
+    if (ecoDirect) {
+      return {
+        mode: 'eco-teacher',
+        provider: 'eco-teacher',
+        model: ecoDirect.model,
+        answer: ecoDirect.text,
+        suggestions: buildFollowUpSuggestions('tutor', '', ctx),
+        recommendations: catalog,
+        quiz: null,
+        mentorContext: ctx
+      };
+    }
+  } else {
+    // Try live LLM providers first (Gemini, then OpenAI-compatible)
+    const systemPrompt = buildSystemPrompt(requestedMode, ctx, catalogLines.join('\n'));
+    const geminiRes = await callExternalGemini(cleanQ, history, systemPrompt);
+    if (geminiRes) {
+      return {
+        mode: 'gemini-live',
+        provider: 'gemini-live',
+        model: geminiRes.model,
+        answer: geminiRes.text,
+        suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
+        recommendations: catalog,
+        quiz: null,
+        mentorContext: ctx
+      };
+    }
 
-  const customRes = await callCustomOpenAiCompatible(cleanQ, history, systemPrompt);
-  if (customRes) {
-    return {
-      mode: 'custom-llm',
-      provider: 'custom-llm',
-      model: customRes.model,
-      answer: customRes.text,
-      suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
-      recommendations: catalog,
-      quiz: null,
-      mentorContext: ctx
-    };
-  }
+    const customRes = await callCustomOpenAiCompatible(cleanQ, history, systemPrompt);
+    if (customRes) {
+      return {
+        mode: 'custom-llm',
+        provider: 'custom-llm',
+        model: customRes.model,
+        answer: customRes.text,
+        suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
+        recommendations: catalog,
+        quiz: null,
+        mentorContext: ctx
+      };
+    }
 
-  // Eco AI (Teacher Mode only, zero personal data shared)
-  const ecoRes = await callEcoTeacherAi(cleanQ, history, ctx.streamLabel);
-  if (ecoRes) {
-    return {
-      mode: 'eco-teacher',
-      provider: 'eco-teacher',
-      model: ecoRes.model,
-      answer: ecoRes.text,
-      suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
-      recommendations: catalog,
-      quiz: null,
-      mentorContext: ctx
-    };
+    // Eco AI (Teacher Mode only, zero personal data shared)
+    const ecoRes = await callEcoTeacherAi(cleanQ, history, ctx.streamLabel);
+    if (ecoRes) {
+      return {
+        mode: 'eco-teacher',
+        provider: 'eco-teacher',
+        model: ecoRes.model,
+        answer: ecoRes.text,
+        suggestions: buildFollowUpSuggestions(detectIntent(cleanQ, requestedMode), '', ctx),
+        recommendations: catalog,
+        quiz: null,
+        mentorContext: ctx
+      };
+    }
   }
 
   // 3) Supercharged Built-in AI Guru & Mentor Engine
-  const intent = detectIntent(cleanQ, requestedMode);
+  const effectiveMode = requestedMode === 'eco-teacher' ? 'tutor' : requestedMode;
+  const intent = detectIntent(cleanQ, effectiveMode);
   const parts = [];
   let matchedTopic = '';
   let generatedQuiz = null;

@@ -4715,6 +4715,7 @@
     });
     const placeholders = {
       auto: 'Kuchh bhi study-related poochhein — doubt, math, plan, stress, backlog, quiz...',
+      'eco-teacher': '🌿 Eco Teacher Mode (No Personal Data): Koi bhi subject doubt ya concept poochhein...',
       tutor: 'Koi bhi concept, formula ya numerical poochhein (e.g., Ohm law, 2x+5=15)...',
       mentor: 'Apni problem batao — low marks, backlog, phone distraction, exam dar...',
       plan: 'Apna exam ya daily hours batao (e.g., 7-day sprint plan, 6 hr timetable)...',
