@@ -4162,7 +4162,8 @@
     if ($('stuEmailStreamBanner')) $('stuEmailStreamBanner').textContent = bannerTxt;
     $('stuPassStreamBanner').textContent = bannerTxt;
 
-    const savedMob = localStorage.getItem('sv_student_mobile') || '';
+    const rawSavedMob = localStorage.getItem('sv_student_mobile') || '';
+    const savedMob = /^\d{10,13}$/.test(rawSavedMob.replace(/\D/g, '')) && !rawSavedMob.includes('@') ? rawSavedMob : '';
     const savedName = (state.student && state.student.name) || localStorage.getItem('sv_student_name') || '';
     $('stuBotMobileInput').value = savedMob;
     $('stuOtpMobileInput').value = savedMob;
@@ -4388,7 +4389,10 @@
   }
 
   async function finishStudentLogin(student, isNew, mobileUsed) {
-    localStorage.setItem('sv_student_mobile', mobileUsed);
+    const cleanContact = String(mobileUsed || '').trim();
+    if (/^\d{10,13}$/.test(cleanContact.replace(/\D/g, '')) && !cleanContact.includes('@') && !cleanContact.startsWith('em:')) {
+      localStorage.setItem('sv_student_mobile', cleanContact);
+    }
     localStorage.setItem('sv_student_name', student.name);
     state.student = student;
     state.chatRoom = student.stream;
@@ -4417,7 +4421,7 @@
         name: nameOverride || user.displayName || ''
       })
     });
-    await finishStudentLogin(student, isNew, student.email || user.email || '');
+    await finishStudentLogin(student, isNew, '');
   }
 
   async function handleGoogleSignIn() {

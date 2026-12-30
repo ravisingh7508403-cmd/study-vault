@@ -1908,7 +1908,8 @@ function requestSubscription({ studentId, mobile, stream, plan = 'yearly', payme
   }
   const normMobile = normalizeMobile(rawMobile);
   const safeStream = String(stream || '').toLowerCase().trim();
-  if (!/^\d{10,13}$/.test(normMobile)) throw new Error('Invalid mobile number.');
+  const isValidIdentifier = /^\d{10,13}$/.test(normMobile) || normMobile.startsWith('em:') || normMobile.startsWith('fb:');
+  if (!isValidIdentifier) throw new Error('Invalid mobile number or email identifier.');
   if (!VALID_STREAMS.includes(safeStream)) throw new Error('Invalid branch / stream.');
   const cleanPlan = ['monthly', 'yearly', 'lifetime'].includes(plan) ? plan : 'yearly';
   const cleanRef = String(paymentRef || '').trim().slice(0, 120);
