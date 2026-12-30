@@ -294,6 +294,9 @@ db.exec(`
     username TEXT NOT NULL COLLATE NOCASE,
     name TEXT NOT NULL,
     email TEXT DEFAULT '',
+    mobile TEXT DEFAULT '',
+    aadhaar TEXT DEFAULT '',
+    qualification TEXT DEFAULT '',
     subject TEXT DEFAULT '',
     password_hash TEXT NOT NULL,
     verify_method TEXT NOT NULL DEFAULT 'bot' CHECK(verify_method IN ('bot', 'email')),
@@ -403,6 +406,17 @@ if (!chatColumns.some((c) => c.name === 'student_id')) {
 const liveColumns = db.prepare('PRAGMA table_info(live_sessions)').all();
 if (!liveColumns.some((c) => c.name === 'recording_url')) {
   db.exec("ALTER TABLE live_sessions ADD COLUMN recording_url TEXT NOT NULL DEFAULT ''");
+}
+
+const teacherReqCols = db.prepare('PRAGMA table_info(teacher_requests)').all();
+if (!teacherReqCols.some((c) => c.name === 'mobile')) {
+  db.exec("ALTER TABLE teacher_requests ADD COLUMN mobile TEXT DEFAULT ''");
+}
+if (!teacherReqCols.some((c) => c.name === 'aadhaar')) {
+  db.exec("ALTER TABLE teacher_requests ADD COLUMN aadhaar TEXT DEFAULT ''");
+}
+if (!teacherReqCols.some((c) => c.name === 'qualification')) {
+  db.exec("ALTER TABLE teacher_requests ADD COLUMN qualification TEXT DEFAULT ''");
 }
 
 // Expand video_courses category CHECK constraint if migrating an older DB
@@ -2912,13 +2926,28 @@ function verifyRbacLogin(username, password) {
   return { id: row.id, username: row.username, role: row.role };
 }
 
-function createTeacherAccessRequest({ username, name, email = '', subject = '', password, verifyMethod = 'bot', emailVerified = false, botVerified = false }) {
+function maskAadhaar(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length < 4) return digits;
+  return `XXXX-XXXX-${digits.slice(-4)}`;
+}
+
+function createTeacherAccessRequest({ username, name, email = '', mobile = '', aadhaar = '', qualification = '', subject = '', password, verifyMethod = 'bot', emailVerified = false, botVerified = false }) {
   const cleanUser = String(username || '').trim().toLowerCase();
   if (!/^[a-z0-9_.@-]{3,64}$/.test(cleanUser)) {
     throw new Error('Teacher ID / Email must be 3-64 chars (letters, numbers, _, ., @, -).');
   }
   const cleanName = String(name || '').trim().slice(0, 60);
   if (!cleanName) throw new Error('Teacher full name is required.');
+  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Valid Gmail / Email address is required.');
+  const cleanMobile = normalizeMobile(mobile);
+  if (!/^\d{10,13}$/.test(cleanMobile)) throw new Error('Valid 10-digit Mobile Number is required.');
+  const cleanAadhaar = String(aadhaar || '').replace(/\D/g, '');
+  if (!/^\d{12}$/.test(cleanAadhaar)) throw new Error('Valid 12-digit Aadhaar Number is required.');
+  const cleanQual = String(qualification || '').trim().slice(0, 80);
+  if (!cleanQual) throw new Error('Qualification is required.');
+
   const cleanPass = String(password || '');
   if (cleanPass.length < 6) throw new Error('Password must be at least 6 characters.');
 
@@ -2928,30 +2957,30 @@ function createTeacherAccessRequest({ username, name, email = '', subject = '', 
   }
 
   const method = verifyMethod === 'email' ? 'email' : 'bot';
-  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
   const cleanSubject = String(subject || '').trim().slice(0, 80);
   const passHash = hashPassword(cleanPass);
+  const maskedAadhaar = maskAadhaar(cleanAadhaar);
 
   const pendingRow = db.prepare("SELECT id FROM teacher_requests WHERE username = ? AND status = 'pending'").get(cleanUser);
   if (pendingRow) {
     db.prepare(`
       UPDATE teacher_requests
-      SET name = ?, email = ?, subject = ?, password_hash = ?, verify_method = ?, email_verified = ?, bot_verified = ?, updated_at = datetime('now')
+      SET name = ?, email = ?, mobile = ?, aadhaar = ?, qualification = ?, subject = ?, password_hash = ?, verify_method = ?, email_verified = ?, bot_verified = ?, updated_at = datetime('now')
       WHERE id = ?
-    `).run(cleanName, cleanEmail, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0, pendingRow.id);
-    return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(pendingRow.id);
+    `).run(cleanName, cleanEmail, cleanMobile, maskedAadhaar, cleanQual, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0, pendingRow.id);
+    return db.prepare('SELECT id, username, name, email, mobile, aadhaar, qualification, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(pendingRow.id);
   }
 
   const info = db.prepare(`
-    INSERT INTO teacher_requests (username, name, email, subject, password_hash, verify_method, email_verified, bot_verified, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-  `).run(cleanUser, cleanName, cleanEmail, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0);
-  return db.prepare('SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(info.lastInsertRowid);
+    INSERT INTO teacher_requests (username, name, email, mobile, aadhaar, qualification, subject, password_hash, verify_method, email_verified, bot_verified, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+  `).run(cleanUser, cleanName, cleanEmail, cleanMobile, maskedAadhaar, cleanQual, cleanSubject, passHash, method, emailVerified ? 1 : 0, botVerified ? 1 : 0);
+  return db.prepare('SELECT id, username, name, email, mobile, aadhaar, qualification, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at FROM teacher_requests WHERE id = ?').get(info.lastInsertRowid);
 }
 
 function listTeacherAccessRequests() {
   return db.prepare(`
-    SELECT id, username, name, email, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at
+    SELECT id, username, name, email, mobile, aadhaar, qualification, subject, verify_method, email_verified, bot_verified, status, created_at, updated_at
     FROM teacher_requests
     ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, id DESC
     LIMIT 100

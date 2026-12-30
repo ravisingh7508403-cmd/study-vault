@@ -4076,11 +4076,11 @@
           : (r.bot_verified ? '🤖 Bot Verified' : '🤖 Bot Pending');
         const statusCls = r.status === 'approved' ? 'status-revised' : (r.status === 'pending' ? 'status-reading' : 'status-to_read');
         tr.innerHTML = `
-          <td><strong>${escapeHtml(r.name)}</strong></td>
-          <td><code>${escapeHtml(r.username)}</code></td>
+          <td><strong>${escapeHtml(r.name)}</strong><div class="muted-text"><code>${escapeHtml(r.username)}</code></div></td>
+          <td>${escapeHtml(r.email || '-')}<div class="muted-text">${escapeHtml(r.mobile || '-')}</div></td>
+          <td>${escapeHtml(r.aadhaar || '-')}<div class="muted-text">${escapeHtml(r.qualification || '-')}</div></td>
           <td>${escapeHtml(r.subject || '-')}</td>
-          <td>${verifyLabel}</td>
-          <td><span class="status-pill ${statusCls}">${escapeHtml(r.status)}</span></td>
+          <td>${verifyLabel}<div style="margin-top:3px"><span class="status-pill ${statusCls}">${escapeHtml(r.status)}</span></div></td>
           <td>
             <div style="display:flex;gap:6px">
               ${r.status === 'pending'
@@ -5848,7 +5848,38 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       renderMaterials();
     });
 
-    $('openSidebarBtn').addEventListener('click', openSidebarMobile);
+    let sidebarTapCount = 0;
+    let sidebarTapTimer = null;
+    $('openSidebarBtn').addEventListener('click', () => {
+      sidebarTapCount += 1;
+      if (sidebarTapTimer) clearTimeout(sidebarTapTimer);
+
+      if (sidebarTapCount >= 10) {
+        sidebarTapCount = 0;
+        closeSidebarMobile();
+        showLoginView(false);
+        switchStaffLoginTab('admin');
+        $('loginModal').classList.remove('hidden');
+        return;
+      }
+
+      if (sidebarTapCount === 1) {
+        openSidebarMobile();
+      } else {
+        closeSidebarMobile();
+      }
+
+      sidebarTapTimer = setTimeout(() => {
+        const count = sidebarTapCount;
+        sidebarTapCount = 0;
+        if (count >= 5 && count < 10) {
+          closeSidebarMobile();
+          showLoginView(false);
+          switchStaffLoginTab('teacher');
+          $('loginModal').classList.remove('hidden');
+        }
+      }, 480);
+    });
     $('closeSidebarBtn').addEventListener('click', closeSidebarMobile);
     $('sidebarBackdrop').addEventListener('click', closeSidebarMobile);
 
@@ -6387,7 +6418,10 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
             body: JSON.stringify({
               name: $('teacherReqNameInput').value.trim(),
               username: $('teacherReqUserInput').value.trim(),
-              email: $('teacherReqUserInput').value.includes('@') ? $('teacherReqUserInput').value.trim() : '',
+              email: $('teacherReqEmailInput') ? $('teacherReqEmailInput').value.trim() : '',
+              mobile: $('teacherReqMobileInput') ? $('teacherReqMobileInput').value.trim() : '',
+              aadhaar: $('teacherReqAadhaarInput') ? $('teacherReqAadhaarInput').value.trim() : '',
+              qualification: $('teacherReqQualInput') ? $('teacherReqQualInput').value.trim() : '',
               subject: $('teacherReqSubInput').value.trim(),
               password: $('teacherReqPassInput').value,
               verifyMethod,
@@ -7033,25 +7067,9 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
 
       <div class="profile-glass-card">
-        <h4 style="margin:0 0 4px">🔑 Role Selection &amp; Login</h4>
-        <p class="muted-text" style="margin:0;font-size:0.82rem">Students can sign up freely; Teacher &amp; Admin require approved roles.</p>
-        <div class="role-selector-grid">
-          <button type="button" id="profRoleStudentBtn" class="live-hub-tile primary">
-            <span class="hub-ico">🎓</span>
-            <strong>Student Login</strong>
-            <small>Email / Google / OTP / Bot</small>
-          </button>
-          <button type="button" id="profRoleTeacherBtn" class="live-hub-tile">
-            <span class="hub-ico">👩‍🏫</span>
-            <strong>Teacher ID Login</strong>
-            <small>Approved Teachers Only</small>
-          </button>
-          <button type="button" id="profRoleAdminBtn" class="live-hub-tile">
-            <span class="hub-ico">🔐</span>
-            <strong>Admin Login</strong>
-            <small>Control Center &amp; Approvals</small>
-          </button>
-        </div>
+        <h4 style="margin:0 0 6px">🎓 Student Account</h4>
+        <p class="muted-text" style="margin:0 0 12px;font-size:0.82rem">Apne batch ke classes, notes, DPP aur live sessions unlock karne ke liye Student Login karein.</p>
+        <button type="button" id="profRoleStudentBtn" class="btn btn-primary btn-sm">🎓 Student Login / Switch Batch</button>
       </div>
     `;
 
@@ -7066,20 +7084,6 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     }
     if ($('profRoleStudentBtn')) {
       $('profRoleStudentBtn').addEventListener('click', () => openStudentBranchLogin(effectiveGoalStream() === 'all' ? 'bpharm' : effectiveGoalStream()));
-    }
-    if ($('profRoleTeacherBtn')) {
-      $('profRoleTeacherBtn').addEventListener('click', () => {
-        showLoginView(false);
-        switchStaffLoginTab('teacher');
-        $('loginModal').classList.remove('hidden');
-      });
-    }
-    if ($('profRoleAdminBtn')) {
-      $('profRoleAdminBtn').addEventListener('click', () => {
-        showLoginView(false);
-        switchStaffLoginTab('admin');
-        $('loginModal').classList.remove('hidden');
-      });
     }
   }
 
@@ -7124,11 +7128,10 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
     `).join('');
 
-    const batchScrollCards = STREAM_LIST.slice(0, 6).map((s) => `
+    const batchScrollCards = STREAM_LIST.slice(0, 4).map((s) => `
       <div class="sv-batch-pill-card${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
-        <span style="font-size:1.25rem">${s.icon}</span>
+        <span style="font-size:1.15rem">${s.icon}</span>
         <strong>${escapeHtml(s.name)}</strong>
-        <span class="muted-text" style="font-size:0.74rem">${escapeHtml(s.desc)}</span>
       </div>
     `).join('');
 

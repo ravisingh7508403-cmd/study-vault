@@ -3358,35 +3358,32 @@ body:not(.dark) .admin-table tbody tr {
 }
 
 .sv-batches-scroll {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  margin-bottom: 16px;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.sv-batches-scroll::-webkit-scrollbar {
-  display: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .sv-batch-pill-card {
-  flex: 0 0 185px;
-  min-height: 98px;
-  scroll-snap-align: start;
+  min-height: 70px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px 14px;
+  border-radius: 12px;
+  padding: 8px 6px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 3px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+.sv-batch-pill-card strong {
+  font-size: 0.74rem;
+  line-height: 1.2;
 }
 
 .sv-batch-pill-card.active {
@@ -3397,19 +3394,34 @@ body:not(.dark) .admin-table tbody tr {
 .sv-tiles-2x2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
 .sv-tiles-2x2 .sv-quick-card {
-  min-height: 110px;
-  padding: 14px;
+  min-height: 82px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
   text-align: left;
-  gap: 4px;
+  gap: 3px;
+}
+
+.sv-hero {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.sv-hero h3 {
+  font-size: 1rem;
+  margin: 4px 0 2px;
+}
+
+.sv-hero p {
+  font-size: 0.78rem;
+  margin: 0;
 }
 
 .sv-section-title {
