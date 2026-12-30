@@ -384,25 +384,38 @@ function recordActivity(req, action, opts = {}) {
 function getSmsGatewayStatus() {
   const fastKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key') || '';
   const twoFactorKey = process.env.TWOFACTOR_API_KEY || db.getSetting('twofactor_api_key') || '';
+  const twilioKey = process.env.TWILIO_CREDENTIALS || db.getSetting('twilio_api_key') || '';
+  const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
+  const tgCfg = db.getBotSettings();
+  const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
   const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
   let provider = db.getSetting('sms_provider') || '';
   if (!provider) {
     if (fastKey) provider = 'fast2sms';
     else if (twoFactorKey) provider = 'twofactor';
+    else if (twilioKey) provider = 'twilio';
+    else if (whatsappKey) provider = 'whatsapp_cloud';
     else if (webhookUrl) provider = 'webhook';
+    else if (telegramOtpKey) provider = 'telegram';
     else provider = 'fast2sms';
   }
   const configured = Boolean(
     (provider === 'fast2sms' && fastKey) ||
     (provider === 'twofactor' && twoFactorKey) ||
-    (provider === 'webhook' && webhookUrl) ||
-    fastKey || twoFactorKey || webhookUrl
+    (provider === 'twilio' && twilioKey) ||
+    (provider === 'whatsapp_cloud' && whatsappKey) ||
+    (provider === 'telegram' && telegramOtpKey) ||
+    ((provider === 'webhook' || provider === 'messenger') && webhookUrl) ||
+    fastKey || twoFactorKey || twilioKey || whatsappKey || webhookUrl
   );
   return {
     provider,
     configured,
     fast2smsConfigured: Boolean(fastKey),
     twofactorConfigured: Boolean(twoFactorKey),
+    twilioConfigured: Boolean(twilioKey),
+    whatsappConfigured: Boolean(whatsappKey),
+    telegramConfigured: Boolean(telegramOtpKey),
     webhookConfigured: Boolean(webhookUrl),
     webhookUrl
   };
@@ -412,7 +425,74 @@ async function sendSmsOtp(mobile, otp) {
   const status = getSmsGatewayStatus();
   const fastKey = process.env.FAST2SMS_API_KEY || db.getSetting('fast2sms_api_key') || '';
   const twoFactorKey = process.env.TWOFACTOR_API_KEY || db.getSetting('twofactor_api_key') || '';
+  const twilioKey = process.env.TWILIO_CREDENTIALS || db.getSetting('twilio_api_key') || '';
+  const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
+  const tgCfg = db.getBotSettings();
+  const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
   const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  const otpText = `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`;
+
+  if (status.provider === 'whatsapp_cloud' && whatsappKey) {
+    try {
+      const [token, phoneId] = whatsappKey.split('|').map((s) => s.trim());
+      if (token && phoneId) {
+        const toNum = mobile.length === 10 ? `91${mobile}` : mobile.replace(/^\+/, '');
+        const res = await fetch(`https://graph.facebook.com/v19.0/${encodeURIComponent(phoneId)}/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: toNum,
+            type: 'text',
+            text: { body: otpText }
+          })
+        });
+        if (res.ok) return { smsSent: true, provider: 'whatsapp_cloud', channel: 'WhatsApp' };
+      }
+    } catch {}
+  }
+
+  if (status.provider === 'twilio' && twilioKey) {
+    try {
+      const [sid, authToken, fromNum] = twilioKey.split(':').map((s) => s.trim());
+      if (sid && authToken && fromNum) {
+        const toNum = mobile.startsWith('+') ? mobile : `+91${mobile}`;
+        const toValue = fromNum.startsWith('whatsapp:') ? `whatsapp:${toNum}` : toNum;
+        const params = new URLSearchParams({ To: toValue, From: fromNum, Body: otpText });
+        const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${sid}:${authToken}`).toString('base64')}`,
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: params.toString()
+        });
+        if (res.ok) {
+          return {
+            smsSent: true,
+            provider: 'twilio',
+            channel: fromNum.startsWith('whatsapp:') ? 'WhatsApp' : 'SMS'
+          };
+        }
+      }
+    } catch {}
+  }
+
+  if (status.provider === 'telegram' && telegramOtpKey) {
+    try {
+      const [botToken, chatId] = telegramOtpKey.split('|').map((s) => s.trim());
+      if (botToken && chatId) {
+        const tgRes = await telegramApi(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `🔐 StudyVolet OTP\nMobile: ${mobile}\nOTP: ${otp}\n(Valid 5 min)`
+        });
+        if (tgRes && tgRes.ok) return { smsSent: true, provider: 'telegram', channel: 'Telegram Messenger' };
+      }
+    } catch {}
+  }
 
   if (status.provider === 'twofactor' && twoFactorKey) {
     try {
@@ -420,12 +500,12 @@ async function sendSmsOtp(mobile, otp) {
       const res = await fetch(url);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.Status === 'Success') {
-        return { smsSent: true, provider: 'twofactor' };
+        return { smsSent: true, provider: 'twofactor', channel: 'SMS' };
       }
     } catch {}
   }
 
-  if (status.provider === 'webhook' && webhookUrl) {
+  if ((status.provider === 'webhook' || status.provider === 'messenger') && webhookUrl) {
     try {
       const finalUrl = webhookUrl
         .replace(/\{mobile\}/g, encodeURIComponent(mobile))
@@ -433,9 +513,15 @@ async function sendSmsOtp(mobile, otp) {
       const res = await fetch(finalUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile, otp, message: `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.` })
+        body: JSON.stringify({ mobile, otp, message: otpText, text: otpText })
       });
-      if (res.ok) return { smsSent: true, provider: 'webhook' };
+      if (res.ok) {
+        return {
+          smsSent: true,
+          provider: status.provider,
+          channel: status.provider === 'messenger' ? 'Messenger' : 'SMS / Messenger'
+        };
+      }
     } catch {}
   }
 
@@ -448,7 +534,7 @@ async function sendSmsOtp(mobile, otp) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.return === true) {
-        return { smsSent: true, provider: 'fast2sms' };
+        return { smsSent: true, provider: 'fast2sms', channel: 'SMS' };
       }
       // Fallback to Quick Transactional SMS route if DLT OTP route is not enabled on account
       const qRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
@@ -456,18 +542,18 @@ async function sendSmsOtp(mobile, otp) {
         headers: { authorization: fastKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           route: 'q',
-          message: `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`,
+          message: otpText,
           numbers: mobile
         })
       });
       const qData = await qRes.json().catch(() => ({}));
       if (qRes.ok && qData.return === true) {
-        return { smsSent: true, provider: 'fast2sms' };
+        return { smsSent: true, provider: 'fast2sms', channel: 'SMS' };
       }
     } catch {}
   }
 
-  return { smsSent: false, provider: 'none' };
+  return { smsSent: false, provider: 'none', channel: '' };
 }
 
 function isAdminRequest(req) {
@@ -2806,6 +2892,7 @@ async function handleApi(req, res, urlObj) {
         sent: true,
         smsSent: smsResult.smsSent,
         provider: smsResult.provider,
+        channel: smsResult.channel || '',
         expiresInSec,
         demoOtp: smsResult.smsSent ? undefined : otp
       });
@@ -2834,6 +2921,7 @@ async function handleApi(req, res, urlObj) {
       });
       authAttempts.delete(ip);
       const token = createStudentToken(student);
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
       recordActivity(req, isNew ? 'student_register' : 'student_login', {
         actorType: 'student',
         actorId: student.id,
@@ -2915,6 +3003,7 @@ async function handleApi(req, res, urlObj) {
       });
       authAttempts.delete(ip);
       const token = createStudentToken(student);
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
       recordActivity(req, isNew ? 'student_register' : 'student_login', {
         actorType: 'student',
         actorId: student.id,
@@ -3059,6 +3148,7 @@ async function handleApi(req, res, urlObj) {
         targetTitle: `${student.stream} (${body.plan || 'yearly'})`,
         details: body.payment_ref ? `Ref: ${String(body.payment_ref).slice(0, 60)}` : ''
       });
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
       sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
     } catch (err) {
       sendError(res, 400, err.message);
@@ -3084,6 +3174,7 @@ async function handleApi(req, res, urlObj) {
         targetTitle: `${student.stream} key redeemed`,
         details: `Code: ${String(body.code || '').slice(0, 16)}`
       });
+      supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
       sendJson(res, 200, { subscription, student: db.getStudentById(student.id) });
     } catch (err) {
       sendError(res, err.status || 400, err.message);
@@ -3296,13 +3387,19 @@ async function handleApi(req, res, urlObj) {
     if (!requirePermission(req, res, 'settings:manage')) return true;
     const body = await readJsonBody(req);
     const provider = String(body.provider || 'fast2sms').trim().toLowerCase();
-    if (['fast2sms', 'twofactor', 'webhook'].includes(provider)) {
+    if (['fast2sms', 'twofactor', 'twilio', 'whatsapp_cloud', 'telegram', 'messenger', 'webhook'].includes(provider)) {
       db.setSetting('sms_provider', provider);
     }
     const apiKey = String(body.apiKey || '').trim();
     if (apiKey) {
       if (provider === 'twofactor') {
         db.setSetting('twofactor_api_key', apiKey);
+      } else if (provider === 'twilio') {
+        db.setSetting('twilio_api_key', apiKey);
+      } else if (provider === 'whatsapp_cloud') {
+        db.setSetting('whatsapp_cloud_key', apiKey);
+      } else if (provider === 'telegram') {
+        db.setSetting('telegram_otp_key', apiKey);
       } else {
         db.setSetting('fast2sms_api_key', apiKey);
       }
@@ -3315,6 +3412,7 @@ async function handleApi(req, res, urlObj) {
       }
       db.setSetting('sms_webhook_url', wh);
     }
+    supabaseSync.scheduleDbSync(db.checkpointWal, 1000);
     sendJson(res, 200, { saved: true, ...getSmsGatewayStatus() });
     return true;
   }
@@ -4003,6 +4101,7 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
+    setTimeout(() => process.exit(0), 6000).unref();
     try {
       await supabaseSync.syncDbNow(db.checkpointWal);
     } catch {}

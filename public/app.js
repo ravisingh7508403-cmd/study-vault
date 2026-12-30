@@ -1197,10 +1197,95 @@
     return `${mm}:${ss}`;
   }
 
+  function isPhoneCallActive() {
+    try {
+      return Boolean(
+        window.StudyVoletUpdater &&
+        typeof window.StudyVoletUpdater.isCallActive === 'function' &&
+        window.StudyVoletUpdater.isCallActive()
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function acquireLiveAudioFocus() {
+    if (isPhoneCallActive()) return false;
+    try {
+      if (
+        window.StudyVoletUpdater &&
+        typeof window.StudyVoletUpdater.requestLiveAudioFocus === 'function'
+      ) {
+        return Boolean(window.StudyVoletUpdater.requestLiveAudioFocus());
+      }
+    } catch {
+      // ignore bridge error
+    }
+    return true;
+  }
+
+  function releaseLiveAudioFocus() {
+    if (liveBroadcast.active || liveWatch.sessionId) return;
+    try {
+      if (
+        window.StudyVoletUpdater &&
+        typeof window.StudyVoletUpdater.abandonLiveAudioFocus === 'function'
+      ) {
+        window.StudyVoletUpdater.abandonLiveAudioFocus();
+      }
+    } catch {
+      // ignore bridge error
+    }
+  }
+
+  function syncFloatingLiveBar() {
+    const bar = $('floatingLiveBar');
+    if (!bar) return;
+    const modeEl = $('floatingLiveMode');
+    const titleEl = $('floatingLiveTitle');
+    const timerEl = $('floatingLiveTimer');
+    const btnEl = $('floatingLiveActionBtn');
+    if (liveBroadcast.active) {
+      if (modeEl) modeEl.textContent = 'BROADCASTING';
+      if (titleEl) titleEl.textContent = ($('liveBroadcastTitle') && $('liveBroadcastTitle').textContent) || 'Live Class';
+      if (timerEl) timerEl.textContent = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
+      if (btnEl) btnEl.textContent = '⏹ End Live';
+      bar.classList.remove('hidden');
+    } else if (liveWatch.sessionId) {
+      if (modeEl) modeEl.textContent = liveWatch.isRecordingPlayback ? 'RECORDING' : 'WATCHING LIVE';
+      if (titleEl) titleEl.textContent = (liveWatch.session && liveWatch.session.title) || 'Live Class';
+      if (timerEl) timerEl.textContent = '';
+      if (btnEl) btnEl.textContent = '✕ Leave Live';
+      bar.classList.remove('hidden');
+    } else {
+      bar.classList.add('hidden');
+    }
+  }
+
+  window.__onStudyVoletCallState = (inCall, _reason) => {
+    if (!inCall) return;
+    if (liveBroadcast.active) {
+      stopInAppBroadcast(true);
+      showToast('Phone call aane par Live automatically end kar diya gaya.');
+    }
+    if (liveWatch.sessionId) {
+      closeInAppLivePlayer();
+      showToast('Phone call ke dauran Live band kar diya gaya.');
+    }
+    if (f2fState.teacherActive) {
+      endTeacherF2fCall(true);
+    }
+  };
+
   async function startInAppBroadcast(session, options = {}) {
     if (!state.isAdmin) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
       showToast('Camera/Mic live streaming is not supported on this browser.');
+      return;
+    }
+
+    if (!acquireLiveAudioFocus()) {
+      showToast('Phone call chal rahi hai! Call khatam hone ke baad hi Live start karein.');
       return;
     }
 
@@ -1271,6 +1356,17 @@
     }
     $('liveBroadcasterPreview').srcObject = mediaStream;
     $('liveBroadcasterPanel').classList.remove('hidden');
+    $('liveBroadcasterPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    syncFloatingLiveBar();
+
+    mediaStream.getAudioTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        if (liveBroadcast.active && isPhoneCallActive()) {
+          stopInAppBroadcast(true);
+          showToast('Phone call ke karan Live end ho gaya.');
+        }
+      });
+    });
 
     const recorder = new MediaRecorder(
       mediaStream,
@@ -1304,7 +1400,11 @@
     recorder.start(750);
 
     liveBroadcast.timerInterval = setInterval(() => {
-      $('liveBroadcastTimer').textContent = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
+      const dur = formatDurationMMSS(Date.now() - liveBroadcast.startedAt);
+      $('liveBroadcastTimer').textContent = dur;
+      if ($('floatingLiveTimer') && liveBroadcast.active) {
+        $('floatingLiveTimer').textContent = dur;
+      }
     }, 1000);
 
     liveBroadcast.pollInterval = setInterval(async () => {
@@ -1324,8 +1424,8 @@
     if (state.view === 'live') renderLiveView();
   }
 
-  async function stopInAppBroadcast(markRecorded = true) {
-    const sid = liveBroadcast.sessionId;
+  async function stopInAppBroadcast(markRecorded = true, fallbackSessionId = null) {
+    const sid = liveBroadcast.sessionId || fallbackSessionId;
     liveBroadcast.active = false;
     endTeacherF2fCall(false);
     if (liveBroadcast.callPollTimer) {
@@ -1359,6 +1459,8 @@
     $('liveBroadcasterPreview').srcObject = null;
     $('liveBroadcasterPanel').classList.add('hidden');
     liveBroadcast.sessionId = null;
+    releaseLiveAudioFocus();
+    syncFloatingLiveBar();
 
     await liveBroadcast.uploadChain.catch(() => {});
 
@@ -1928,6 +2030,10 @@
       showToast('Active subscription required to watch live classes.');
       return;
     }
+    if (!acquireLiveAudioFocus()) {
+      showToast('Phone call chal rahi hai! Call ke dauran Live nahi chal sakta.');
+      return;
+    }
     closeInAppLivePlayer();
     liveWatch.sessionId = session.id;
     liveWatch.session = session;
@@ -1936,6 +2042,7 @@
     liveWatch.lastSeq = -1;
     liveWatch.appendQueue = [];
     liveWatch.appending = false;
+    syncFloatingLiveBar();
 
     if ($('liveWatchBadge')) {
       $('liveWatchBadge').innerHTML = '<span class="live-dot"></span> LIVE IN-APP';
@@ -2066,11 +2173,16 @@
       showToast('Recording is not available for this session.');
       return;
     }
+    if (!acquireLiveAudioFocus()) {
+      showToast('Phone call chal rahi hai! Call ke dauran class nahi chal sakti.');
+      return;
+    }
     closeInAppLivePlayer();
     liveWatch.sessionId = session.id;
     liveWatch.session = session;
     liveWatch.isRecordingPlayback = true;
     liveWatch.aborted = false;
+    syncFloatingLiveBar();
 
     if ($('liveWatchBadge')) {
       $('liveWatchBadge').textContent = '📼 RECORDED';
@@ -2126,6 +2238,8 @@
       video.load();
     }
     $('liveWatchPanel').classList.add('hidden');
+    releaseLiveAudioFocus();
+    syncFloatingLiveBar();
   }
 
   function renderLiveView() {
@@ -2183,6 +2297,9 @@
       let primaryActionHtml = '';
       if (isThisBroadcasting) {
         primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch>🔴 Watch Live In-App</button>`;
+        if (state.isAdmin) {
+          primaryActionHtml += ` <button type="button" class="btn btn-danger btn-sm" data-lstop-live-main>⏹ End Live</button>`;
+        }
       } else if (l.recording_url) {
         primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch-rec>▶ Watch Recording</button>`;
         if (state.isAdmin) {
@@ -2241,7 +2358,11 @@
         });
         const stopBtn = card.querySelector('[data-lstop-live]');
         if (stopBtn) {
-          stopBtn.addEventListener('click', () => stopInAppBroadcast(true));
+          stopBtn.addEventListener('click', () => stopInAppBroadcast(true, l.id));
+        }
+        const stopMainBtn = card.querySelector('[data-lstop-live-main]');
+        if (stopMainBtn) {
+          stopMainBtn.addEventListener('click', () => stopInAppBroadcast(true, l.id));
         }
         card.querySelector('[data-ledit]').addEventListener('click', () => openLiveModal(l));
         card.querySelector('[data-ldel]').addEventListener('click', async () => {
@@ -3327,6 +3448,10 @@
     lastAdminActivityTs = now;
     if (adminIdleTimer) clearTimeout(adminIdleTimer);
     adminIdleTimer = setTimeout(() => {
+      if (liveBroadcast.active) {
+        resetAdminAutoLockTimer();
+        return;
+      }
       lockAndLogoutAdmin('Admin Panel auto-hidden & locked due to inactivity');
     }, ADMIN_IDLE_TIMEOUT_MS);
   }
@@ -3989,7 +4114,7 @@
         body: JSON.stringify({ mobile, stream })
       });
       statusBox.textContent = res.smsSent
-        ? '📲 OTP aapke mobile number par SMS se bhej diya gaya hai (5 min valid).'
+        ? `📲 OTP aapke ${res.channel || 'mobile / messenger'} par bhej diya gaya hai (5 min valid).`
         : `📲 Verification OTP: ${res.demoOtp} (5 min valid) — Neeche yahi OTP dalein.`;
       statusBox.classList.remove('hidden');
       $('stuOtpCodeInput').focus();
@@ -4864,6 +4989,9 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       });
     }
     $('liveStopBroadcastBtn').addEventListener('click', () => stopInAppBroadcast(true));
+    if ($('liveStopBroadcastTopBtn')) {
+      $('liveStopBroadcastTopBtn').addEventListener('click', () => stopInAppBroadcast(true));
+    }
     $('liveReconnectBtn').addEventListener('click', () => {
       if (liveWatch.session) {
         if (liveWatch.isRecordingPlayback) openRecordedLivePlayer(liveWatch.session);
@@ -4871,6 +4999,18 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       }
     });
     $('liveCloseWatchBtn').addEventListener('click', closeInAppLivePlayer);
+    if ($('liveCloseWatchTopBtn')) {
+      $('liveCloseWatchTopBtn').addEventListener('click', closeInAppLivePlayer);
+    }
+    if ($('floatingLiveActionBtn')) {
+      $('floatingLiveActionBtn').addEventListener('click', () => {
+        if (liveBroadcast.active) {
+          stopInAppBroadcast(true);
+        } else if (liveWatch.sessionId) {
+          closeInAppLivePlayer();
+        }
+      });
+    }
     $('addVideoBtn').addEventListener('click', () => openVideoModal());
     $('openAdminPanelBtn').addEventListener('click', () => openAdminPanel('overview'));
     $('openQuickAdminBtn').addEventListener('click', () => openAdminPanel('content'));
@@ -4894,6 +5034,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       if (document.hidden) {
         if (adminBgTimer) clearTimeout(adminBgTimer);
         adminBgTimer = setTimeout(() => {
+          if (liveBroadcast.active) return;
           lockAndLogoutAdmin('Admin mode auto-locked & logged out');
         }, ADMIN_BG_LOCK_MS);
       } else {

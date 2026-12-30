@@ -2918,6 +2918,35 @@ body:not(.dark) .admin-table tbody tr {
   flex-wrap: wrap;
   margin-top: 12px;
 }
+.floating-live-bar {
+  position: fixed;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(20, 24, 31, 0.96);
+  border: 1px solid rgba(255, 92, 92, 0.55);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  max-width: calc(100vw - 24px);
+  backdrop-filter: blur(10px);
+}
+.floating-live-title {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+@media (min-width: 860px) {
+  .floating-live-bar {
+    bottom: 20px;
+  }
+}
 
 /* Face-to-Face Video Call UI */
 .f2f-requests-bar {

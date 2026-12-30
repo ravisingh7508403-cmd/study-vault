@@ -387,9 +387,10 @@
             <span id="liveRecordBadge" class="live-pill live">⏺ REC</span>
             <strong id="liveBroadcastTitle">Live Class</strong>
           </div>
-          <div style="display:flex;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span id="liveBroadcastViewers" class="muted-text">👁 0 watching</span>
             <span id="liveBroadcastTimer" class="muted-text">00:00</span>
+            <button type="button" id="liveStopBroadcastTopBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
           </div>
         </div>
         <div class="live-video-wrap">
@@ -421,9 +422,10 @@
             <span id="liveWatchBadge" class="live-pill live"><span class="live-dot"></span> LIVE IN-APP</span>
             <strong id="liveWatchTitle">Live Class</strong>
           </div>
-          <div style="display:flex;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span id="liveWatchViewers" class="muted-text">👁 0 watching</span>
             <span id="liveWatchStatus" class="muted-text">Connecting...</span>
+            <button type="button" id="liveCloseWatchTopBtn" class="btn btn-danger btn-sm">✕ Leave Live</button>
           </div>
         </div>
         <div class="live-video-wrap">
@@ -1231,16 +1233,20 @@
             </p>
             <div class="form-row two-col" style="margin-top:10px">
               <label class="field">
-                <span>SMS Provider</span>
+                <span>OTP Delivery Provider (SMS / Messenger)</span>
                 <select id="smsProviderSelect">
-                  <option value="fast2sms">Fast2SMS (India)</option>
-                  <option value="twofactor">2Factor.in (OTP)</option>
-                  <option value="webhook">Custom SMS Webhook</option>
+                  <option value="fast2sms">Fast2SMS (SMS - Messages app)</option>
+                  <option value="twofactor">2Factor.in (SMS - Messages app)</option>
+                  <option value="twilio">Twilio (SMS / WhatsApp)</option>
+                  <option value="whatsapp_cloud">WhatsApp Cloud API (Meta)</option>
+                  <option value="telegram">Telegram Bot Messenger</option>
+                  <option value="messenger">Messenger / Webhook Relay</option>
+                  <option value="webhook">Custom SMS / Messenger Webhook</option>
                 </select>
               </label>
               <label class="field">
-                <span>API Key (leave blank to keep existing)</span>
-                <input id="smsApiKeyInput" type="password" placeholder="Paste Fast2SMS / 2Factor API key">
+                <span>API Key / Credentials (leave blank to keep existing)</span>
+                <input id="smsApiKeyInput" type="password" placeholder="Key (Twilio: SID:TOKEN:FROM | WA: TOKEN|PHONE_ID | TG: BOT|CHAT)">
               </label>
             </div>
             <label class="field" id="smsWebhookField">
@@ -1827,6 +1833,14 @@
       <button type="button" id="liveAlertJoinBtn" class="btn btn-primary btn-sm">🎥 Join Live Now</button>
       <button type="button" id="liveAlertLaterBtn" class="btn btn-ghost btn-sm">Later</button>
     </div>
+  </div>
+
+  <!-- Persistent Floating Live Bar -->
+  <div id="floatingLiveBar" class="floating-live-bar hidden" role="region" aria-label="Active Live Control">
+    <span class="live-pill live"><span class="live-dot"></span> <span id="floatingLiveMode">LIVE</span></span>
+    <strong id="floatingLiveTitle" class="floating-live-title">Live Class</strong>
+    <span id="floatingLiveTimer" class="muted-text"></span>
+    <button type="button" id="floatingLiveActionBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>
