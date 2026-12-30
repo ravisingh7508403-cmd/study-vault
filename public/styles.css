@@ -3077,3 +3077,27 @@ body:not(.dark) .admin-table tbody tr {
   gap: 8px;
   align-items: center;
 }
+
+/* OTP Security Captcha with Auto-Refresh */
+.otp-captcha-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+#otpCaptchaCanvas {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: block;
+}
+
+.otp-captcha-timer {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-left: auto;
+  white-space: nowrap;
+}

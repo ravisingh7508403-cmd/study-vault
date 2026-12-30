@@ -833,6 +833,15 @@
             <button type="button" id="sendOtpBtn" class="btn btn-primary btn-sm">Send OTP</button>
           </div>
         </label>
+        <label class="field">
+          <span>Security Captcha *</span>
+          <div class="otp-captcha-box">
+            <canvas id="otpCaptchaCanvas" width="136" height="38" aria-label="Security Captcha"></canvas>
+            <button type="button" id="refreshOtpCaptchaBtn" class="btn btn-ghost btn-sm" title="Refresh Captcha">↻</button>
+            <span id="otpCaptchaTimer" class="otp-captcha-timer">Auto: 45s</span>
+          </div>
+          <input id="stuOtpCaptchaInput" type="text" maxlength="6" autocomplete="off" placeholder="Upar dikha captcha code dalein">
+        </label>
         <div id="otpStatusBox" class="admin-reply-box hidden" style="font-weight:700"></div>
         <div id="firebaseRecaptchaContainer"></div>
         <label class="field">

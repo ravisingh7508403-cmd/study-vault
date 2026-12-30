@@ -4019,6 +4019,111 @@
     }
   }
 
+  const OTP_CAPTCHA_TTL_SEC = 45;
+  const otpCaptchaState = {
+    code: '',
+    secondsLeft: OTP_CAPTCHA_TTL_SEC,
+    timerId: null
+  };
+
+  function generateOtpCaptchaCode(length = 5) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < length; i += 1) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
+  }
+
+  function updateOtpCaptchaTimerLabel() {
+    const timerEl = $('otpCaptchaTimer');
+    if (timerEl) {
+      timerEl.textContent = `Auto: ${otpCaptchaState.secondsLeft}s`;
+    }
+  }
+
+  function renderOtpCaptcha() {
+    const canvas = $('otpCaptchaCanvas');
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < 4; i += 1) {
+      ctx.strokeStyle = `rgba(148, 163, 184, ${0.25 + Math.random() * 0.25})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(Math.random() * w, Math.random() * h);
+      ctx.lineTo(Math.random() * w, Math.random() * h);
+      ctx.stroke();
+    }
+
+    const chars = otpCaptchaState.code.split('');
+    const palette = ['#f8fafc', '#93c5fd', '#fcd34d', '#86efac', '#f9a8d4'];
+    const step = (w - 20) / Math.max(chars.length, 1);
+    chars.forEach((ch, idx) => {
+      ctx.save();
+      const x = 14 + idx * step + (Math.random() * 4 - 2);
+      const y = h / 2 + (Math.random() * 6 - 3);
+      ctx.translate(x, y);
+      ctx.rotate((Math.random() - 0.5) * 0.42);
+      ctx.font = 'bold 21px monospace';
+      ctx.fillStyle = palette[idx % palette.length];
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+    });
+
+    for (let i = 0; i < 18; i += 1) {
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5);
+    }
+    updateOtpCaptchaTimerLabel();
+  }
+
+  function refreshOtpCaptcha(clearInput = true) {
+    otpCaptchaState.code = generateOtpCaptchaCode(5);
+    otpCaptchaState.secondsLeft = OTP_CAPTCHA_TTL_SEC;
+    renderOtpCaptcha();
+    if (clearInput && $('stuOtpCaptchaInput')) {
+      $('stuOtpCaptchaInput').value = '';
+    }
+  }
+
+  function stopOtpCaptchaAutoRefresh() {
+    if (otpCaptchaState.timerId) {
+      clearInterval(otpCaptchaState.timerId);
+      otpCaptchaState.timerId = null;
+    }
+  }
+
+  function startOtpCaptchaAutoRefresh() {
+    stopOtpCaptchaAutoRefresh();
+    if (!otpCaptchaState.code) {
+      refreshOtpCaptcha(false);
+    } else {
+      renderOtpCaptcha();
+    }
+    otpCaptchaState.timerId = setInterval(() => {
+      const modal = $('studentLoginModal');
+      const form = $('studentOtpForm');
+      if (!modal || modal.classList.contains('hidden') || !form || form.classList.contains('hidden')) {
+        stopOtpCaptchaAutoRefresh();
+        return;
+      }
+      otpCaptchaState.secondsLeft -= 1;
+      if (otpCaptchaState.secondsLeft <= 0) {
+        refreshOtpCaptcha(true);
+      } else {
+        updateOtpCaptchaTimerLabel();
+      }
+    }, 1000);
+  }
+
   function switchStudentAuthTab(tabName) {
     stopBotPoll();
     document.querySelectorAll('#studentAuthTabs .tab').forEach((t) => {
@@ -4032,6 +4137,12 @@
     $('studentOtpError').classList.add('hidden');
     if ($('studentEmailError')) $('studentEmailError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
+    if (tabName === 'otp') {
+      refreshOtpCaptcha(true);
+      startOtpCaptchaAutoRefresh();
+    } else {
+      stopOtpCaptchaAutoRefresh();
+    }
   }
 
   function openStudentBranchLogin(streamId) {
@@ -4062,11 +4173,12 @@
     $('stuBotPassInput').value = '';
     $('stuOtpCodeInput').value = '';
     $('stuOtpSetPassInput').value = '';
+    if ($('stuOtpCaptchaInput')) $('stuOtpCaptchaInput').value = '';
     $('stuPinInput').value = '';
 
     const botDefault = !(state.settings && state.settings.bot_enabled === false);
-    switchStudentAuthTab(botDefault ? 'bot' : 'otp');
     $('studentLoginModal').classList.remove('hidden');
+    switchStudentAuthTab(botDefault ? 'bot' : 'otp');
     if (botDefault) {
       if (!savedMob) $('stuBotMobileInput').focus();
       else $('stuBotNameInput').focus();
@@ -4184,6 +4296,16 @@
     statusBox.classList.add('hidden');
     const mobile = $('stuOtpMobileInput').value.trim();
     const stream = $('stuStreamInput').value;
+    const captchaInput = $('stuOtpCaptchaInput');
+    const enteredCaptcha = captchaInput ? captchaInput.value.trim().toUpperCase() : '';
+    if (!otpCaptchaState.code || enteredCaptcha !== otpCaptchaState.code) {
+      errEl.textContent = '❌ Captcha galat hai ya expire ho gaya. Naya captcha dalein.';
+      errEl.classList.remove('hidden');
+      refreshOtpCaptcha(true);
+      if (captchaInput) captchaInput.focus();
+      return;
+    }
+
     const btn = $('sendOtpBtn');
     btn.disabled = true;
     btn.textContent = 'Sending...';
@@ -4204,6 +4326,7 @@
         );
         statusBox.textContent = `📲 Real OTP aapke mobile (${e164}) par Firebase SMS se bhej diya gaya hai.`;
         statusBox.classList.remove('hidden');
+        refreshOtpCaptcha(true);
         $('stuOtpCodeInput').focus();
         return;
       }
@@ -4217,6 +4340,7 @@
         ? `📲 OTP aapke ${res.channel || 'mobile / messenger'} par bhej diya gaya hai (5 min valid).`
         : `📲 Verification OTP: ${res.demoOtp} (5 min valid) — Neeche yahi OTP dalein.`;
       statusBox.classList.remove('hidden');
+      refreshOtpCaptcha(true);
       $('stuOtpCodeInput').focus();
     } catch (err) {
       if (firebaseAuthState.recaptchaVerifier) {
@@ -4240,6 +4364,7 @@
     state.videoBranchFilter = 'all';
     state.teacherSectionFilter = student.stream;
     $('studentLoginModal').classList.add('hidden');
+    stopOtpCaptchaAutoRefresh();
     updateStudentUI();
 
     await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
@@ -5594,6 +5719,13 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     });
     $('studentBotForm').addEventListener('submit', handleStudentBotSubmit);
     $('sendOtpBtn').addEventListener('click', handleSendOtp);
+    if ($('refreshOtpCaptchaBtn')) {
+      $('refreshOtpCaptchaBtn').addEventListener('click', () => {
+        refreshOtpCaptcha(true);
+        startOtpCaptchaAutoRefresh();
+        if ($('stuOtpCaptchaInput')) $('stuOtpCaptchaInput').focus();
+      });
+    }
     $('studentOtpForm').addEventListener('submit', handleStudentOtpSubmit);
     if ($('studentEmailForm')) {
       $('studentEmailForm').addEventListener('submit', (e) => {
