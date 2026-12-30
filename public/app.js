@@ -700,7 +700,7 @@
     renderSubjects();
 
     const titles = {
-      home: '🏠 Ravi Classes Dashboard',
+      home: 'Welcome to Ravi Classes!',
       batches: '📚 Batches & Classroom',
       dpp: '✍️ Daily Practice Problems (DPP) & Tests',
       doubts: '🤖 Doubts, Chat & Mentors',
@@ -7083,6 +7083,12 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       ? `Welcome back, ${escapeHtml(state.student.name)}!`
       : 'Welcome to Ravi Classes!';
 
+    if ($('currentViewTitle')) {
+      $('currentViewTitle').textContent = state.student
+        ? `Welcome back, ${state.student.name}!`
+        : 'Welcome to Ravi Classes!';
+    }
+
     const subStatusLine = state.student
       ? (state.student.hasActiveSubscription
           ? `✅ Active Pass: ${meta.name}`
@@ -7130,15 +7136,15 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       <div class="sv-hero">
         <div>
           <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
-          <h3>${studentGreeting}</h3>
           <p>${subStatusLine}</p>
         </div>
-        <div class="sv-hero-metrics">
-          <div class="sv-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
-          <div class="sv-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
-          <div class="sv-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
-          <div class="sv-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
-        </div>
+      </div>
+
+      <div class="sv-hero-metrics">
+        <div class="sv-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
+        <div class="sv-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
+        <div class="sv-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
+        <div class="sv-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
       </div>
 
       <div class="sv-section-title"><span>🎓 My Batches</span><button type="button" class="text-btn" data-home-go="batches">See All →</button></div>
