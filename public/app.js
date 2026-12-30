@@ -4896,6 +4896,44 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     list.scrollTop = list.scrollHeight;
   }
 
+  const ecoAiPendingCallbacks = new Map();
+  let ecoAiSeq = 0;
+
+  window.__svEcoAiResolve = (requestId, payload) => {
+    const entry = ecoAiPendingCallbacks.get(requestId);
+    if (!entry) return;
+    ecoAiPendingCallbacks.delete(requestId);
+    clearTimeout(entry.timer);
+    entry.resolve(payload);
+  };
+
+  function askLocalEcoTeacherBridge(streamLabel, question, history) {
+    if (!window.StudyVoletEcoAi || typeof window.StudyVoletEcoAi.ask !== 'function') {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      ecoAiSeq += 1;
+      const reqId = `eco_${Date.now()}_${ecoAiSeq}`;
+      const timer = setTimeout(() => {
+        ecoAiPendingCallbacks.delete(reqId);
+        resolve(null);
+      }, 26000);
+      ecoAiPendingCallbacks.set(reqId, { resolve, timer });
+      try {
+        window.StudyVoletEcoAi.ask(
+          reqId,
+          String(streamLabel || 'General Studies'),
+          String(question || ''),
+          JSON.stringify(Array.isArray(history) ? history.slice(-6) : [])
+        );
+      } catch {
+        clearTimeout(timer);
+        ecoAiPendingCallbacks.delete(reqId);
+        resolve(null);
+      }
+    });
+  }
+
   async function askAiQuestion(questionText, overrideMode = null) {
     const q = String(questionText || '').trim();
     if (!q) return;
@@ -4912,6 +4950,33 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     btn.disabled = true;
     btn.textContent = 'Thinking...';
     try {
+      if (modeToUse === 'eco-teacher' && window.StudyVoletEcoAi) {
+        const secEl = $('aiSectionSelect');
+        const streamLabel = (secEl && secEl.options && secEl.selectedIndex >= 0)
+          ? secEl.options[secEl.selectedIndex].text
+          : (secEl ? secEl.value : 'General Studies');
+        const localEco = await askLocalEcoTeacherBridge(streamLabel, q, historyToSend);
+        if (localEco && localEco.ok && localEco.text) {
+          state.aiQuizContext = null;
+          updateAiStatusBadge({
+            liveAiEnabled: true,
+            provider: 'eco-teacher',
+            model: localEco.model || 'qwen2.5-coder:1.5b'
+          });
+          state.aiHistory.push({
+            role: 'ai',
+            provider: 'eco-teacher',
+            text: localEco.text,
+            suggestions: [],
+            quiz: null
+          });
+          if (state.aiHistory.length > 40) state.aiHistory = state.aiHistory.slice(-40);
+          saveAiHistory();
+          renderAiMessages();
+          return;
+        }
+      }
+
       const res = await api('/api/ai/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

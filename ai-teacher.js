@@ -1604,10 +1604,16 @@ async function askAiTeacher(question, section = 'general', history = [], options
   } else if (intent === 'suggestions') {
     parts.push(buildSuggestionsReply(ctx, catalog));
   } else {
-    // Topic knowledge base match
+    // Topic knowledge base match (use word boundaries for short ASCII tokens like 'ph', 'ac', 'si')
     const lower = cleanQ.toLowerCase();
+    const matchesGuideKw = (kw) => {
+      if (kw.length <= 3 && /^[a-z0-9]+$/i.test(kw)) {
+        return new RegExp(`\\b${kw}\\b`, 'i').test(lower);
+      }
+      return lower.includes(kw);
+    };
     for (const guide of TOPIC_GUIDES) {
-      if (guide.keywords.some((kw) => lower.includes(kw))) {
+      if (guide.keywords.some(matchesGuideKw)) {
         parts.push(guide.answer);
         matchedTopic = guide.topic;
         break;

@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "2.3.1",
+  "versionCode": 7,
+  "versionName": "2.3.2",
   "apkUrl": "/StudyVolet.apk",
-  "notes": "Fix Google Sign-In redirect returning back into the Android app instead of getting stuck in external browser."
+  "notes": "Add local Eco AI Teacher Mode bridge inside StudyVolet Android app (zero personal data)."
 }
