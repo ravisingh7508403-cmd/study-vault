@@ -382,10 +382,10 @@ function recordActivity(req, action, opts = {}) {
 }
 
 function getFirebaseConfig() {
-  const apiKey = process.env.FIREBASE_WEB_API_KEY || db.getSetting('firebase_api_key') || '';
-  const authDomain = process.env.FIREBASE_AUTH_DOMAIN || db.getSetting('firebase_auth_domain') || '';
-  const projectId = process.env.FIREBASE_PROJECT_ID || db.getSetting('firebase_project_id') || '';
-  const appId = process.env.FIREBASE_APP_ID || db.getSetting('firebase_app_id') || '';
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || db.getSetting('firebase_api_key') || 'AIzaSyAuXlWozStBKKScU_9n0UMpjv_TGOB3MAk';
+  const authDomain = process.env.FIREBASE_AUTH_DOMAIN || db.getSetting('firebase_auth_domain') || 'study-volet.firebaseapp.com';
+  const projectId = process.env.FIREBASE_PROJECT_ID || db.getSetting('firebase_project_id') || 'study-volet';
+  const appId = process.env.FIREBASE_APP_ID || db.getSetting('firebase_app_id') || '1:299486772032:web:338144d0359530fd3618a5';
   const enabled = Boolean(apiKey && projectId);
   return {
     enabled,
