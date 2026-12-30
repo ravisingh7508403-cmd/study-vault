@@ -19,9 +19,9 @@
   --glow-amber-soft: rgba(34, 211, 238, 0.14);
 
   /* Text */
-  --text: #f8fafc;
-  --text-muted: #94a3b8;
-  --text-on-light: #0b1120;
+  --text: #f1f5f9;
+  --text-muted: #cbd5e1;
+  --text-on-light: #f1f5f9;
 
   /* Subtle Cyan Borders */
   --border: rgba(34, 211, 238, 0.24);
@@ -446,7 +446,7 @@ body:not(.dark) .btn-ghost {
 
 .nav-item.active .badge {
   background: var(--primary-accent);
-  color: var(--text-on-light);
+  color: #0b1120;
   border-color: transparent;
   box-shadow: 0 0 8px var(--glow-blue);
 }
@@ -681,9 +681,9 @@ body:not(.dark) .btn-ghost {
 select.select-compact,
 .goal-pill-select,
 .status-select {
-  background: linear-gradient(180deg, var(--taupe-1) 0%, var(--taupe-2) 100%);
-  color: var(--text-on-light);
-  border: 1px solid rgba(245, 214, 158, 0.45);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f1f5f9;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 6px 12px;
   font-size: 0.84rem;
@@ -698,24 +698,24 @@ select.select-compact,
 .select-compact:focus,
 .goal-pill-select:focus,
 .status-select:focus {
-  border-color: var(--glow-amber);
-  box-shadow: 0 0 0 3px rgba(245, 214, 158, 0.32), 0 0 14px var(--glow-amber);
+  border-color: var(--primary-accent);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.25);
 }
 
 .select-compact option,
 .goal-pill-select option,
 .status-select option,
 .field select option {
-  background: #6c665d;
-  color: #f1f3f5;
+  background: #0f172a;
+  color: #f1f5f9;
 }
 
 .select-compact option:checked,
 .select-compact option:hover,
 .goal-pill-select option:checked,
 .field select option:checked {
-  background: #f5d69e;
-  color: #1f2329;
+  background: #22d3ee;
+  color: #0b1120;
 }
 
 /* Material Cards */
@@ -917,17 +917,20 @@ body:not(.dark) .material-card {
 }
 
 .modal-card {
-  background: rgba(241, 243, 245, 0.96);
+  background: rgba(15, 23, 42, 0.94);
   backdrop-filter: blur(14px);
-  color: #1f2329;
-  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f1f5f9;
+  border: 1.5px solid rgba(34, 211, 238, 0.3);
   border-radius: var(--radius-lg);
   width: 100%;
   max-height: 92vh;
   overflow-y: auto;
   box-shadow: var(--shadow-3);
-  --surface: rgba(255, 255, 255, 0.85);
-  --surface-2: #e4e8ee;
+  --surface: rgba(15, 23, 42, 0.82);
+  --surface-2: rgba(30, 41, 59, 0.88);
+  --text: #f1f5f9;
+  --text-muted: #cbd5e1;
   --border: rgba(31, 35, 41, 0.14);
   --text: #1f2329;
   --text-muted: #555e6b;
@@ -1039,10 +1042,10 @@ body:not(.dark) .material-card {
 }
 
 .field select {
-  background: linear-gradient(180deg, var(--taupe-1) 0%, var(--taupe-2) 100%);
-  color: var(--text-on-light);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f1f5f9;
   font-weight: 600;
-  border-color: rgba(245, 214, 158, 0.4);
+  border-color: var(--border);
   box-shadow: var(--shadow-1);
 }
 
@@ -1168,9 +1171,15 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .form-error {
-  color: var(--danger);
-  font-size: 0.86rem;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.45;
+  word-break: break-word;
 }
 
 .modal-footer {
@@ -1452,21 +1461,26 @@ input[type="range"]::-webkit-slider-thumb {
 
 .toast {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  bottom: 82px;
+  right: 16px;
+  left: 16px;
+  max-width: 440px;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  background: rgba(248, 241, 227, 0.95);
+  background: rgba(15, 23, 42, 0.95);
   backdrop-filter: blur(12px);
-  color: #1f2329;
-  border: 1px solid rgba(245, 214, 158, 0.8);
-  padding: 11px 18px;
+  -webkit-backdrop-filter: blur(12px);
+  color: #f1f5f9;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  padding: 11px 16px;
   border-radius: var(--radius-md);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
-  z-index: 100;
-  box-shadow: 0 0 24px rgba(245, 214, 158, 0.45), var(--shadow-3);
+  line-height: 1.4;
+  z-index: 1250;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
 .toast::before {
