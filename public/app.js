@@ -1282,7 +1282,7 @@
     const isTeacher = canBroadcastLive();
     const activeServer = getActiveServerBroadcastSession();
     const isLiveNow = Boolean(liveBroadcast.active || activeServer);
-    const liveList = (state.liveSessions || []).filter((s) => s && s.is_broadcasting);
+    const liveList = (state.liveSessions || []).filter((s) => s && (s.is_broadcasting || s.status === 'live'));
 
     if ($('hubGoLiveBtn')) $('hubGoLiveBtn').classList.toggle('hidden', !isTeacher);
     if ($('hubCancelLiveBtn')) $('hubCancelLiveBtn').classList.toggle('hidden', !isTeacher);
@@ -1307,12 +1307,21 @@
         studentStrip.classList.remove('hidden');
         if (liveList.length > 0) {
           const top = liveList[0];
+          const extUrl = safeUrl(top.stream_url || '');
+          const btnHtml = top.is_broadcasting
+            ? `<button type="button" id="hubStudentWatchBtn" class="btn btn-primary btn-sm">▶ Watch Live Now</button>`
+            : (extUrl
+                ? `<a href="${escapeHtml(extUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">🔴 Join Live Link ↗</a>`
+                : `<button type="button" id="hubStudentWatchBtn" class="btn btn-primary btn-sm">🔴 View Live</button>`);
           studentStrip.innerHTML = `
-            <div><strong>🔴 ${escapeHtml(top.title)}</strong> <span class="muted-text">(${Number(top.viewer_count || 0)} watching)</span></div>
-            <button type="button" id="hubStudentWatchBtn" class="btn btn-primary btn-sm">▶ Watch Live Now</button>
+            <div><strong>🔴 ${escapeHtml(top.title)}</strong> <span class="muted-text">${top.is_broadcasting ? `(${Number(top.viewer_count || 0)} watching)` : '(External Live Link)'}</span></div>
+            ${btnHtml}
           `;
           if ($('hubStudentWatchBtn')) {
-            $('hubStudentWatchBtn').addEventListener('click', () => openInAppLivePlayer(top));
+            $('hubStudentWatchBtn').addEventListener('click', () => {
+              if (top.is_broadcasting) openInAppLivePlayer(top);
+              else showToast('Teacher is connecting live...');
+            });
           }
         } else {
           const recCount = (state.liveSessions || []).filter((s) => s && s.recording_url).length;
@@ -6084,6 +6093,9 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         selectView('live');
         if (liveAlertSession && liveAlertSession.is_broadcasting) {
           openInAppLivePlayer(liveAlertSession);
+        } else if (liveAlertSession && liveAlertSession.stream_url) {
+          const ext = safeUrl(liveAlertSession.stream_url);
+          if (ext) window.open(ext, '_blank', 'noopener,noreferrer');
         }
       });
     }
@@ -7171,6 +7183,11 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           <span class="muted-text" style="font-size:0.8rem;">24×7 AI Guru &amp; Chat</span>
         </button>
       </div>
+
+      ${liveCards ? `
+        <div class="sv-section-title"><span>🔴 Live Classes &amp; Links</span><button type="button" class="text-btn" data-home-go="live">Join Live →</button></div>
+        <div class="sv-quick-grid">${liveCards}</div>
+      ` : ''}
 
       ${(continueReadingHtml || topVideos) ? `
         <div class="sv-section-title"><span>▶️ Continue Watching &amp; Reading</span><button type="button" class="text-btn" data-home-go="all">Library →</button></div>
