@@ -1526,11 +1526,15 @@
       if (!liveBroadcast.active) return;
       try {
         const st = await api(`/api/live/${session.id}/stream/status`);
-        $('liveBroadcastViewers').textContent = `👁 ${st.viewers || 0} watching`;
+        const countText = `👁 ${st.viewers || 0} Students`;
+        $('liveBroadcastViewers').textContent = countText;
+        if ($('liveBroadcastViewerBadge')) $('liveBroadcastViewerBadge').textContent = countText;
+        renderLivePollOverlay($('teacherPollOverlay'), st.poll, session.id, true);
+        renderLiveCommentsList($('teacherLiveCommentsList'), $('teacherLiveCommentCount'), st.comments || []);
       } catch {
         // ignore transient poll error
       }
-    }, 4000);
+    }, 3000);
 
     startTeacherF2fPoll(session.id);
 
@@ -2425,14 +2429,147 @@
       if (!liveWatch.sessionId || liveWatch.isRecordingPlayback) return;
       try {
         const st = await api(`/api/live/${session.id}/stream/status`);
-        $('liveWatchViewers').textContent = `👁 ${st.viewers || 0} watching`;
+        const countText = `👁 ${st.viewers || 0} Students`;
+        $('liveWatchViewers').textContent = countText;
+        if ($('liveWatchViewerBadge')) $('liveWatchViewerBadge').textContent = countText;
+        renderLivePollOverlay($('studentPollOverlay'), st.poll, session.id, false);
+        renderLiveCommentsList($('studentLiveCommentsList'), $('studentLiveCommentCount'), st.comments || []);
         if (!st.active) {
           $('liveWatchStatus').textContent = 'Live class ended';
         }
       } catch {
         // ignore
       }
-    }, 4000);
+    }, 3000);
+  }
+
+  function renderLivePollOverlay(container, poll, sessionId, isTeacher) {
+    if (!container) return;
+    if (!poll || !poll.active) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      if (isTeacher && $('livePollCloseActiveBtn')) $('livePollCloseActiveBtn').classList.add('hidden');
+      return;
+    }
+    if (isTeacher && $('livePollCloseActiveBtn')) $('livePollCloseActiveBtn').classList.remove('hidden');
+
+    const total = poll.totalVotes || 0;
+    const hasVoted = poll.votedIndex !== null && poll.votedIndex !== undefined;
+    container.innerHTML = `
+      <div class="live-poll-q">
+        <span>📊 ${escapeHtml(poll.question)}</span>
+        <span class="muted-text" style="font-size:0.75rem">${total} votes</span>
+      </div>
+      <div class="live-poll-options">
+        ${poll.options.map((opt, idx) => {
+          const pct = total > 0 ? Math.round(((opt.votes || 0) / total) * 100) : 0;
+          const isVoted = hasVoted && Number(poll.votedIndex) === idx;
+          const isCorrect = (isTeacher || hasVoted) && poll.correctIndex === idx;
+          const cls = `live-poll-opt-btn${isVoted ? ' voted' : ''}${isCorrect ? ' correct' : ''}`;
+          const rightText = (isTeacher || hasVoted) ? `${pct}% (${opt.votes || 0})` : 'Tap';
+          const textLabel = opt.text && opt.text !== opt.label ? `${opt.label}: ${opt.text}` : opt.label;
+          return `<button type="button" class="${cls}" data-poll-opt="${idx}"><span>${escapeHtml(textLabel)}</span><span>${rightText}</span></button>`;
+        }).join('')}
+      </div>
+    `;
+    container.classList.remove('hidden');
+    if (!isTeacher) {
+      container.querySelectorAll('[data-poll-opt]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (hasVoted) return;
+          try {
+            const res = await api(`/api/live/${sessionId}/poll/vote`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ optionIndex: Number(btn.dataset.pollOpt) })
+            });
+            renderLivePollOverlay(container, res.poll, sessionId, false);
+            showToast('Vote recorded!');
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    }
+  }
+
+  function renderLiveCommentsList(listEl, countEl, comments) {
+    if (!listEl) return;
+    const arr = Array.isArray(comments) ? comments : [];
+    if (countEl) countEl.textContent = `${arr.length} comment${arr.length === 1 ? '' : 's'}`;
+    const wasNearBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 40;
+    listEl.innerHTML = arr.length === 0
+      ? '<div class="muted-text" style="font-size:0.8rem">Abhi koi comment nahi hai. Apna doubt poochhein!</div>'
+      : arr.map((c) => `
+          <div class="live-comment-item ${c.role === 'teacher' ? 'teacher' : ''}">
+            <strong>${escapeHtml(c.author || 'Student')}:</strong> ${escapeHtml(c.text || '')}
+          </div>
+        `).join('');
+    if (wasNearBottom || arr.length <= 3) {
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+  }
+
+  async function submitLiveComment(sessionId, inputEl, listEl, countEl) {
+    if (!sessionId || !inputEl) return;
+    const text = inputEl.value.trim();
+    if (!text) return;
+    inputEl.value = '';
+    try {
+      const res = await api(`/api/live/${sessionId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      renderLiveCommentsList(listEl, countEl, res.comments || []);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function inviteStudentsToLive() {
+    const sid = liveBroadcast.sessionId || (getActiveServerBroadcastSession() && getActiveServerBroadcastSession().id);
+    if (!sid) {
+      showToast('Pehle Live class start karein.');
+      return;
+    }
+    const url = `${window.location.origin}/?live=${sid}`;
+    const title = ($('liveBroadcastTitle') && $('liveBroadcastTitle').textContent) || 'StudyVolet Live Class';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text: `🔴 Join Live Class now: ${title}`, url });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url).catch(() => {});
+    }
+    showToast(`📨 Invite link copied: ${url}`);
+  }
+
+  async function enterLandscapeFullscreen(stageEl) {
+    if (!stageEl) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        if (screen.orientation && screen.orientation.unlock) {
+          try { screen.orientation.unlock(); } catch {}
+        }
+        return;
+      }
+      if (stageEl.requestFullscreen) {
+        await stageEl.requestFullscreen();
+      } else if (stageEl.webkitRequestFullscreen) {
+        stageEl.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {
+      showToast('Fullscreen rotate is device browser par limited hai.');
+    }
   }
 
   function openRecordedLivePlayer(session) {
@@ -2575,6 +2712,7 @@
         primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-lwatch-rec>▶ Watch Recording</button>`;
         if (state.isAdmin) {
           primaryActionHtml += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(l.recording_url)}?download=1" download>⬇ Save Video</a>`;
+          primaryActionHtml += ` <button type="button" class="btn btn-danger btn-sm" data-ldel-rec>🗑 Delete Recording</button>`;
         }
       } else if (cleanUrl) {
         primaryActionHtml = `<a class="btn btn-primary btn-sm" href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${l.status === 'live' ? '🔴 Join Live Class ↗' : 'Open Class Link ↗'}</a>`;
@@ -2621,6 +2759,20 @@
       const watchRecBtn = card.querySelector('[data-lwatch-rec]');
       if (watchRecBtn) {
         watchRecBtn.addEventListener('click', () => openRecordedLivePlayer(l));
+      }
+      const delRecBtn = card.querySelector('[data-ldel-rec]');
+      if (delRecBtn && state.isAdmin) {
+        delRecBtn.addEventListener('click', async () => {
+          if (!confirm(`Delete recorded video for "${l.title}"?`)) return;
+          try {
+            await api(`/api/live/${l.id}/recording/delete`, { method: 'POST' });
+            showToast('Recorded live video deleted');
+            await loadLiveSessions();
+            renderLiveView();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
       }
 
       if (state.isAdmin) {
@@ -5739,8 +5891,103 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     }
     if ($('liveWatchFullscreenBtn')) {
       $('liveWatchFullscreenBtn').addEventListener('click', () => {
+        enterLandscapeFullscreen($('liveWatchStage') || $('liveWatchVideo'));
+      });
+    }
+    if ($('liveStudioFullscreenBtn')) {
+      $('liveStudioFullscreenBtn').addEventListener('click', () => {
+        enterLandscapeFullscreen($('liveBroadcasterStage') || $('liveBroadcasterPreview'));
+      });
+    }
+    if ($('liveWatchPauseBtn')) {
+      $('liveWatchPauseBtn').addEventListener('click', () => {
         const v = $('liveWatchVideo');
-        if (v && v.requestFullscreen) v.requestFullscreen().catch(() => {});
+        if (!v) return;
+        if (v.paused) {
+          v.play().catch(() => {});
+          $('liveWatchPauseBtn').textContent = '⏸ Pause';
+        } else {
+          v.pause();
+          $('liveWatchPauseBtn').textContent = '▶ Resume';
+        }
+      });
+    }
+    if ($('liveInviteBtn')) {
+      $('liveInviteBtn').addEventListener('click', inviteStudentsToLive);
+    }
+    if ($('liveOpenPollBtn')) {
+      $('liveOpenPollBtn').addEventListener('click', () => {
+        if ($('livePollBuilder')) $('livePollBuilder').classList.toggle('hidden');
+      });
+    }
+    if ($('livePollCancelBtn')) {
+      $('livePollCancelBtn').addEventListener('click', () => {
+        if ($('livePollBuilder')) $('livePollBuilder').classList.add('hidden');
+      });
+    }
+    if ($('livePollTypeSelect')) {
+      $('livePollTypeSelect').addEventListener('change', (e) => {
+        if ($('livePollAbcdGrid')) {
+          $('livePollAbcdGrid').classList.toggle('hidden', e.target.value === 'yesno');
+        }
+      });
+    }
+    if ($('livePollLaunchBtn')) {
+      $('livePollLaunchBtn').addEventListener('click', async () => {
+        if (!liveBroadcast.sessionId) return;
+        const question = ($('livePollQuestionInput') && $('livePollQuestionInput').value.trim()) || '';
+        const type = ($('livePollTypeSelect') && $('livePollTypeSelect').value) || 'abcd';
+        const options = type === 'yesno'
+          ? ['Yes', 'No']
+          : [
+              ($('livePollOptA') && $('livePollOptA').value.trim()) || 'Option A',
+              ($('livePollOptB') && $('livePollOptB').value.trim()) || 'Option B',
+              ($('livePollOptC') && $('livePollOptC').value.trim()) || 'Option C',
+              ($('livePollOptD') && $('livePollOptD').value.trim()) || 'Option D'
+            ];
+        const rawCorrect = $('livePollCorrectSelect') ? $('livePollCorrectSelect').value : '';
+        const correctIndex = rawCorrect !== '' ? Number(rawCorrect) : null;
+        try {
+          const res = await api(`/api/live/${liveBroadcast.sessionId}/poll`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, type, options, correctIndex })
+          });
+          renderLivePollOverlay($('teacherPollOverlay'), res.poll, liveBroadcast.sessionId, true);
+          if ($('livePollQuestionInput')) $('livePollQuestionInput').value = '';
+          if ($('livePollBuilder')) $('livePollBuilder').classList.add('hidden');
+          showToast('📊 Live Poll launched!');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('livePollCloseActiveBtn')) {
+      $('livePollCloseActiveBtn').addEventListener('click', async () => {
+        if (!liveBroadcast.sessionId) return;
+        try {
+          const res = await api(`/api/live/${liveBroadcast.sessionId}/poll`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'close' })
+          });
+          renderLivePollOverlay($('teacherPollOverlay'), res.poll, liveBroadcast.sessionId, true);
+          showToast('Poll ended');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($('teacherLiveCommentForm')) {
+      $('teacherLiveCommentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        submitLiveComment(liveBroadcast.sessionId, $('teacherLiveCommentInput'), $('teacherLiveCommentsList'), $('teacherLiveCommentCount'));
+      });
+    }
+    if ($('studentLiveCommentForm')) {
+      $('studentLiveCommentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        submitLiveComment(liveWatch.sessionId, $('studentLiveCommentInput'), $('studentLiveCommentsList'), $('studentLiveCommentCount'));
       });
     }
     if ($('liveWatchSwitchSelect')) {
@@ -6994,8 +7241,17 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
     const params = new URLSearchParams(window.location.search);
     const deepId = params.get('material');
+    const liveInviteId = params.get('live');
     if (deepId && /^\d+$/.test(deepId)) {
       openReader(Number(deepId));
+    } else if (liveInviteId && /^\d+$/.test(liveInviteId)) {
+      selectView('live');
+      const targetLive = (state.liveSessions || []).find((s) => Number(s.id) === Number(liveInviteId));
+      if (targetLive && targetLive.is_broadcasting) {
+        openInAppLivePlayer(targetLive);
+      } else if (targetLive && targetLive.recording_url) {
+        openRecordedLivePlayer(targetLive);
+      }
     } else {
       selectView('home');
     }

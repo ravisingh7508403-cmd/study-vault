@@ -826,11 +826,32 @@ function getOrCreateLiveRoom(sessionId) {
       recordingBytes: 0,
       callRequests: new Map(),
       activeStudents: new Map(),
-      activeCall: null
+      activeCall: null,
+      comments: [],
+      poll: null
     };
     liveStreams.set(sessionId, room);
   }
   return room;
+}
+
+function serializeLivePoll(poll, voterKey = '') {
+  if (!poll) return null;
+  const totalVotes = poll.options.reduce((sum, o) => sum + (o.votes || 0), 0);
+  return {
+    id: poll.id,
+    question: poll.question,
+    type: poll.type,
+    active: Boolean(poll.active),
+    correctIndex: Number.isInteger(poll.correctIndex) ? poll.correctIndex : null,
+    totalVotes,
+    votedIndex: voterKey && poll.voters && poll.voters.has(voterKey) ? poll.voters.get(voterKey) : null,
+    options: poll.options.map((o) => ({
+      label: o.label,
+      text: o.text,
+      votes: o.votes || 0
+    }))
+  };
 }
 
 function cleanupLiveRoom(sessionId) {
@@ -2480,6 +2501,136 @@ async function handleApi(req, res, urlObj) {
     }
   }
 
+  // Live Comments, Live Polls (Yes/No & A/B/C/D), and Delete Recording
+  const liveFeatureMatch = pathname.match(/^\/api\/live\/(\d+)\/(comments|poll|poll\/vote|recording\/delete)$/);
+  if (liveFeatureMatch) {
+    const id = Number(liveFeatureMatch[1]);
+    const feature = liveFeatureMatch[2];
+    const session = db.getLiveSessionById(id);
+    if (!session) {
+      sendError(res, 404, 'Live session not found.');
+      return true;
+    }
+    const adminUser = getAuthUser(req);
+    const studentUser = getStudentRequest(req);
+    const isStaff = Boolean(adminUser);
+    const hasBranchAccess = Boolean(isStaff || (studentUser && studentUser.hasActiveSubscription));
+    const auth = { isStaff, student: studentUser };
+    const voterKey = studentUser ? `stu_${studentUser.id}` : (isStaff ? `staff_${adminUser.id}` : `ip_${getClientIp(req)}`);
+
+    if (feature === 'recording/delete' && method === 'POST') {
+      if (!requireAdmin(req, res)) return true;
+      const oldUrl = String(session.recording_url || '');
+      if (oldUrl.startsWith('/uploads/')) {
+        const rel = oldUrl.replace(/^\/uploads\//, '');
+        const full = path.join(UPLOADS_DIR, rel);
+        if (full.startsWith(UPLOADS_DIR)) {
+          fs.promises.unlink(full).catch(() => {});
+        }
+      }
+      const updated = db.updateLiveSession(id, { recording_url: '' });
+      await cache.invalidatePrefix('live:', 'materials:');
+      sendJson(res, 200, { ok: true, session: enrichLiveSession(updated) });
+      return true;
+    }
+
+    if (!hasBranchAccess || !canAccessLiveSession(session, auth)) {
+      sendError(res, 403, 'Active subscription required to access live features.');
+      return true;
+    }
+
+    const room = getOrCreateLiveRoom(id);
+
+    if (feature === 'comments' && method === 'GET') {
+      sendJson(res, 200, { comments: (room.comments || []).slice(-60) });
+      return true;
+    }
+
+    if (feature === 'comments' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const text = String(body.text || '').trim().slice(0, 400);
+      if (!text) {
+        sendError(res, 400, 'Comment cannot be empty.');
+        return true;
+      }
+      const author = isStaff
+        ? `👨‍🏫 ${adminUser.username || 'Teacher'}`
+        : (studentUser ? studentUser.name : 'Student');
+      const entry = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        author,
+        role: isStaff ? 'teacher' : 'student',
+        text,
+        ts: Date.now()
+      };
+      if (!Array.isArray(room.comments)) room.comments = [];
+      room.comments.push(entry);
+      if (room.comments.length > 120) room.comments = room.comments.slice(-120);
+      sendJson(res, 201, { comment: entry, comments: room.comments.slice(-60) });
+      return true;
+    }
+
+    if (feature === 'poll' && method === 'POST') {
+      if (!requireAdmin(req, res)) return true;
+      const body = await readJsonBody(req);
+      if (body.action === 'close') {
+        if (room.poll) room.poll.active = false;
+        sendJson(res, 200, { ok: true, poll: serializeLivePoll(room.poll, voterKey) });
+        return true;
+      }
+      const question = String(body.question || '').trim().slice(0, 240);
+      if (!question) {
+        sendError(res, 400, 'Poll question is required.');
+        return true;
+      }
+      const type = body.type === 'yesno' ? 'yesno' : 'abcd';
+      const rawOpts = Array.isArray(body.options) ? body.options : [];
+      const options = type === 'yesno'
+        ? [
+            { label: 'Yes', text: String(rawOpts[0] || 'Yes').trim().slice(0, 80) || 'Yes', votes: 0 },
+            { label: 'No', text: String(rawOpts[1] || 'No').trim().slice(0, 80) || 'No', votes: 0 }
+          ]
+        : ['A', 'B', 'C', 'D'].map((lbl, idx) => ({
+            label: lbl,
+            text: String(rawOpts[idx] || `Option ${lbl}`).trim().slice(0, 80) || `Option ${lbl}`,
+            votes: 0
+          }));
+      const correctIdx = Number.isInteger(body.correctIndex) && body.correctIndex >= 0 && body.correctIndex < options.length
+        ? body.correctIndex
+        : null;
+      room.poll = {
+        id: `poll_${Date.now()}`,
+        question,
+        type,
+        options,
+        correctIndex: correctIdx,
+        active: true,
+        voters: new Map()
+      };
+      sendJson(res, 201, { ok: true, poll: serializeLivePoll(room.poll, voterKey) });
+      return true;
+    }
+
+    if (feature === 'poll/vote' && method === 'POST') {
+      if (!room.poll || !room.poll.active) {
+        sendError(res, 400, 'No active poll right now.');
+        return true;
+      }
+      const body = await readJsonBody(req);
+      const optionIndex = Number(body.optionIndex);
+      if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= room.poll.options.length) {
+        sendError(res, 400, 'Invalid poll option.');
+        return true;
+      }
+      if (!room.poll.voters.has(voterKey)) {
+        room.poll.voters.set(voterKey, optionIndex);
+        room.poll.options[optionIndex].votes += 1;
+      }
+      sendJson(res, 200, { ok: true, poll: serializeLivePoll(room.poll, voterKey) });
+      return true;
+    }
+  }
+
   // Direct In-App Live Streaming Endpoints
   const liveStreamMatch = pathname.match(/^\/api\/live\/(\d+)\/stream\/(start|chunk|stop|status|watch|chunks|record)$/);
   if (liveStreamMatch) {
@@ -2623,13 +2774,16 @@ async function handleApi(req, res, urlObj) {
         return true;
       }
       const room = liveStreams.get(id);
+      const voterKey = auth.student ? `stu_${auth.student.id}` : `ip_${getClientIp(req)}`;
       sendJson(res, 200, {
         active: Boolean(room && room.active),
         hasInit: Boolean(room && room.initChunk),
         mimeType: room ? room.mimeType : '',
         viewers: getRoomViewerCount(room),
         recording: Boolean(room && room.active && room.recordingEnabled),
-        startedAt: room ? room.startedAt : null
+        startedAt: room ? room.startedAt : null,
+        poll: room ? serializeLivePoll(room.poll, voterKey) : null,
+        comments: room && Array.isArray(room.comments) ? room.comments.slice(-50) : []
       });
       return true;
     }

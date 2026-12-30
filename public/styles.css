@@ -3128,3 +3128,135 @@ body:not(.dark) .admin-table tbody tr {
   background: rgba(15, 23, 42, 0.92);
   border-top: 1px solid var(--border);
 }
+
+.live-corner-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  background: rgba(11, 14, 20, 0.78);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.live-poll-overlay {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 7;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(116, 179, 255, 0.45);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #f8fafc;
+  backdrop-filter: blur(8px);
+}
+
+.live-poll-q {
+  font-size: 0.88rem;
+  font-weight: 800;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-poll-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.live-poll-opt-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.live-poll-opt-btn.voted {
+  border-color: #60a5fa;
+  background: rgba(37, 99, 235, 0.4);
+}
+
+.live-poll-opt-btn.correct {
+  border-color: #22c55e;
+  background: rgba(22, 163, 74, 0.35);
+}
+
+.live-poll-builder {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.live-comments-panel {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.live-comments-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 0.86rem;
+}
+
+.live-comments-list {
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.live-comment-item {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.live-comment-item.teacher {
+  border-color: rgba(116, 179, 255, 0.45);
+}
+
+.live-comment-form {
+  display: flex;
+  gap: 8px;
+}
+
+.live-comment-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}

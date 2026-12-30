@@ -384,17 +384,19 @@
         <div class="live-studio-header">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span class="live-pill live"><span class="live-dot"></span> BROADCASTING LIVE</span>
-            <span id="liveRecordBadge" class="live-pill live">⏺ REC</span>
+            <span id="liveRecordBadge" class="live-pill live">💾 SAVING</span>
             <strong id="liveBroadcastTitle">Live Class</strong>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <span id="liveBroadcastViewers" class="muted-text">👁 0 watching</span>
+            <span id="liveBroadcastViewers" class="muted-text">👁 0 Students</span>
             <span id="liveBroadcastTimer" class="muted-text">00:00</span>
-            <button type="button" id="liveStopBroadcastTopBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
+            <button type="button" id="liveStopBroadcastTopBtn" class="btn btn-danger btn-sm">⏹ Cut Live</button>
           </div>
         </div>
-        <div class="live-video-wrap">
+        <div id="liveBroadcasterStage" class="live-video-wrap">
           <video id="liveBroadcasterPreview" autoplay muted playsinline></video>
+          <span id="liveBroadcastViewerBadge" class="live-corner-badge">👁 0 Students</span>
+          <div id="teacherPollOverlay" class="live-poll-overlay hidden"></div>
           <div id="liveWhiteboardWrap" class="live-whiteboard-wrap hidden">
             <canvas id="liveWhiteboardCanvas" width="854" height="480"></canvas>
             <div class="live-wb-toolbar">
@@ -417,12 +419,66 @@
         <div class="live-studio-controls">
           <button type="button" id="liveToggleMicBtn" class="btn btn-ghost btn-sm">🎤 Mic On</button>
           <button type="button" id="liveToggleCamBtn" class="btn btn-ghost btn-sm">📷 Cam On</button>
-          <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Switch Cam</button>
+          <button type="button" id="liveFlipCamBtn" class="btn btn-ghost btn-sm">🔄 Selfie / Back Cam</button>
           <button type="button" id="liveShareScreenBtn" class="btn btn-ghost btn-sm">🖥 Share Screen</button>
           <button type="button" id="liveWhiteboardBtn" class="btn btn-ghost btn-sm">📝 Whiteboard</button>
-          <button type="button" id="liveToggleRecordBtn" class="btn btn-danger btn-sm">⏺ Rec: ON</button>
+          <button type="button" id="liveOpenPollBtn" class="btn btn-primary btn-sm">📊 Poll / Question</button>
+          <button type="button" id="liveInviteBtn" class="btn btn-ghost btn-sm">📨 Invite Students</button>
+          <button type="button" id="liveToggleRecordBtn" class="btn btn-danger btn-sm">💾 Save Live: ON</button>
+          <button type="button" id="liveStudioFullscreenBtn" class="btn btn-ghost btn-sm">⛶ Rotate / Full</button>
           <div style="flex:1"></div>
-          <button type="button" id="liveStopBroadcastBtn" class="btn btn-danger btn-sm">⏹ End Live</button>
+          <button type="button" id="liveStopBroadcastBtn" class="btn btn-danger btn-sm">⏹ End / Cut Live</button>
+        </div>
+
+        <!-- Live Poll / Question Builder (Teacher) -->
+        <div id="livePollBuilder" class="live-poll-builder hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <strong>📊 Live Poll / Quick Question</strong>
+            <button type="button" id="livePollCloseActiveBtn" class="btn btn-danger btn-xs hidden">End Current Poll</button>
+          </div>
+          <div class="form-row two-col" style="margin-bottom:8px">
+            <label class="field">
+              <span>Question *</span>
+              <input id="livePollQuestionInput" type="text" maxlength="240" placeholder="e.g., Powerhouse of cell is?">
+            </label>
+            <label class="field">
+              <span>Poll Type</span>
+              <select id="livePollTypeSelect">
+                <option value="abcd">A / B / C / D (MCQ)</option>
+                <option value="yesno">Yes / No</option>
+              </select>
+            </label>
+          </div>
+          <div id="livePollAbcdGrid" class="form-row two-col" style="margin-bottom:8px">
+            <input id="livePollOptA" type="text" maxlength="80" placeholder="Option A">
+            <input id="livePollOptB" type="text" maxlength="80" placeholder="Option B">
+            <input id="livePollOptC" type="text" maxlength="80" placeholder="Option C">
+            <input id="livePollOptD" type="text" maxlength="80" placeholder="Option D">
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="livePollCorrectSelect" class="goal-pill-select" style="max-width:190px">
+              <option value="">Correct Ans (optional)</option>
+              <option value="0">Option A / Yes</option>
+              <option value="1">Option B / No</option>
+              <option value="2">Option C</option>
+              <option value="3">Option D</option>
+            </select>
+            <button type="button" id="livePollLaunchBtn" class="btn btn-primary btn-sm">🚀 Launch Poll</button>
+            <button type="button" id="livePollCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Live Doubt Comments (Teacher View) -->
+        <div class="live-comments-panel">
+          <div class="live-comments-head">
+            <strong>💬 Live Student Doubts &amp; Comments</strong>
+            <span id="teacherLiveCommentCount" class="muted-text">0 comments</span>
+          </div>
+          <div id="teacherLiveCommentsList" class="live-comments-list"></div>
+          <form id="teacherLiveCommentForm" class="live-comment-form">
+            <input id="teacherLiveCommentInput" type="text" maxlength="400" placeholder="Students ko reply ya note bhejein..." required>
+            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+          </form>
         </div>
       </section>
 
@@ -434,13 +490,15 @@
             <strong id="liveWatchTitle">Live Class</strong>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <span id="liveWatchViewers" class="muted-text">👁 0 watching</span>
+            <span id="liveWatchViewers" class="muted-text">👁 0 Students</span>
             <span id="liveWatchStatus" class="muted-text">Connecting...</span>
             <button type="button" id="liveCloseWatchTopBtn" class="btn btn-danger btn-sm">✕ Leave Live</button>
           </div>
         </div>
-        <div class="live-video-wrap">
+        <div id="liveWatchStage" class="live-video-wrap">
           <video id="liveWatchVideo" controls autoplay playsinline></video>
+          <span id="liveWatchViewerBadge" class="live-corner-badge">👁 0 Students</span>
+          <div id="studentPollOverlay" class="live-poll-overlay hidden"></div>
           <div id="studentF2fBox" class="f2f-call-overlay hidden">
             <div class="f2f-call-header">
               <span>📹 Face-to-Face Call with Teacher</span>
@@ -456,12 +514,26 @@
           </div>
         </div>
         <div class="live-studio-controls">
+          <button type="button" id="liveWatchPauseBtn" class="btn btn-ghost btn-sm">⏸ Pause</button>
           <button type="button" id="liveReconnectBtn" class="btn btn-ghost btn-sm">🔄 Reconnect</button>
-          <button type="button" id="liveWatchFullscreenBtn" class="btn btn-ghost btn-sm">⛶ Fullscreen</button>
+          <button type="button" id="liveWatchFullscreenBtn" class="btn btn-primary btn-sm">⛶ Rotate / Full</button>
           <select id="liveWatchSwitchSelect" class="goal-pill-select hidden" aria-label="Switch Live Video" style="max-width:210px"></select>
           <span id="studentF2fStatus" class="muted-text"></span>
           <div style="flex:1"></div>
-          <button type="button" id="liveCloseWatchBtn" class="btn btn-ghost btn-sm">✕ Close Player</button>
+          <button type="button" id="liveCloseWatchBtn" class="btn btn-danger btn-sm">✕ Stop / Close</button>
+        </div>
+
+        <!-- Live Doubt Comments (Student View) -->
+        <div class="live-comments-panel">
+          <div class="live-comments-head">
+            <strong>💬 Live Doubt Comments</strong>
+            <span id="studentLiveCommentCount" class="muted-text">0 comments</span>
+          </div>
+          <div id="studentLiveCommentsList" class="live-comments-list"></div>
+          <form id="studentLiveCommentForm" class="live-comment-form">
+            <input id="studentLiveCommentInput" type="text" maxlength="400" placeholder="Apna doubt ya comment likhein..." required>
+            <button type="submit" class="btn btn-primary btn-sm">Send Doubt</button>
+          </form>
         </div>
       </section>
 
