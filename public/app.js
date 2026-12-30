@@ -6502,9 +6502,8 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       });
     }
 
-    // Secret 5-tap (Teacher) / 10-tap (Admin) gesture on StudyVolet App Logo
+    // Secret 5-tap (Teacher) / 10-tap (Admin) gesture on StudyVolet Brand Logo inside 3-line menu
     const logoTargets = [
-      $('topbarBrandLogo'),
       document.querySelector('.sidebar-header .brand')
     ].filter(Boolean);
     logoTargets.forEach((logoEl) => {
