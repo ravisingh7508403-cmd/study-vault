@@ -4026,9 +4026,11 @@
     });
     $('studentBotForm').classList.toggle('hidden', tabName !== 'bot');
     $('studentOtpForm').classList.toggle('hidden', tabName !== 'otp');
+    if ($('studentEmailForm')) $('studentEmailForm').classList.toggle('hidden', tabName !== 'email');
     $('studentLoginForm').classList.toggle('hidden', tabName !== 'password');
     $('studentBotError').classList.add('hidden');
     $('studentOtpError').classList.add('hidden');
+    if ($('studentEmailError')) $('studentEmailError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
   }
 
@@ -4037,6 +4039,7 @@
     const meta = STREAM_LIST.find((s) => s.id === streamId) || STREAM_LIST[0];
     $('studentBotError').classList.add('hidden');
     $('studentOtpError').classList.add('hidden');
+    if ($('studentEmailError')) $('studentEmailError').classList.add('hidden');
     $('studentLoginError').classList.add('hidden');
     $('botConfirmStatusBox').classList.add('hidden');
     $('otpStatusBox').classList.add('hidden');
@@ -4045,6 +4048,7 @@
     const bannerTxt = `Branch: ${meta.icon} ${meta.name} — Sirf is branch ke videos, marathons & chat access`;
     $('stuBotStreamBanner').textContent = bannerTxt;
     $('stuStreamBanner').textContent = bannerTxt;
+    if ($('stuEmailStreamBanner')) $('stuEmailStreamBanner').textContent = bannerTxt;
     $('stuPassStreamBanner').textContent = bannerTxt;
 
     const savedMob = localStorage.getItem('sv_student_mobile') || '';
@@ -4243,6 +4247,119 @@
     const meta = STREAM_LIST.find((s) => s.id === student.stream);
     showToast(`${isNew ? 'Account created & logged in' : 'Logged in'} (${meta ? meta.name : student.stream})!`);
     selectView(`videos:${student.stream}`);
+  }
+
+  async function finishFirebaseAccountLogin(user, stream, nameOverride = '') {
+    const idToken = await user.getIdToken();
+    const { student, isNew } = await api('/api/student/firebase-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idToken,
+        stream,
+        name: nameOverride || user.displayName || ''
+      })
+    });
+    await finishStudentLogin(student, isNew, student.email || user.email || '');
+  }
+
+  async function handleGoogleSignIn() {
+    const errEl = $('studentEmailError');
+    if (errEl) errEl.classList.add('hidden');
+    const stream = $('stuStreamInput').value || 'neet';
+    const fbAuth = ensureFirebaseAuth();
+    if (!fbAuth || !window.firebase.auth.GoogleAuthProvider) {
+      if (errEl) {
+        errEl.textContent = 'Firebase Google Sign-In abhi ready nahi hai. Page refresh karein.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    const provider = new window.firebase.auth.GoogleAuthProvider();
+    try {
+      const cred = await fbAuth.signInWithPopup(provider);
+      await finishFirebaseAccountLogin(cred.user, stream);
+    } catch (err) {
+      if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+        sessionStorage.setItem('sv_pending_google_stream', stream);
+        await fbAuth.signInWithRedirect(provider);
+        return;
+      }
+      if (errEl) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function handleEmailAuth(isSignUp) {
+    const errEl = $('studentEmailError');
+    if (errEl) errEl.classList.add('hidden');
+    const email = $('stuEmailInput').value.trim();
+    const name = $('stuEmailNameInput').value.trim();
+    const password = $('stuEmailPassInput').value;
+    const stream = $('stuStreamInput').value || 'neet';
+    const fbAuth = ensureFirebaseAuth();
+    if (!fbAuth) {
+      if (errEl) {
+        errEl.textContent = 'Firebase Email Auth abhi ready nahi hai. Page refresh karein.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    try {
+      const cred = isSignUp
+        ? await fbAuth.createUserWithEmailAndPassword(email, password)
+        : await fbAuth.signInWithEmailAndPassword(email, password);
+      if (isSignUp && name && cred.user && cred.user.updateProfile) {
+        await cred.user.updateProfile({ displayName: name }).catch(() => {});
+      }
+      await finishFirebaseAccountLogin(cred.user, stream, name);
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function handleEmailPasswordReset() {
+    const errEl = $('studentEmailError');
+    if (errEl) errEl.classList.add('hidden');
+    const email = $('stuEmailInput').value.trim();
+    const fbAuth = ensureFirebaseAuth();
+    if (!fbAuth) return;
+    if (!email) {
+      if (errEl) {
+        errEl.textContent = 'Password reset ke liye pehle apna Email address dalein.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    try {
+      await fbAuth.sendPasswordResetEmail(email);
+      showToast(`Password reset link ${email} par bhej diya gaya hai!`);
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function checkFirebaseRedirectResult() {
+    const fbAuth = ensureFirebaseAuth();
+    if (!fbAuth) return;
+    try {
+      const res = await fbAuth.getRedirectResult();
+      if (res && res.user) {
+        const stream = sessionStorage.getItem('sv_pending_google_stream') || 'neet';
+        sessionStorage.removeItem('sv_pending_google_stream');
+        await finishFirebaseAccountLogin(res.user, stream);
+      }
+    } catch {
+      sessionStorage.removeItem('sv_pending_google_stream');
+    }
   }
 
   async function handleStudentOtpSubmit(e) {
@@ -5478,6 +5595,15 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     $('studentBotForm').addEventListener('submit', handleStudentBotSubmit);
     $('sendOtpBtn').addEventListener('click', handleSendOtp);
     $('studentOtpForm').addEventListener('submit', handleStudentOtpSubmit);
+    if ($('studentEmailForm')) {
+      $('studentEmailForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleEmailAuth(false);
+      });
+    }
+    if ($('emailSignUpBtn')) $('emailSignUpBtn').addEventListener('click', () => handleEmailAuth(true));
+    if ($('googleSignInBtn')) $('googleSignInBtn').addEventListener('click', handleGoogleSignIn);
+    if ($('emailResetPassBtn')) $('emailResetPassBtn').addEventListener('click', handleEmailPasswordReset);
     $('studentLoginForm').addEventListener('submit', handleStudentLoginSubmit);
 
     const checkOwnerMobileInput = (e) => {
@@ -6310,6 +6436,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     }
     checkAppUpdate({ silent: true });
     await Promise.all([loadSettings(), loadAuth(), loadStudentAuth(), loadFirebaseConfig()]);
+    await checkFirebaseRedirectResult();
     await Promise.all([
       loadSubjects(),
       loadTeachers(),

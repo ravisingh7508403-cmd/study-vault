@@ -2950,22 +2950,27 @@ async function handleApi(req, res, urlObj) {
       );
       const verifyData = await verifyRes.json().catch(() => ({}));
       const fbUser = verifyData && Array.isArray(verifyData.users) ? verifyData.users[0] : null;
-      if (!verifyRes.ok || !fbUser || !fbUser.phoneNumber) {
+      if (!verifyRes.ok || !fbUser || (!fbUser.phoneNumber && !fbUser.email)) {
         recordFailedAuth(ip);
-        sendError(res, 401, 'Invalid or expired Firebase phone verification token.');
+        sendError(res, 401, 'Invalid or expired Firebase authentication token.');
         return true;
       }
-      const verifiedMobile = db.normalizeMobile(fbUser.phoneNumber);
-      const requestedMobile = body.mobile ? db.normalizeMobile(body.mobile) : verifiedMobile;
-      if (requestedMobile && verifiedMobile !== requestedMobile) {
-        recordFailedAuth(ip);
-        sendError(res, 401, 'Verified phone number does not match entered mobile number.');
-        return true;
+      const verifiedMobile = fbUser.phoneNumber ? db.normalizeMobile(fbUser.phoneNumber) : '';
+      const verifiedEmail = fbUser.email ? String(fbUser.email).trim().toLowerCase() : '';
+      if (verifiedMobile && body.mobile) {
+        const requestedMobile = db.normalizeMobile(body.mobile);
+        if (requestedMobile && verifiedMobile !== requestedMobile) {
+          recordFailedAuth(ip);
+          sendError(res, 401, 'Verified phone number does not match entered mobile number.');
+          return true;
+        }
       }
       const { student, isNew } = db.verifyFirebaseStudentLogin({
         mobile: verifiedMobile,
+        email: verifiedEmail,
+        uid: fbUser.localId || '',
         stream: body.stream,
-        name: body.name,
+        name: body.name || fbUser.displayName || '',
         password: body.password
       });
       authAttempts.delete(ip);
@@ -2975,9 +2980,9 @@ async function handleApi(req, res, urlObj) {
         actorType: 'student',
         actorId: student.id,
         actorName: student.name,
-        actorIdentifier: `${student.mobile_masked || ''} (${student.stream || ''})`,
+        actorIdentifier: `${student.mobile_masked || verifiedEmail} (${student.stream || ''})`,
         targetType: 'auth',
-        details: `Firebase Phone Auth | Stream: ${student.stream}`
+        details: `Firebase ${verifiedMobile ? 'Phone' : (verifiedEmail ? 'Email/Google' : 'Auth')} | Stream: ${student.stream}`
       });
       sendJson(
         res,

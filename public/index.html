@@ -795,6 +795,7 @@
       <div class="tabs" id="studentAuthTabs" style="margin:0 18px">
         <button type="button" class="tab active" data-sauth="bot">🤖 Bot Confirm</button>
         <button type="button" class="tab" data-sauth="otp">📲 OTP Login</button>
+        <button type="button" class="tab" data-sauth="email">📧 Email / Google</button>
         <button type="button" class="tab" data-sauth="password">🔑 Password</button>
       </div>
 
@@ -852,6 +853,35 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost close-modal" data-close="studentLoginModal">Cancel</button>
           <button type="submit" id="verifyOtpBtn" class="btn btn-primary">Verify OTP &amp; Login →</button>
+        </div>
+      </form>
+
+      <!-- Email & Google Login Form (Firebase) -->
+      <form id="studentEmailForm" class="form-body hidden">
+        <div id="stuEmailStreamBanner" class="admin-reply-box" style="font-weight:700"></div>
+        <button type="button" id="googleSignInBtn" class="btn btn-primary" style="width:100%;justify-content:center;gap:8px">
+          <span>G</span> Continue with Google
+        </button>
+        <div class="muted-text" style="text-align:center;font-size:0.8rem;margin:2px 0">— OR Email &amp; Password —</div>
+        <label class="field">
+          <span>Email Address *</span>
+          <input id="stuEmailInput" type="email" required placeholder="e.g., student@gmail.com">
+        </label>
+        <label class="field">
+          <span>Your Full Name (for new account)</span>
+          <input id="stuEmailNameInput" type="text" maxlength="50" placeholder="e.g., Rahul Sharma">
+        </label>
+        <label class="field">
+          <span>Password (min 6 chars) *</span>
+          <input id="stuEmailPassInput" type="password" minlength="6" maxlength="64" required placeholder="Enter password">
+        </label>
+        <div id="studentEmailError" class="form-error hidden"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" id="emailResetPassBtn" class="btn btn-ghost btn-xs">Forgot Password?</button>
+          <div style="display:flex;gap:8px;margin-left:auto">
+            <button type="button" id="emailSignUpBtn" class="btn btn-ghost btn-sm">Create Account</button>
+            <button type="submit" id="emailSignInBtn" class="btn btn-primary btn-sm">Sign In →</button>
+          </div>
         </div>
       </form>
 

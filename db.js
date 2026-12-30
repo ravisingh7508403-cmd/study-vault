@@ -514,6 +514,11 @@ function generateReadableRecoveryKey() {
 }
 
 function ensureAuthSettings() {
+  const stuCols = db.prepare('PRAGMA table_info(students)').all().map((c) => c.name);
+  if (!stuCols.includes('email')) {
+    db.exec("ALTER TABLE students ADD COLUMN email TEXT DEFAULT ''");
+  }
+
   if (!getSetting('session_secret')) {
     setSetting('session_secret', crypto.randomBytes(32).toString('hex'));
   }
@@ -1833,7 +1838,11 @@ function listPublicForSitemap() {
 
 // Student Stream Auth (Mobile Number + Stream/Branch)
 function normalizeMobile(raw) {
-  let digits = String(raw || '').replace(/\D/g, '');
+  const str = String(raw || '').trim();
+  if (str.startsWith('em:') || str.startsWith('fb:')) {
+    return str.toLowerCase();
+  }
+  let digits = str.replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) {
     digits = digits.slice(2);
   } else if (digits.length === 11 && digits.startsWith('0')) {
@@ -1844,6 +1853,12 @@ function normalizeMobile(raw) {
 
 function maskMobile(mobile) {
   const s = String(mobile || '');
+  if (s.startsWith('em:')) {
+    const email = s.slice(3);
+    const at = email.indexOf('@');
+    if (at > 2) return `${email.slice(0, 2)}***${email.slice(at)}`;
+    return email;
+  }
   if (s.length <= 4) return s;
   return `${'•'.repeat(Math.max(4, s.length - 4))}${s.slice(-4)}`;
 }
@@ -1854,13 +1869,14 @@ function sanitizeStudent(row) {
     id: row.id,
     name: row.name,
     stream: row.stream,
+    email: row.email || '',
     mobile_masked: maskMobile(row.mobile),
     last_seen_at: row.last_seen_at
   };
 }
 
 function getStudentById(id) {
-  const row = db.prepare('SELECT id, mobile, stream, name, last_seen_at, created_at FROM students WHERE id = ?').get(Number(id));
+  const row = db.prepare('SELECT id, mobile, email, stream, name, last_seen_at, created_at FROM students WHERE id = ?').get(Number(id));
   if (!row) return null;
   const sub = getSubscriptionForStudent(row.mobile, row.stream);
   const active = Boolean(sub && sub.status === 'active' && (!sub.expires_at || Date.now() <= sub.expires_at));
@@ -2156,17 +2172,25 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   return { student: getStudentById(res.lastInsertRowid), isNew: true };
 }
 
-function verifyFirebaseStudentLogin({ mobile, stream, name, password }) {
-  const normMobile = normalizeMobile(mobile);
+function verifyFirebaseStudentLogin({ mobile, email, uid, stream, name, password }) {
   const safeStream = String(stream || '').toLowerCase().trim();
-  if (!/^\d{10,13}$/.test(normMobile)) {
-    throw new Error('Please enter a valid 10-digit mobile number.');
-  }
   if (!VALID_STREAMS.includes(safeStream)) {
     throw new Error('Please choose a valid branch / stream.');
   }
 
-  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const normMobile = mobile ? normalizeMobile(mobile) : '';
+  const hasValidMobile = /^\d{10,13}$/.test(normMobile);
+  if (!hasValidMobile && !cleanEmail) {
+    throw new Error('Verified phone number or email is required.');
+  }
+
+  const identifier = hasValidMobile ? normMobile : `em:${cleanEmail}`;
+  let existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(identifier, safeStream);
+  if (!existing && cleanEmail) {
+    existing = db.prepare('SELECT * FROM students WHERE lower(email) = ? AND stream = ?').get(cleanEmail, safeStream);
+  }
+
   const cleanPass = String(password || '').trim();
   if (cleanPass && cleanPass.length < 4) {
     throw new Error('Password must be at least 4 characters if provided.');
@@ -2174,24 +2198,26 @@ function verifyFirebaseStudentLogin({ mobile, stream, name, password }) {
 
   if (existing) {
     const nextName = String(name || '').trim() || existing.name;
+    const nextEmail = cleanEmail || existing.email || '';
     if (cleanPass) {
-      db.prepare("UPDATE students SET name = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), hashPassword(cleanPass), existing.id);
+      db.prepare("UPDATE students SET name = ?, email = ?, pin_hash = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), nextEmail, hashPassword(cleanPass), existing.id);
     } else {
-      db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
-        .run(nextName.slice(0, 50), existing.id);
+      db.prepare("UPDATE students SET name = ?, email = ?, last_seen_at = datetime('now') WHERE id = ?")
+        .run(nextName.slice(0, 50), nextEmail, existing.id);
     }
-    maybeAutoApproveSubscription(normMobile, safeStream);
+    maybeAutoApproveSubscription(existing.mobile, safeStream);
     return { student: getStudentById(existing.id), isNew: false };
   }
 
-  const cleanName = String(name || '').trim() || `Student ${normMobile.slice(-4)}`;
-  const initialHash = cleanPass ? hashPassword(cleanPass) : 'otp_only';
+  const fallbackName = cleanEmail ? cleanEmail.split('@')[0] : `Student ${normMobile.slice(-4)}`;
+  const cleanName = String(name || '').trim() || fallbackName;
+  const initialHash = cleanPass ? hashPassword(cleanPass) : 'firebase_auth';
   const res = db.prepare(`
-    INSERT INTO students (mobile, stream, name, pin_hash)
-    VALUES (?, ?, ?, ?)
-  `).run(normMobile, safeStream, cleanName.slice(0, 50), initialHash);
-  maybeAutoApproveSubscription(normMobile, safeStream);
+    INSERT INTO students (mobile, email, stream, name, pin_hash)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(identifier, cleanEmail, safeStream, cleanName.slice(0, 50), initialHash);
+  maybeAutoApproveSubscription(identifier, safeStream);
   return { student: getStudentById(res.lastInsertRowid), isNew: true };
 }
 
