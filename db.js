@@ -2164,6 +2164,18 @@ function maybeAutoApproveSubscription(mobile, stream) {
   }
 }
 
+function findExistingStudentByIdentifier(identifier, email = '') {
+  const cleanId = String(identifier || '').trim();
+  let existing = cleanId
+    ? db.prepare('SELECT * FROM students WHERE mobile = ? ORDER BY id ASC LIMIT 1').get(cleanId)
+    : null;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!existing && cleanEmail) {
+    existing = db.prepare('SELECT * FROM students WHERE lower(email) = ? ORDER BY id ASC LIMIT 1').get(cleanEmail);
+  }
+  return existing || null;
+}
+
 function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
   const normMobile = normalizeMobile(mobile);
   const safeStream = String(stream || '').toLowerCase().trim();
@@ -2208,7 +2220,7 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
 
   db.prepare('DELETE FROM student_otps WHERE mobile = ? AND stream = ?').run(normMobile, safeStream);
 
-  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  const existing = findExistingStudentByIdentifier(normMobile);
   const cleanPass = String(password || '').trim();
   if (cleanPass && cleanPass.length < 4) {
     throw new Error('Password must be at least 4 characters if provided.');
@@ -2223,7 +2235,7 @@ function verifyStudentOtpAndLogin({ mobile, stream, otp, name, password }) {
       db.prepare("UPDATE students SET name = ?, last_seen_at = datetime('now') WHERE id = ?")
         .run(nextName.slice(0, 50), existing.id);
     }
-    maybeAutoApproveSubscription(normMobile, safeStream);
+    maybeAutoApproveSubscription(normMobile, existing.stream || safeStream);
     return { student: getStudentById(existing.id), isNew: false };
   }
 
@@ -2251,10 +2263,7 @@ function verifyFirebaseStudentLogin({ mobile, email, uid, stream, name, password
   }
 
   const identifier = hasValidMobile ? normMobile : `em:${cleanEmail}`;
-  let existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(identifier, safeStream);
-  if (!existing && cleanEmail) {
-    existing = db.prepare('SELECT * FROM students WHERE lower(email) = ? AND stream = ?').get(cleanEmail, safeStream);
-  }
+  const existing = findExistingStudentByIdentifier(identifier, cleanEmail);
 
   const cleanPass = String(password || '').trim();
   if (cleanPass && cleanPass.length < 4) {
@@ -2287,7 +2296,7 @@ function verifyFirebaseStudentLogin({ mobile, email, uid, stream, name, password
 }
 
 function upsertStudentFromBot({ mobile, stream, name, pinHash }) {
-  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(mobile, stream);
+  const existing = findExistingStudentByIdentifier(mobile);
   let studentId;
   let isNew = false;
   if (existing) {
@@ -2476,15 +2485,15 @@ function loginOrRegisterStudent({ mobile, stream, name, pin }) {
     throw new Error('Please enter a 4+ character password / PIN.');
   }
 
-  const existing = db.prepare('SELECT * FROM students WHERE mobile = ? AND stream = ?').get(normMobile, safeStream);
+  const existing = findExistingStudentByIdentifier(normMobile);
   if (existing) {
     if (existing.pin_hash === 'otp_only') {
-      const err = new Error('This account was created via OTP. Login with OTP and optionally set a password.');
+      const err = new Error('Is mobile number se pehle se OTP account bana hai. OTP se login karein.');
       err.status = 401;
       throw err;
     }
     if (!verifyPassword(cleanPin, existing.pin_hash)) {
-      const err = new Error('Incorrect password for this mobile number & branch.');
+      const err = new Error('Is mobile number se pehle se ek account bana hua hai. Sahi password dalein ya OTP se login karein.');
       err.status = 401;
       throw err;
     }
