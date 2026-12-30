@@ -64,43 +64,24 @@
   --icon-lg: 22px;
 }
 
+body.dark,
 body:not(.dark) {
-  --bg: #f2f4f8;
-  --bg-2: #e7ebf2;
-  --surface: #ffffff;
-  --surface-2: #edf0f6;
-  --surface-elevated: #ffffff;
-  --border: rgba(31, 35, 41, 0.12);
-  --border-subtle: rgba(31, 35, 41, 0.07);
-  --text: #1f2329;
-  --text-muted: #5a6370;
-  --primary: #3b4e63;
-  --primary-hover: #2a3644;
-  --primary-accent: #2a3644;
-  --primary-soft: rgba(59, 78, 99, 0.12);
-  --danger: #dc2626;
-  --success: #059669;
-  --warning: #b45309;
-  --shadow-1: 0 2px 8px rgba(17, 24, 39, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  --shadow-2: 0 8px 22px rgba(17, 24, 39, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-3: 0 20px 48px rgba(17, 24, 39, 0.18), 0 4px 12px rgba(17, 24, 39, 0.08);
-  --shadow-recessed: inset 0 2px 4px rgba(17, 24, 39, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow: var(--shadow-1);
-}
-
-body.dark {
-  --bg: #1f2329;
-  --bg-2: #262b33;
-  --surface: #252a32;
-  --surface-2: #1a1e24;
-  --surface-elevated: #2c323c;
-  --border: rgba(255, 255, 255, 0.12);
-  --text: #f1f3f5;
-  --text-muted: #a0a8b0;
-  --primary: #3b4e63;
-  --primary-hover: #49607a;
-  --primary-accent: #74b3ff;
-  --primary-soft: rgba(116, 179, 255, 0.16);
+  --bg: #0b1120;
+  --bg-2: #0f172a;
+  --surface: rgba(15, 23, 42, 0.72);
+  --surface-2: rgba(15, 23, 42, 0.52);
+  --surface-elevated: rgba(30, 41, 59, 0.85);
+  --border: rgba(34, 211, 238, 0.24);
+  --border-subtle: rgba(34, 211, 238, 0.10);
+  --text: #f1f5f9;
+  --text-muted: #cbd5e1;
+  --primary: #0891b2;
+  --primary-hover: #06b6d4;
+  --primary-accent: #22d3ee;
+  --primary-soft: rgba(34, 211, 238, 0.15);
+  --danger: #f87171;
+  --success: #34d399;
+  --warning: #fbbf24;
   --shadow: var(--shadow-1);
 }
 
@@ -304,14 +285,15 @@ body:not(.dark) .sidebar {
 }
 
 .btn-ghost {
-  background: linear-gradient(180deg, #2b313a 0%, #21262d 100%);
-  color: var(--text);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f1f5f9;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-1);
 }
 
 body:not(.dark) .btn-ghost {
-  background: var(--surface-2);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f1f5f9;
 }
 
 .btn-ghost:hover:not(:disabled) {
