@@ -785,6 +785,7 @@
     }
 
     $('homeContainer').classList.toggle('hidden', !isHome);
+    if ($('resultCount')) $('resultCount').classList.toggle('hidden', isHome);
     $('batchesContainer').classList.toggle('hidden', !isBatches);
     $('dppContainer').classList.toggle('hidden', !isDpp);
     if ($('profileContainer')) $('profileContainer').classList.toggle('hidden', !isProfile);
@@ -7077,7 +7078,10 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     const goalLive = (state.liveSessions || []).filter((l) => goal === 'all' || l.category === goal || l.status === 'live');
     const goalTeachers = (state.teachers || []).filter((t) => goal === 'all' || t.section === goal);
 
-    $('resultCount').textContent = `${meta.name}`;
+    if ($('resultCount')) {
+      $('resultCount').textContent = '';
+      $('resultCount').classList.add('hidden');
+    }
 
     const studentGreeting = state.student
       ? `Welcome back, ${escapeHtml(state.student.name)}!`

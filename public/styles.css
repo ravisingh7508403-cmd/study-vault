@@ -615,8 +615,11 @@ body:not(.dark) .btn-ghost {
 
 .view-heading h2 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: clamp(1.05rem, 4.2vw, 1.38rem);
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .filter-groups {
@@ -3439,9 +3442,66 @@ body:not(.dark) .admin-table tbody tr {
   margin: 4px 0 2px;
 }
 
-.sv-hero p {
-  font-size: 0.78rem;
-  margin: 0;
+/* Light Colourful Blurry Floating Glass Boxes */
+.sv-hero,
+.sv-metric-pill,
+.sv-batch-pill-card,
+.sv-tiles-2x2 .sv-quick-card,
+.sv-quick-card,
+.material-card,
+.live-card,
+.video-card,
+.teacher-card,
+.live-studio-hub,
+.profile-glass-card {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.14) 0%, rgba(99, 102, 241, 0.14) 52%, rgba(16, 185, 129, 0.12) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(186, 230, 253, 0.28);
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.sv-metric-pill:nth-child(1),
+.sv-batch-pill-card:nth-child(1),
+.sv-tiles-2x2 .sv-quick-card:nth-child(1) {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.18), rgba(56, 189, 248, 0.10));
+}
+
+.sv-metric-pill:nth-child(2),
+.sv-batch-pill-card:nth-child(2),
+.sv-tiles-2x2 .sv-quick-card:nth-child(2) {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.18), rgba(99, 102, 241, 0.10));
+}
+
+.sv-metric-pill:nth-child(3),
+.sv-batch-pill-card:nth-child(3),
+.sv-tiles-2x2 .sv-quick-card:nth-child(3) {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(34, 211, 238, 0.10));
+}
+
+.sv-metric-pill:nth-child(4),
+.sv-batch-pill-card:nth-child(4),
+.sv-tiles-2x2 .sv-quick-card:nth-child(4) {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.18), rgba(244, 114, 182, 0.10));
+}
+
+.sv-metric-pill:hover,
+.sv-batch-pill-card:hover,
+.sv-quick-card:hover,
+.material-card:hover,
+.live-card:hover,
+.video-card:hover,
+.teacher-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(34, 211, 238, 0.55);
+  box-shadow: 0 14px 30px rgba(34, 211, 238, 0.16), 0 8px 20px rgba(2, 6, 23, 0.45);
+}
+
+.sv-metric-pill:active,
+.sv-batch-pill-card:active,
+.sv-quick-card:active {
+  transform: scale(0.97);
 }
 
 .sv-section-title {
