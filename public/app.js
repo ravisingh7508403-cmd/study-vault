@@ -3017,7 +3017,7 @@
       $('subjectModal').classList.add('hidden');
       await Promise.all([loadSubjects(), loadMaterials()]);
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3112,7 +3112,7 @@
       await Promise.all([loadTeachers(), loadMaterials()]);
       if (!$('adminPanelModal').classList.contains('hidden')) await loadAdminOverview();
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3212,7 +3212,7 @@
         await startInAppBroadcast(savedSession, { record: autoRecord });
       }
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3341,7 +3341,7 @@
       await Promise.all([loadTeachers(), loadVideos()]);
       if (!$('adminPanelModal').classList.contains('hidden')) await loadAdminOverview();
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3390,7 +3390,7 @@
       showToast('Signed in as Admin');
       await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3417,7 +3417,7 @@
       showToast('Password reset! Signed in as Admin.');
       await Promise.all([loadSubjects(), loadTeachers(), loadLiveSessions(), loadVideos(), loadMaterials()]);
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -3841,7 +3841,7 @@
       $('newPassInput').value = '';
       showToast('Admin password updated!');
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -4281,6 +4281,38 @@
     }
   }
 
+  function formatFirebaseAuthError(err, context = 'auth') {
+    const code = err && err.code ? String(err.code) : '';
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      if (context === 'email') {
+        return 'Email ya Password galat hai, ya is email se account abhi nahi bana hai. Naye user pehle "Create Account" par click karein ya "Forgot Password?" use karein.';
+      }
+      if (context === 'google') {
+        return 'Google login credential expire ya invalid ho gaya. Dobara "Continue with Google" par click karein.';
+      }
+      return 'OTP galat hai ya expire ho gaya hai. Naya OTP mangwane ke liye "Resend OTP" par click karein.';
+    }
+    if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
+      return 'OTP galat hai ya expire ho gaya hai. "Resend OTP" par click karke naya OTP lein.';
+    }
+    if (code === 'auth/email-already-in-use') {
+      return 'Ye email pehle se registered hai. "Sign In →" par click karein.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Password kam se kam 6 characters ka hona chahiye.';
+    }
+    if (code === 'auth/invalid-email') {
+      return 'Sahi Email address dalein.';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return 'Ye domain Firebase Authorized Domains mein add nahi hai. Firebase Console → Auth → Settings → Authorized domains check karein.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Bahut zyada attempts ho gaye hain. Kuch der baad dobara try karein.';
+    }
+    return (err && err.message) || 'Authentication failed. Please try again.';
+  }
+
   function formatE164Phone(rawMobile) {
     const raw = String(rawMobile || '').trim();
     if (raw.startsWith('+')) return `+${raw.replace(/\D/g, '')}`;
@@ -4347,7 +4379,7 @@
         try { firebaseAuthState.recaptchaVerifier.clear(); } catch {}
         firebaseAuthState.recaptchaVerifier = null;
       }
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     } finally {
       btn.disabled = false;
@@ -4411,7 +4443,7 @@
         return;
       }
       if (errEl) {
-        errEl.textContent = err.message;
+        errEl.textContent = formatFirebaseAuthError(err, 'google');
         errEl.classList.remove('hidden');
       }
     }
@@ -4442,7 +4474,7 @@
       await finishFirebaseAccountLogin(cred.user, stream, name);
     } catch (err) {
       if (errEl) {
-        errEl.textContent = err.message;
+        errEl.textContent = formatFirebaseAuthError(err, 'email');
         errEl.classList.remove('hidden');
       }
     }
@@ -4466,7 +4498,7 @@
       showToast(`Password reset link ${email} par bhej diya gaya hai!`);
     } catch (err) {
       if (errEl) {
-        errEl.textContent = err.message;
+        errEl.textContent = formatFirebaseAuthError(err, 'email');
         errEl.classList.remove('hidden');
       }
     }
@@ -4518,7 +4550,7 @@
       });
       await finishStudentLogin(student, isNew, mobile);
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
@@ -4547,7 +4579,7 @@
       }
       await finishStudentLogin(res.student, res.isNew, mobile);
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = formatFirebaseAuthError(err, 'otp');
       errEl.classList.remove('hidden');
     }
   }
