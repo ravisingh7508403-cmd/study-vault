@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#0284c7" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#f0f9ff"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <!-- Ocean waves -->
+    <path d="M0 132 Q40 118 80 132 T160 132 T240 132 T320 132 V180 H0 Z" fill="#0284c7"/>
+    <path d="M0 146 Q40 134 80 146 T160 146 T240 146 T320 146 V180 H0 Z" fill="#0369a1"/>
+    <!-- Anchor -->
+    <circle cx="136" cy="48" r="12" fill="none" stroke="#1e293b" stroke-width="6"/>
+    <line x1="136" y1="60" x2="136" y2="128" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>
+    <line x1="110" y1="78" x2="162" y2="78" stroke="#1e293b" stroke-width="6" stroke-linecap="round"/>
+    <path d="M96 104 C96 134 176 134 176 104" fill="none" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>
+    <!-- Compass -->
+    <circle cx="236" cy="76" r="28" fill="#fef3c7" stroke="#d97706" stroke-width="5"/>
+    <polygon points="236,54 244,76 236,98 228,76" fill="#dc2626"/>
+  
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#d97706" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#fffbeb"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <!-- Clipboard -->
+    <rect x="98" y="30" width="112" height="126" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
+    <rect x="132" y="22" width="44" height="16" rx="5" fill="#d97706"/>
+    <circle cx="122" cy="64" r="8" fill="#16a34a"/>
+    <line x1="140" y1="64" x2="192" y2="64" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="122" cy="92" r="8" fill="#16a34a"/>
+    <line x1="140" y1="92" x2="188" y2="92" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="122" cy="120" r="8" fill="#f59e0b"/>
+    <line x1="140" y1="120" x2="182" y2="120" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/>
+    <!-- Stopwatch -->
+    <circle cx="242" cy="112" r="28" fill="#fef3c7" stroke="#d97706" stroke-width="5"/>
+    <line x1="242" y1="112" x2="242" y2="94" stroke="#0f172a" stroke-width="4" stroke-linecap="round"/>
+    <line x1="242" y1="112" x2="256" y2="112" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/>
+  
+</svg>

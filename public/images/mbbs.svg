@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#dc2626" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#fef2f2"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <circle cx="256" cy="40" r="30" fill="#fecaca"/>
+    <!-- Medical Cross -->
+    <rect x="194" y="44" width="52" height="52" rx="12" fill="#dc2626"/>
+    <path d="M220 56 V84 M206 70 H234" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+    <!-- Stethoscope -->
+    <path d="M90 52 V86 C90 112 134 112 134 86 V52" fill="none" stroke="#0f766e" stroke-width="7" stroke-linecap="round"/>
+    <path d="M112 106 V126 C112 142 154 142 154 124" fill="none" stroke="#0f766e" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="154" cy="120" r="13" fill="#0284c7" stroke="#ffffff" stroke-width="4"/>
+  
+</svg>

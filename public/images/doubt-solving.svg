@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#0d9488" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#f0fdfa"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <circle cx="256" cy="42" r="28" fill="#ccfbf1"/>
+    <!-- AI Robot -->
+    <line x1="160" y1="30" x2="160" y2="48" stroke="#0f766e" stroke-width="5"/>
+    <circle cx="160" cy="26" r="7" fill="#f59e0b"/>
+    <rect x="114" y="48" width="92" height="72" rx="18" fill="#0d9488"/>
+    <rect x="128" y="64" width="64" height="32" rx="10" fill="#0f172a"/>
+    <circle cx="146" cy="80" r="6" fill="#22d3ee"/>
+    <circle cx="174" cy="80" r="6" fill="#22d3ee"/>
+    <path d="M132 126 H188 L196 150 H124 Z" fill="#14b8a6"/>
+    <!-- Lightbulb -->
+    <circle cx="246" cy="86" r="18" fill="#fde047"/>
+    <rect x="238" y="102" width="16" height="10" rx="3" fill="#64748b"/>
+  
+</svg>

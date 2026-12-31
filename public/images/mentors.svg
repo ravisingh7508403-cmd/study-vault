@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#7c3aed" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f3ff"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <circle cx="64" cy="40" r="28" fill="#ede9fe"/>
+    <!-- Mentor Card -->
+    <circle cx="160" cy="96" r="46" fill="#7c3aed"/>
+    <circle cx="160" cy="86" r="18" fill="#fde68a"/>
+    <path d="M126 132 C126 112 194 112 194 132" fill="#ffffff"/>
+    <!-- Graduation Cap -->
+    <polygon points="160,26 218,50 160,72 102,50" fill="#1e1b4b"/>
+    <rect x="132" y="58" width="56" height="14" rx="4" fill="#312e81"/>
+    <line x1="212" y1="52" x2="212" y2="82" stroke="#f59e0b" stroke-width="4"/>
+    <circle cx="212" cy="84" r="5" fill="#f59e0b"/>
+  
+</svg>

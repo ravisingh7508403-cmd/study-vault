@@ -7646,13 +7646,13 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     }).join('');
 
     const streamImgMap = {
-      medical: '/images/mbbs.jpg',
-      bpharm: '/images/bpharm.jpg',
-      'merchant-navy': '/images/merchant.jpg',
-      coding: '/images/coding.jpg'
+      medical: '/images/mbbs.svg',
+      bpharm: '/images/bpharm.svg',
+      'merchant-navy': '/images/merchant.svg',
+      coding: '/images/coding.svg'
     };
-    const getStreamImage = (id) => streamImgMap[id] || '/images/bpharm-hero.jpg';
-    const heroImgUrl = goal === 'bpharm' ? '/images/bpharm-hero.jpg' : getStreamImage(goal);
+    const getStreamImage = (id) => streamImgMap[id] || '/images/bpharm-hero.svg';
+    const heroImgUrl = goal === 'bpharm' ? '/images/bpharm-hero.svg' : getStreamImage(goal);
 
     const batchScrollCards = STREAM_LIST.slice(0, 4).map((s) => `
       <div class="sv-batch-pill-card sv-img-box${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
@@ -7716,28 +7716,28 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
       <div class="sv-hero-metrics">
         <div class="sv-metric-pill sv-img-box" data-home-go="videos" role="button" tabindex="0">
-          <img src="/images/lectures.jpg" alt="Lectures" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/lectures.svg" alt="Lectures" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <strong>${goalVideos.length}</strong>
             <span>Lectures</span>
           </div>
         </div>
         <div class="sv-metric-pill sv-img-box" data-home-go="all" role="button" tabindex="0">
-          <img src="/images/notes.jpg" alt="Notes &amp; PDFs" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/notes.svg" alt="Notes &amp; PDFs" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <strong>${state.materials.length}</strong>
             <span>Notes &amp; PDFs</span>
           </div>
         </div>
         <div class="sv-metric-pill sv-img-box" data-home-go="teachers" role="button" tabindex="0">
-          <img src="/images/mentors.jpg" alt="Mentors" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/mentors.svg" alt="Mentors" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <strong>${goalTeachers.length}</strong>
             <span>Mentors</span>
           </div>
         </div>
         <div class="sv-metric-pill sv-img-box" data-home-go="dpp" role="button" tabindex="0">
-          <img src="/images/accuracy.jpg" alt="DPP Accuracy" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/accuracy.svg" alt="DPP Accuracy" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <strong>${state.dppStats.avgAccuracy || 0}%</strong>
             <span>DPP Accuracy</span>
@@ -7750,7 +7750,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
       <div class="sv-tiles-2x2">
         <button type="button" class="sv-quick-card sv-img-box" data-home-go="live">
-          <img src="/images/live-class.jpg" alt="Live Classes" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/live-class.svg" alt="Live Classes" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <span class="sv-box-badge sv-badge-live">● LIVE</span>
             <strong>Live Classes (${goalLive.length})</strong>
@@ -7758,7 +7758,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           </div>
         </button>
         <button type="button" class="sv-quick-card sv-img-box" data-home-go="videos">
-          <img src="/images/recorded.jpg" alt="Recorded" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/recorded.svg" alt="Recorded" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <span class="sv-box-badge">RECORDED</span>
             <strong>Recorded (${goalVideos.length})</strong>
@@ -7766,7 +7766,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           </div>
         </button>
         <button type="button" class="sv-quick-card sv-img-box" data-home-go="dpp">
-          <img src="/images/dpp-test.jpg" alt="Test Series / DPP" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/dpp-test.svg" alt="Test Series / DPP" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <span class="sv-box-badge">TEST / DPP</span>
             <strong>Test Series / DPP</strong>
@@ -7774,7 +7774,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           </div>
         </button>
         <button type="button" class="sv-quick-card sv-img-box" data-home-go="doubts">
-          <img src="/images/doubt-solving.jpg" alt="Doubt Solving" class="sv-box-bg-img" loading="lazy" />
+          <img src="/images/doubt-solving.svg" alt="Doubt Solving" class="sv-box-bg-img" loading="lazy" />
           <div class="sv-box-bottom">
             <span class="sv-box-badge">AI GURU</span>
             <strong>Doubt Solving</strong>

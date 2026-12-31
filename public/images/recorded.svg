@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="100%" height="100%">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#0284c7" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="#f0f9ff"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+    <circle cx="62" cy="136" r="30" fill="#bae6fd"/>
+    <!-- Clapperboard / Player -->
+    <rect x="84" y="54" width="152" height="92" rx="10" fill="#0f172a"/>
+    <rect x="84" y="38" width="152" height="22" rx="6" fill="#0284c7"/>
+    <polygon points="104,38 120,38 110,60 94,60" fill="#ffffff"/>
+    <polygon points="140,38 156,38 146,60 130,60" fill="#ffffff"/>
+    <polygon points="176,38 192,38 182,60 166,60" fill="#ffffff"/>
+    <circle cx="160" cy="102" r="22" fill="#38bdf8"/>
+    <polygon points="154,90 174,102 154,114" fill="#ffffff"/>
+  
+</svg>
