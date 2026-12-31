@@ -7455,20 +7455,34 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         const camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 100);
         camera.position.z = 4.2;
 
-        const count = 90;
+        const count = 190;
         const pos = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const palette = [
+          new THREE.Color(0x67e8f9),
+          new THREE.Color(0xc084fc),
+          new THREE.Color(0xf0abfc),
+          new THREE.Color(0xffffff)
+        ];
         for (let i = 0; i < count; i += 1) {
-          pos[i * 3] = (Math.random() - 0.5) * 9;
-          pos[i * 3 + 1] = (Math.random() - 0.5) * 4;
-          pos[i * 3 + 2] = (Math.random() - 0.5) * 3;
+          pos[i * 3] = (Math.random() - 0.5) * 9.5;
+          pos[i * 3 + 1] = (Math.random() - 0.5) * 4.2;
+          pos[i * 3 + 2] = (Math.random() - 0.5) * 3.2;
+          const c = palette[i % palette.length];
+          colors[i * 3] = c.r;
+          colors[i * 3 + 1] = c.g;
+          colors[i * 3 + 2] = c.b;
         }
         const pGeo = new THREE.BufferGeometry();
         pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         const pMat = new THREE.PointsMaterial({
-          color: 0xa855f7,
-          size: 0.06,
+          size: 0.095,
+          vertexColors: true,
           transparent: true,
-          opacity: 0.7
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
         });
         const particles = new THREE.Points(pGeo, pMat);
         scene.add(particles);

@@ -2196,7 +2196,8 @@ input[type="range"]::-webkit-slider-thumb {
   height: 100%;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.78;
+  opacity: 0.98;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
 }
 
 .sv-three-hero-stage .sv-home-top-row {
