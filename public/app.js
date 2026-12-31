@@ -331,25 +331,126 @@
     return `~${mins} min read`;
   }
 
-  function extractYouTubeEmbed(url) {
+  function extractYouTubeId(url) {
     try {
       const u = new URL(url);
       if (u.hostname.includes('youtu.be')) {
-        const id = u.pathname.slice(1).split('/')[0];
-        return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}` : null;
+        return u.pathname.slice(1).split('/')[0] || null;
       }
       if (u.hostname.includes('youtube.com')) {
-        const listId = u.searchParams.get('list');
-        const vidId = u.searchParams.get('v')
+        return u.searchParams.get('v')
           || (u.pathname.startsWith('/shorts/') ? u.pathname.split('/')[2] : null)
-          || (u.pathname.startsWith('/live/') ? u.pathname.split('/')[2] : null);
-        if (vidId) return `https://www.youtube.com/embed/${encodeURIComponent(vidId)}`;
+          || (u.pathname.startsWith('/live/') ? u.pathname.split('/')[2] : null)
+          || null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function extractYouTubeEmbed(url) {
+    try {
+      const u = new URL(url);
+      const vidId = extractYouTubeId(url);
+      if (vidId) return `https://www.youtube.com/embed/${encodeURIComponent(vidId)}`;
+      if (u.hostname.includes('youtube.com')) {
+        const listId = u.searchParams.get('list');
         if (listId) return `https://www.youtube.com/embed?listType=playlist&list=${encodeURIComponent(listId)}`;
       }
     } catch {
       return null;
     }
     return null;
+  }
+
+  /**
+   * Build a material-aware thumbnail banner for any card/box.
+   * Uses real image/YouTube thumbnails when available and falls back to
+   * a subject- and type-matched gradient + icon artwork.
+   */
+  function buildCardThumbnail(opts = {}) {
+    const kind = String(opts.kind || 'note').toLowerCase();
+    const hint = `${opts.hint || ''} ${opts.title || ''} ${opts.badge || ''}`.toLowerCase();
+    const compactClass = opts.compact ? ' sv-thumb-compact' : (opts.mini ? ' sv-thumb-mini' : '');
+
+    let theme = 'theme-indigo';
+    let icon = '📘';
+    let label = opts.badge || 'STUDY';
+
+    if (kind === 'live' || hint.includes('live')) {
+      theme = 'theme-live';
+      icon = '📡';
+      if (!opts.badge) label = 'LIVE CLASS';
+    } else if (kind === 'video' || hint.includes('marathon') || hint.includes('lecture')) {
+      theme = 'theme-video';
+      icon = '🎬';
+      if (!opts.badge) label = 'VIDEO';
+    } else if (kind === 'dpp' || hint.includes('dpp') || hint.includes('pyq') || hint.includes('test') || hint.includes('quiz')) {
+      theme = 'theme-dpp';
+      icon = '🎯';
+      if (!opts.badge) label = hint.includes('pyq') ? 'PYQ' : 'DPP TEST';
+    } else if (kind === 'doubts' || hint.includes('ai guru') || hint.includes('doubt')) {
+      theme = 'theme-ai';
+      icon = '🤖';
+      if (!opts.badge) label = 'AI GURU';
+    } else if (kind === 'teacher') {
+      theme = 'theme-teacher';
+      icon = '👩‍🏫';
+      if (!opts.badge) label = 'FACULTY';
+    } else if (kind === 'pdf' || hint.includes('.pdf') || hint.includes('ebook') || hint.includes('e-book')) {
+      theme = 'theme-pdf';
+      icon = '📄';
+      if (!opts.badge) label = 'PDF';
+    } else if (kind === 'link') {
+      theme = 'theme-link';
+      icon = '🔗';
+      if (!opts.badge) label = 'LINK';
+    } else if (kind === 'file') {
+      theme = 'theme-file';
+      icon = '📁';
+      if (!opts.badge) label = 'FILE';
+    } else if (kind === 'batch') {
+      theme = 'theme-batch';
+      icon = opts.icon || '🎓';
+      if (!opts.badge) label = 'BATCH';
+    }
+
+    if (hint.includes('pharm') || hint.includes('gpat') || hint.includes('drug') || hint.includes('med')) {
+      icon = opts.icon || '💊';
+      if (kind === 'note' || kind === 'batch' || kind === 'file') theme = 'theme-pharma';
+    } else if (hint.includes('chem') || hint.includes('organic')) {
+      icon = opts.icon || '🧪';
+      if (kind === 'note' || kind === 'batch' || kind === 'file') theme = 'theme-chem';
+    } else if (hint.includes('bio') || hint.includes('anat') || hint.includes('neet') || hint.includes('physio')) {
+      icon = opts.icon || '🧬';
+      if (kind === 'note' || kind === 'batch' || kind === 'file') theme = 'theme-bio';
+    } else if (hint.includes('phys') || hint.includes('jee') || hint.includes('math')) {
+      icon = opts.icon || '⚛️';
+      if (kind === 'note' || kind === 'batch' || kind === 'file') theme = 'theme-phys';
+    } else if (opts.icon) {
+      icon = opts.icon;
+    }
+
+    const subtitle = opts.subtitle ? `<span class="sv-thumb-sub">${escapeHtml(opts.subtitle)}</span>` : '';
+    const playOverlay = (kind === 'video' || kind === 'live') ? '<span class="sv-thumb-play" aria-hidden="true">▶</span>' : '';
+    const imgHtml = opts.imageUrl
+      ? `<img class="sv-thumb-img" src="${escapeHtml(opts.imageUrl)}" alt="${escapeHtml(opts.title || label)}" loading="lazy" onerror="this.remove()" />`
+      : '';
+
+    return `
+      <div class="sv-thumb ${theme}${compactClass}">
+        ${imgHtml}
+        <div class="sv-thumb-overlay">
+          <span class="sv-thumb-icon" aria-hidden="true">${icon}</span>
+          <div class="sv-thumb-meta">
+            <span class="sv-thumb-badge">${escapeHtml(label)}</span>
+            ${subtitle}
+          </div>
+          ${playOverlay}
+        </div>
+      </div>
+    `;
   }
 
   function applySettingsUI() {
@@ -985,10 +1086,21 @@
     card.className = 'live-card';
     const catLabel = (SECTION_META[v.category] && SECTION_META[v.category].label) || '📖 General';
     const cleanUrl = safeUrl(v.video_url || '');
+    const ytId = cleanUrl ? extractYouTubeId(cleanUrl) : null;
     const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
     const isDirectVideo = Boolean(cleanUrl && !embedUrl && /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i.test(cleanUrl));
+    const thumbHtml = buildCardThumbnail({
+      kind: 'video',
+      title: v.title,
+      hint: `${v.category || ''} ${v.branch || ''} ${v.tags || ''} ${v.title || ''}`,
+      imageUrl: ytId ? `https://img.youtube.com/vi/${encodeURIComponent(ytId)}/hqdefault.jpg` : '',
+      badge: v.duration_label || 'VIDEO',
+      subtitle: v.branch || catLabel.replace(/^[^\w]+/, ''),
+      compact: Boolean(embedUrl || isDirectVideo)
+    });
 
     card.innerHTML = `
+      ${thumbHtml}
       <div class="card-top">
         <div class="card-badges">
           <span class="subject-pill">${catLabel}</span>
@@ -1176,6 +1288,15 @@
       const secBadge = (SECTION_META[t.section] && SECTION_META[t.section].label) || '';
 
       card.innerHTML = `
+        ${buildCardThumbnail({
+          kind: 'teacher',
+          title: t.name,
+          hint: `${t.subject || ''} ${t.section || ''}`,
+          icon: t.avatar || '👩‍🏫',
+          badge: (SECTION_META[t.section] && SECTION_META[t.section].label) || 'FACULTY',
+          subtitle: t.subject || 'Mentor',
+          compact: true
+        })}
         <div class="teacher-head">
           <div class="teacher-avatar">${escapeHtml(t.avatar || '👩‍🏫')}</div>
           <div style="min-width:0;flex:1">
@@ -2845,8 +2966,18 @@
         : (l.status === 'upcoming' ? '🕒 Upcoming' : '📼 Recorded');
 
       const cleanUrl = safeUrl(l.stream_url || '');
+      const ytId = cleanUrl ? extractYouTubeId(cleanUrl) : null;
       const embedUrl = cleanUrl ? extractYouTubeEmbed(cleanUrl) : null;
       const isThisBroadcasting = Boolean(l.is_broadcasting || (liveBroadcast.active && liveBroadcast.sessionId === l.id));
+      const liveThumbHtml = buildCardThumbnail({
+        kind: 'live',
+        title: l.title,
+        hint: `${l.subject_name || ''} ${l.category || ''} ${l.title || ''}`,
+        imageUrl: ytId ? `https://img.youtube.com/vi/${encodeURIComponent(ytId)}/hqdefault.jpg` : '',
+        badge: l.status === 'live' ? 'LIVE NOW' : (l.status === 'upcoming' ? 'UPCOMING' : 'RECORDED'),
+        subtitle: l.subject_name || l.teacher_name || 'Live Studio',
+        compact: Boolean(embedUrl || isDirectVideo)
+      });
 
       const metaBadges = [
         l.subject_name ? `<span class="subject-pill">${escapeHtml(l.subject_icon || '📚')} ${escapeHtml(l.subject_name)}</span>` : '',
@@ -2881,6 +3012,7 @@
       }
 
       card.innerHTML = `
+        ${liveThumbHtml}
         <div class="card-top">
           <span class="live-pill ${escapeHtml(l.status)}">${badgeText}</span>
           <span class="muted-text">${escapeHtml(l.scheduled_at || '')}</span>
@@ -3014,7 +3146,21 @@
         `
         : `<span class="muted-text">Read →</span>`;
 
+      const isImageFile = mat.type === 'file' && mat.file_path && /\.(png|jpe?g|webp|gif)$/i.test(mat.file_name || mat.file_path);
+      const isPdfFile = mat.type === 'file' && /\.pdf$/i.test(mat.file_name || mat.title || '');
+      const matThumbHtml = buildCardThumbnail({
+        kind: isPdfFile ? 'pdf' : (mat.type || 'note'),
+        title: mat.title,
+        hint: `${mat.subject_name || ''} ${mat.tags || ''} ${mat.file_name || ''} ${mat.title || ''}`,
+        imageUrl: isImageFile ? `/uploads/${encodeURIComponent(mat.file_path)}` : '',
+        icon: mat.subject_icon || '',
+        badge: isPdfFile ? 'PDF' : (mat.type === 'link' ? 'LINK' : (mat.type === 'file' ? 'FILE' : 'NOTE')),
+        subtitle: mat.subject_name || 'Study Material',
+        compact: true
+      });
+
       card.innerHTML = `
+        ${matThumbHtml}
         <div class="card-top">
           <div class="card-badges">
             <span class="type-badge">${typeLabel(mat)}</span>
@@ -7295,8 +7441,19 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           : `🔒 Free Mode — Unlock full ${meta.name} batch via Branch Login / Key`)
       : 'Select your Exam Goal above or sign in to unlock full Batch Lectures & Community Chat.';
 
-    const liveCards = goalLive.slice(0, 3).map((l) => `
+    const liveCards = goalLive.slice(0, 3).map((l) => {
+      const lUrl = safeUrl(l.stream_url || '');
+      const lYtId = lUrl ? extractYouTubeId(lUrl) : null;
+      return `
       <div class="sv-quick-card" data-home-go="live">
+        ${buildCardThumbnail({
+          kind: 'live',
+          title: l.title,
+          hint: `${l.category || ''} ${l.subject_name || ''} ${l.title || ''}`,
+          imageUrl: lYtId ? `https://img.youtube.com/vi/${encodeURIComponent(lYtId)}/hqdefault.jpg` : '',
+          badge: l.status === 'live' ? 'LIVE' : 'UPCOMING',
+          compact: true
+        })}
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span class="sv-batch-tag">${l.status === 'live' ? '🔴 LIVE NOW' : '🕒 UPCOMING'}</span>
           <span class="muted-text" style="font-size:0.75rem;">${escapeHtml(l.schedule_time || 'Today')}</span>
@@ -7304,19 +7461,39 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         <strong>${escapeHtml(l.title)}</strong>
         <span class="muted-text" style="font-size:0.8rem;">${escapeHtml(l.teacher_name || 'Batch Faculty')}</span>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
-    const topVideos = goalVideos.slice(0, 4).map((v) => `
+    const topVideos = goalVideos.slice(0, 4).map((v) => {
+      const vUrl = safeUrl(v.video_url || '');
+      const vYtId = vUrl ? extractYouTubeId(vUrl) : null;
+      return `
       <div class="sv-quick-card" data-home-video="${v.id}">
+        ${buildCardThumbnail({
+          kind: 'video',
+          title: v.title,
+          hint: `${v.category || ''} ${v.branch || ''} ${v.title || ''}`,
+          imageUrl: vYtId ? `https://img.youtube.com/vi/${encodeURIComponent(vYtId)}/hqdefault.jpg` : '',
+          badge: v.duration_label || v.duration_type || 'LECTURE',
+          compact: true
+        })}
         <span class="sv-batch-tag">${escapeHtml(v.duration_label || v.duration_type || 'Lecture')}</span>
         <strong>${escapeHtml(v.title)}</strong>
         <span class="muted-text" style="font-size:0.8rem;">${escapeHtml(v.branch || v.category)} • ${escapeHtml(v.language || 'Hindi/Eng')}</span>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     const batchScrollCards = STREAM_LIST.slice(0, 4).map((s) => `
       <div class="sv-batch-pill-card${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
-        <span style="font-size:1.15rem">${s.icon}</span>
+        ${buildCardThumbnail({
+          kind: 'batch',
+          title: s.name,
+          hint: `${s.id} ${s.name}`,
+          icon: s.icon,
+          badge: s.name.split(' ')[0].toUpperCase(),
+          mini: true
+        })}
         <strong>${escapeHtml(s.name)}</strong>
       </div>
     `).join('');
@@ -7324,13 +7501,26 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     const continueReadingMats = (state.materials || [])
       .filter((m) => getEffectiveStatus(m) === 'reading')
       .slice(0, 3);
-    const continueReadingHtml = continueReadingMats.map((m) => `
+    const continueReadingHtml = continueReadingMats.map((m) => {
+      const isImg = m.type === 'file' && m.file_path && /\.(png|jpe?g|webp|gif)$/i.test(m.file_name || m.file_path);
+      const isPdf = m.type === 'file' && /\.pdf$/i.test(m.file_name || m.title || '');
+      return `
       <div class="sv-quick-card" data-home-mat="${m.id}">
+        ${buildCardThumbnail({
+          kind: isPdf ? 'pdf' : (m.type || 'note'),
+          title: m.title,
+          hint: `${m.subject_name || ''} ${m.tags || ''} ${m.title || ''}`,
+          imageUrl: isImg ? `/uploads/${encodeURIComponent(m.file_path)}` : '',
+          icon: m.subject_icon || '',
+          badge: isPdf ? 'PDF' : 'READING',
+          compact: true
+        })}
         <span class="sv-batch-tag">📖 Continue Reading</span>
         <strong>${escapeHtml(m.title)}</strong>
         <span class="muted-text" style="font-size:0.78rem">${escapeHtml(m.subject_name || 'Study Material')}</span>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     const gMe = (state.gamification && state.gamification.me) || {
       xp: 0, level: 1, tierName: 'Beginner', tierIcon: '🌱', starsDisplay: '★☆☆☆☆', badge: '🌱 Beginner', progressPct: 20, dailyMinutes: 0, curve: [0, 15, 30, 50]
@@ -7370,22 +7560,22 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
       <div class="sv-tiles-2x2">
         <button type="button" class="sv-quick-card" data-home-go="live">
-          <span style="font-size:1.5rem;">🔴</span>
+          ${buildCardThumbnail({ kind: 'live', badge: 'LIVE', icon: '🔴', mini: true })}
           <strong>Live Classes (${goalLive.length})</strong>
           <span class="muted-text" style="font-size:0.8rem;">Join active &amp; upcoming live</span>
         </button>
         <button type="button" class="sv-quick-card" data-home-go="videos">
-          <span style="font-size:1.5rem;">🎬</span>
+          ${buildCardThumbnail({ kind: 'video', badge: 'RECORDED', icon: '🎬', mini: true })}
           <strong>Recorded (${goalVideos.length})</strong>
           <span class="muted-text" style="font-size:0.8rem;">Lectures &amp; Marathons</span>
         </button>
         <button type="button" class="sv-quick-card" data-home-go="dpp">
-          <span style="font-size:1.5rem;">✍️</span>
+          ${buildCardThumbnail({ kind: 'dpp', badge: 'TEST / DPP', icon: '✍️', mini: true })}
           <strong>Test Series / DPP</strong>
           <span class="muted-text" style="font-size:0.8rem;">Practice tests &amp; accuracy</span>
         </button>
         <button type="button" class="sv-quick-card" data-home-go="doubts">
-          <span style="font-size:1.5rem;">🤖</span>
+          ${buildCardThumbnail({ kind: 'doubts', badge: 'AI GURU', icon: '🤖', mini: true })}
           <strong>Doubt Solving</strong>
           <span class="muted-text" style="font-size:0.8rem;">24×7 AI Guru &amp; Chat</span>
         </button>
@@ -7449,6 +7639,15 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
             return `
               <div class="sv-batch-card">
                 <div>
+                  ${buildCardThumbnail({
+                    kind: 'batch',
+                    title: b.name,
+                    hint: `${b.id} ${b.name} ${b.desc}`,
+                    icon: b.icon,
+                    badge: b.name,
+                    subtitle: `${vCnt} Lectures • ${lCnt} Live`,
+                    compact: true
+                  })}
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                     <span class="sv-batch-tag">${b.icon} ${escapeHtml(b.name)}</span>
                     <span class="muted-text" style="font-size:0.76rem;">${lCnt} Live</span>
