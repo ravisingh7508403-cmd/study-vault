@@ -7455,7 +7455,7 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         const camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 100);
         camera.position.z = 4.2;
 
-        const count = 190;
+        const count = 90;
         const pos = new Float32Array(count * 3);
         const colors = new Float32Array(count * 3);
         const palette = [
