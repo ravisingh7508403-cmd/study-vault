@@ -401,12 +401,14 @@ function getSmsGatewayStatus() {
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
   const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
   let provider = db.getSetting('sms_provider') || '';
   if (!provider) {
     if (fastKey) provider = 'fast2sms';
     else if (twoFactorKey) provider = 'twofactor';
     else if (twilioKey) provider = 'twilio';
     else if (whatsappKey) provider = 'whatsapp_cloud';
+    else if (webhookUrl && relayKey) provider = 'smsrelay';
     else if (webhookUrl) provider = 'webhook';
     else if (telegramOtpKey) provider = 'telegram';
     else provider = 'fast2sms';
@@ -417,6 +419,7 @@ function getSmsGatewayStatus() {
     (provider === 'twilio' && twilioKey) ||
     (provider === 'whatsapp_cloud' && whatsappKey) ||
     (provider === 'telegram' && telegramOtpKey) ||
+    (provider === 'smsrelay' && relayKey && webhookUrl) ||
     ((provider === 'webhook' || provider === 'messenger') && webhookUrl) ||
     fastKey || twoFactorKey || twilioKey || whatsappKey || webhookUrl
   );
@@ -442,6 +445,7 @@ async function sendSmsOtp(mobile, otp) {
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
   const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
   const otpText = `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`;
 
   if (status.provider === 'whatsapp_cloud' && whatsappKey) {
@@ -517,21 +521,34 @@ async function sendSmsOtp(mobile, otp) {
     } catch {}
   }
 
-  if ((status.provider === 'webhook' || status.provider === 'messenger') && webhookUrl) {
+  if ((status.provider === 'smsrelay' || status.provider === 'webhook' || status.provider === 'messenger') && webhookUrl) {
     try {
       const finalUrl = webhookUrl
         .replace(/\{mobile\}/g, encodeURIComponent(mobile))
         .replace(/\{otp\}/g, encodeURIComponent(otp));
+      const toE164 = mobile.startsWith('+') ? mobile : `+91${mobile}`;
+      const headers = { 'Content-Type': 'application/json' };
+      if (relayKey) {
+        headers.Authorization = `Bearer ${relayKey}`;
+        headers['x-api-key'] = relayKey;
+      }
       const res = await fetch(finalUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile, otp, message: otpText, text: otpText })
+        headers,
+        body: JSON.stringify({
+          mobile,
+          to: toE164,
+          recipient: toE164,
+          otp,
+          message: otpText,
+          text: otpText
+        })
       });
       if (res.ok) {
         return {
           smsSent: true,
           provider: status.provider,
-          channel: status.provider === 'messenger' ? 'Messenger' : 'SMS / Messenger'
+          channel: status.provider === 'messenger' ? 'Messenger' : 'SMS'
         };
       }
     } catch {}
@@ -3781,7 +3798,7 @@ async function handleApi(req, res, urlObj) {
     if (!requirePermission(req, res, 'settings:manage')) return true;
     const body = await readJsonBody(req);
     const provider = String(body.provider || 'fast2sms').trim().toLowerCase();
-    if (['fast2sms', 'twofactor', 'twilio', 'whatsapp_cloud', 'telegram', 'messenger', 'webhook'].includes(provider)) {
+    if (['fast2sms', 'twofactor', 'twilio', 'whatsapp_cloud', 'telegram', 'smsrelay', 'messenger', 'webhook'].includes(provider)) {
       db.setSetting('sms_provider', provider);
     }
     const apiKey = String(body.apiKey || '').trim();
@@ -3794,6 +3811,8 @@ async function handleApi(req, res, urlObj) {
         db.setSetting('whatsapp_cloud_key', apiKey);
       } else if (provider === 'telegram') {
         db.setSetting('telegram_otp_key', apiKey);
+      } else if (provider === 'smsrelay' || provider === 'webhook' || provider === 'messenger') {
+        db.setSetting('sms_relay_api_key', apiKey);
       } else {
         db.setSetting('fast2sms_api_key', apiKey);
       }
