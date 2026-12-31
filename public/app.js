@@ -7655,17 +7655,11 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     const heroImgUrl = goal === 'bpharm' ? '/images/bpharm-hero.jpg' : getStreamImage(goal);
 
     const batchScrollCards = STREAM_LIST.slice(0, 4).map((s) => `
-      <div class="sv-batch-pill-card${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
-        ${buildCardThumbnail({
-          kind: 'batch',
-          title: s.name,
-          hint: `${s.id} ${s.name}`,
-          imageUrl: getStreamImage(s.id),
-          icon: s.icon,
-          badge: s.name.split(' ')[0].toUpperCase(),
-          mini: true
-        })}
-        <strong>${escapeHtml(s.name)}</strong>
+      <div class="sv-batch-pill-card sv-img-box${goal === s.id ? ' active' : ''}" data-home-batch="${s.id}">
+        <img src="${getStreamImage(s.id)}" alt="${escapeHtml(s.name)}" class="sv-box-bg-img" loading="lazy" />
+        <div class="sv-box-bottom">
+          <strong>${escapeHtml(s.name)}</strong>
+        </div>
       </div>
     `).join('');
 
@@ -7702,12 +7696,12 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       <div class="sv-three-hero-stage">
         <canvas id="svThreeHeroCanvas" aria-hidden="true"></canvas>
         <div class="sv-home-top-row">
-          <div class="sv-hero">
-            <div class="sv-hero-text">
+          <div class="sv-hero sv-img-box">
+            <img src="${heroImgUrl}" alt="${escapeHtml(meta.name)}" class="sv-box-bg-img" loading="lazy" />
+            <div class="sv-hero-text sv-box-bottom">
               <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
               <p>${subStatusLine}</p>
             </div>
-            <img src="${heroImgUrl}" alt="${escapeHtml(meta.name)}" class="sv-hero-img" loading="lazy" />
           </div>
           <div class="sv-growth-card">
             <div class="sv-growth-head">
@@ -7721,25 +7715,33 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
 
       <div class="sv-hero-metrics">
-        <div class="sv-metric-pill" data-home-go="videos" role="button" tabindex="0">
-          ${buildCardThumbnail({ kind: 'video', imageUrl: '/images/lectures.jpg', icon: '🎬', badge: 'LECTURES', mini: true })}
-          <strong>${goalVideos.length}</strong>
-          <span>Lectures</span>
+        <div class="sv-metric-pill sv-img-box" data-home-go="videos" role="button" tabindex="0">
+          <img src="/images/lectures.jpg" alt="Lectures" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <strong>${goalVideos.length}</strong>
+            <span>Lectures</span>
+          </div>
         </div>
-        <div class="sv-metric-pill" data-home-go="all" role="button" tabindex="0">
-          ${buildCardThumbnail({ kind: 'pdf', imageUrl: '/images/notes.jpg', icon: '📚', badge: 'PDF / NOTES', mini: true })}
-          <strong>${state.materials.length}</strong>
-          <span>Notes &amp; PDFs</span>
+        <div class="sv-metric-pill sv-img-box" data-home-go="all" role="button" tabindex="0">
+          <img src="/images/notes.jpg" alt="Notes &amp; PDFs" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <strong>${state.materials.length}</strong>
+            <span>Notes &amp; PDFs</span>
+          </div>
         </div>
-        <div class="sv-metric-pill" data-home-go="teachers" role="button" tabindex="0">
-          ${buildCardThumbnail({ kind: 'teacher', imageUrl: '/images/mentors.jpg', icon: '👩‍🏫', badge: 'MENTORS', mini: true })}
-          <strong>${goalTeachers.length}</strong>
-          <span>Mentors</span>
+        <div class="sv-metric-pill sv-img-box" data-home-go="teachers" role="button" tabindex="0">
+          <img src="/images/mentors.jpg" alt="Mentors" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <strong>${goalTeachers.length}</strong>
+            <span>Mentors</span>
+          </div>
         </div>
-        <div class="sv-metric-pill" data-home-go="dpp" role="button" tabindex="0">
-          ${buildCardThumbnail({ kind: 'dpp', imageUrl: '/images/accuracy.jpg', icon: '🎯', badge: 'ACCURACY', mini: true })}
-          <strong>${state.dppStats.avgAccuracy || 0}%</strong>
-          <span>DPP Accuracy</span>
+        <div class="sv-metric-pill sv-img-box" data-home-go="dpp" role="button" tabindex="0">
+          <img src="/images/accuracy.jpg" alt="DPP Accuracy" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <strong>${state.dppStats.avgAccuracy || 0}%</strong>
+            <span>DPP Accuracy</span>
+          </div>
         </div>
       </div>
 
@@ -7747,25 +7749,37 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       <div class="sv-batches-scroll">${batchScrollCards}</div>
 
       <div class="sv-tiles-2x2">
-        <button type="button" class="sv-quick-card" data-home-go="live">
-          ${buildCardThumbnail({ kind: 'live', imageUrl: '/images/live-class.jpg', badge: 'LIVE', icon: '🔴', compact: true })}
-          <strong>Live Classes (${goalLive.length})</strong>
-          <span class="muted-text" style="font-size:0.8rem;">Join active &amp; upcoming live</span>
+        <button type="button" class="sv-quick-card sv-img-box" data-home-go="live">
+          <img src="/images/live-class.jpg" alt="Live Classes" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <span class="sv-box-badge sv-badge-live">● LIVE</span>
+            <strong>Live Classes (${goalLive.length})</strong>
+            <span class="muted-text" style="font-size:0.78rem;">Join active &amp; upcoming live</span>
+          </div>
         </button>
-        <button type="button" class="sv-quick-card" data-home-go="videos">
-          ${buildCardThumbnail({ kind: 'video', imageUrl: '/images/recorded.jpg', badge: 'RECORDED', icon: '🎬', compact: true })}
-          <strong>Recorded (${goalVideos.length})</strong>
-          <span class="muted-text" style="font-size:0.8rem;">Lectures &amp; Marathons</span>
+        <button type="button" class="sv-quick-card sv-img-box" data-home-go="videos">
+          <img src="/images/recorded.jpg" alt="Recorded" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <span class="sv-box-badge">RECORDED</span>
+            <strong>Recorded (${goalVideos.length})</strong>
+            <span class="muted-text" style="font-size:0.78rem;">Lectures &amp; Marathons</span>
+          </div>
         </button>
-        <button type="button" class="sv-quick-card" data-home-go="dpp">
-          ${buildCardThumbnail({ kind: 'dpp', imageUrl: '/images/dpp-test.jpg', badge: 'TEST / DPP', icon: '✍️', compact: true })}
-          <strong>Test Series / DPP</strong>
-          <span class="muted-text" style="font-size:0.8rem;">Practice tests &amp; accuracy</span>
+        <button type="button" class="sv-quick-card sv-img-box" data-home-go="dpp">
+          <img src="/images/dpp-test.jpg" alt="Test Series / DPP" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <span class="sv-box-badge">TEST / DPP</span>
+            <strong>Test Series / DPP</strong>
+            <span class="muted-text" style="font-size:0.78rem;">Practice tests &amp; accuracy</span>
+          </div>
         </button>
-        <button type="button" class="sv-quick-card" data-home-go="doubts">
-          ${buildCardThumbnail({ kind: 'doubts', imageUrl: '/images/doubt-solving.jpg', badge: 'AI GURU', icon: '🤖', compact: true })}
-          <strong>Doubt Solving</strong>
-          <span class="muted-text" style="font-size:0.8rem;">24×7 AI Guru &amp; Chat</span>
+        <button type="button" class="sv-quick-card sv-img-box" data-home-go="doubts">
+          <img src="/images/doubt-solving.jpg" alt="Doubt Solving" class="sv-box-bg-img" loading="lazy" />
+          <div class="sv-box-bottom">
+            <span class="sv-box-badge">AI GURU</span>
+            <strong>Doubt Solving</strong>
+            <span class="muted-text" style="font-size:0.78rem;">24×7 AI Guru &amp; Chat</span>
+          </div>
         </button>
       </div>
 
