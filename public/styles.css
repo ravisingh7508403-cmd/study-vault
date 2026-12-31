@@ -4010,14 +4010,26 @@ body:not(.dark) .sidebar {
   background: linear-gradient(180deg, rgba(2, 6, 23, 0.02) 0%, rgba(2, 6, 23, 0.56) 100%);
 }
 
-/* Normal full-width top image with text cleanly below */
-.sv-img-box {
+/* Crisp paper-style image cards (non-glassy) with text cleanly below */
+.sv-img-box,
+.sv-img-box:nth-child(n) {
   position: relative;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   padding: 0 !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16) !important;
+}
+
+.sv-img-box.active {
+  border-color: #0284c7 !important;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.3), 0 6px 16px rgba(15, 23, 42, 0.18) !important;
 }
 
 .sv-img-box.sv-hero {
@@ -4044,6 +4056,7 @@ body:not(.dark) .sidebar {
   display: block;
   flex-shrink: 0;
   pointer-events: none;
+  border-bottom: 1px solid #e2e8f0;
   transition: transform 0.35s ease;
 }
 
@@ -4070,6 +4083,7 @@ body:not(.dark) .sidebar {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  background: #ffffff;
 }
 
 .sv-img-box.sv-hero .sv-box-bottom {
@@ -4086,6 +4100,24 @@ body:not(.dark) .sidebar {
   text-align: center;
 }
 
+.sv-img-box strong,
+.sv-img-box p {
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+
+.sv-img-box span,
+.sv-img-box .muted-text {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+.sv-img-box .sv-hero-badge {
+  background: #0284c7;
+  color: #ffffff !important;
+  border-color: #0284c7;
+}
+
 .sv-box-badge {
   display: inline-block;
   align-self: flex-start;
@@ -4095,9 +4127,9 @@ body:not(.dark) .sidebar {
   font-size: 0.64rem;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: #ffffff;
-  background: rgba(15, 23, 42, 0.75);
-  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: #ffffff !important;
+  background: #0f172a;
+  border: 1px solid #0f172a;
 }
 
 .sv-box-badge.sv-badge-live {
