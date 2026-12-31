@@ -876,6 +876,7 @@
       visibleViewEl.classList.remove('sv-page-transition');
       void visibleViewEl.offsetWidth;
       visibleViewEl.classList.add('sv-page-transition');
+      initGsapScrollAnimations(visibleViewEl);
     }
     if (window.scrollY > 120) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7072,6 +7073,46 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       name: 'All Batches & Goals',
       desc: 'Explore all batches, lectures, notes, DPPs, and mentors'
     };
+  }
+
+  let gsapRegistered = false;
+  function initGsapScrollAnimations(rootEl = document) {
+    if (typeof window.gsap === 'undefined' || typeof window.ScrollTrigger === 'undefined') return;
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
+    if (!gsapRegistered) {
+      gsap.registerPlugin(ScrollTrigger);
+      gsapRegistered = true;
+    }
+    try {
+      ScrollTrigger.getAll().forEach((st) => st.kill());
+      const targets = rootEl.querySelectorAll(
+        '.sv-three-hero-stage, .sv-metric-pill, .sv-batch-pill-card, .sv-tiles-2x2 .sv-quick-card, .sv-quick-grid .sv-quick-card, .material-card, .live-card, .video-card, .teacher-card, .profile-glass-card, .live-studio-hub'
+      );
+      targets.forEach((el, idx) => {
+        if (!el.offsetParent && el.style.display === 'none') return;
+        gsap.fromTo(
+          el,
+          { opacity: 0, y: 18 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.45,
+            delay: Math.min(idx * 0.03, 0.18),
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top 92%',
+              once: true
+            }
+          }
+        );
+      });
+      ScrollTrigger.refresh();
+    } catch {
+      // ignore animation errors
+    }
   }
 
   let threeHeroState = {
