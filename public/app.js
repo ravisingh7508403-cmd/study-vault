@@ -7266,14 +7266,175 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     renderer: null,
     scene: null,
     camera: null,
-    mesh: null,
     particles: null,
     targetX: 0,
     targetY: 0,
     pointerBound: false
   };
 
+  const floatingOrbState = {
+    el: null,
+    canvas: null,
+    renderer: null,
+    scene: null,
+    camera: null,
+    mesh: null,
+    rafId: null,
+    x: 0,
+    y: 0,
+    vx: 0.65,
+    vy: 0.45,
+    dragging: false,
+    dragOffsetX: 0,
+    dragOffsetY: 0,
+    lastMoveX: 0,
+    lastMoveY: 0,
+    initialized: false
+  };
+
+  function mountFloatingThreeOrb() {
+    if (typeof window.THREE === 'undefined') return;
+    const THREE = window.THREE;
+
+    if (!floatingOrbState.el) {
+      const orb = document.createElement('div');
+      orb.id = 'svFloatingThreeOrb';
+      orb.setAttribute('title', 'Drag me anywhere');
+      orb.innerHTML = '<canvas id="svFloatingThreeOrbCanvas" aria-hidden="true"></canvas>';
+      document.body.appendChild(orb);
+
+      const canvas = orb.querySelector('#svFloatingThreeOrbCanvas');
+      const size = 96;
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(size, size, false);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+      camera.position.z = 3.4;
+
+      const geo = new THREE.IcosahedronGeometry(1.12, 1);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.72
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+
+      const innerGeo = new THREE.SphereGeometry(0.46, 12, 12);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0xa855f7,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55
+      });
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      mesh.add(innerMesh);
+
+      floatingOrbState.el = orb;
+      floatingOrbState.canvas = canvas;
+      floatingOrbState.renderer = renderer;
+      floatingOrbState.scene = scene;
+      floatingOrbState.camera = camera;
+      floatingOrbState.mesh = mesh;
+      floatingOrbState.x = Math.max(16, (window.innerWidth || 360) - 118);
+      floatingOrbState.y = 110;
+      floatingOrbState.initialized = true;
+
+      orb.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        floatingOrbState.dragging = true;
+        orb.classList.add('is-dragging');
+        if (orb.setPointerCapture) {
+          try { orb.setPointerCapture(e.pointerId); } catch {}
+        }
+        floatingOrbState.dragOffsetX = e.clientX - floatingOrbState.x;
+        floatingOrbState.dragOffsetY = e.clientY - floatingOrbState.y;
+        floatingOrbState.lastMoveX = e.clientX;
+        floatingOrbState.lastMoveY = e.clientY;
+      });
+
+      orb.addEventListener('pointermove', (e) => {
+        if (!floatingOrbState.dragging) return;
+        const maxX = Math.max(12, window.innerWidth - 104);
+        const maxY = Math.max(60, window.innerHeight - 104);
+        const nextX = Math.min(maxX, Math.max(8, e.clientX - floatingOrbState.dragOffsetX));
+        const nextY = Math.min(maxY, Math.max(52, e.clientY - floatingOrbState.dragOffsetY));
+        const dx = e.clientX - floatingOrbState.lastMoveX;
+        const dy = e.clientY - floatingOrbState.lastMoveY;
+        floatingOrbState.vx = Math.max(-4.5, Math.min(4.5, dx * 0.35)) || floatingOrbState.vx;
+        floatingOrbState.vy = Math.max(-4.5, Math.min(4.5, dy * 0.35)) || floatingOrbState.vy;
+        floatingOrbState.lastMoveX = e.clientX;
+        floatingOrbState.lastMoveY = e.clientY;
+        floatingOrbState.x = nextX;
+        floatingOrbState.y = nextY;
+        orb.style.transform = `translate3d(${floatingOrbState.x}px, ${floatingOrbState.y}px, 0)`;
+      });
+
+      const stopDrag = (e) => {
+        if (!floatingOrbState.dragging) return;
+        floatingOrbState.dragging = false;
+        orb.classList.remove('is-dragging');
+        if (orb.releasePointerCapture && e && e.pointerId !== undefined) {
+          try { orb.releasePointerCapture(e.pointerId); } catch {}
+        }
+        floatingOrbState.vx = Math.max(-1.6, Math.min(1.6, floatingOrbState.vx));
+        floatingOrbState.vy = Math.max(-1.6, Math.min(1.6, floatingOrbState.vy));
+        if (Math.abs(floatingOrbState.vx) < 0.25) floatingOrbState.vx = floatingOrbState.vx >= 0 ? 0.55 : -0.55;
+        if (Math.abs(floatingOrbState.vy) < 0.25) floatingOrbState.vy = floatingOrbState.vy >= 0 ? 0.42 : -0.42;
+      };
+      orb.addEventListener('pointerup', stopDrag);
+      orb.addEventListener('pointercancel', stopDrag);
+    }
+
+    if (floatingOrbState.rafId) cancelAnimationFrame(floatingOrbState.rafId);
+    const tickOrb = () => {
+      if (!floatingOrbState.renderer || !floatingOrbState.el) {
+        floatingOrbState.rafId = null;
+        return;
+      }
+      if (!document.hidden && !floatingOrbState.dragging) {
+        const maxX = Math.max(12, window.innerWidth - 104);
+        const maxY = Math.max(60, window.innerHeight - 150);
+        floatingOrbState.x += floatingOrbState.vx;
+        floatingOrbState.y += floatingOrbState.vy;
+
+        if (floatingOrbState.x <= 8) {
+          floatingOrbState.x = 8;
+          floatingOrbState.vx = Math.abs(floatingOrbState.vx);
+        } else if (floatingOrbState.x >= maxX) {
+          floatingOrbState.x = maxX;
+          floatingOrbState.vx = -Math.abs(floatingOrbState.vx);
+        }
+
+        if (floatingOrbState.y <= 56) {
+          floatingOrbState.y = 56;
+          floatingOrbState.vy = Math.abs(floatingOrbState.vy);
+        } else if (floatingOrbState.y >= maxY) {
+          floatingOrbState.y = maxY;
+          floatingOrbState.vy = -Math.abs(floatingOrbState.vy);
+        }
+
+        if (Math.abs(floatingOrbState.vx) > 0.75) floatingOrbState.vx *= 0.992;
+        if (Math.abs(floatingOrbState.vy) > 0.75) floatingOrbState.vy *= 0.992;
+
+        floatingOrbState.el.style.transform = `translate3d(${floatingOrbState.x.toFixed(1)}px, ${floatingOrbState.y.toFixed(1)}px, 0)`;
+      }
+
+      if (!document.hidden) {
+        floatingOrbState.mesh.rotation.x += floatingOrbState.dragging ? 0.024 : 0.008;
+        floatingOrbState.mesh.rotation.y += floatingOrbState.dragging ? 0.032 : 0.012;
+        floatingOrbState.renderer.render(floatingOrbState.scene, floatingOrbState.camera);
+      }
+      floatingOrbState.rafId = requestAnimationFrame(tickOrb);
+    };
+    floatingOrbState.rafId = requestAnimationFrame(tickOrb);
+  }
+
   function mountThreeHero() {
+    mountFloatingThreeOrb();
     const canvas = $('svThreeHeroCanvas');
     if (!canvas || typeof window.THREE === 'undefined') return;
     const THREE = window.THREE;
@@ -7293,17 +7454,6 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 100);
         camera.position.z = 4.2;
-
-        const geo = new THREE.IcosahedronGeometry(1.15, 1);
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0x22d3ee,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.34
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(1.1, 0, 0);
-        scene.add(mesh);
 
         const count = 90;
         const pos = new Float32Array(count * 3);
@@ -7326,7 +7476,6 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         threeHeroState.renderer = renderer;
         threeHeroState.scene = scene;
         threeHeroState.camera = camera;
-        threeHeroState.mesh = mesh;
         threeHeroState.particles = particles;
       } else {
         threeHeroState.renderer.setSize(w, h, false);
@@ -7348,8 +7497,6 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
           threeHeroState.rafId = null;
           return;
         }
-        threeHeroState.mesh.rotation.x += 0.006;
-        threeHeroState.mesh.rotation.y += 0.01;
         threeHeroState.particles.rotation.y -= 0.0025;
         threeHeroState.camera.position.x += (threeHeroState.targetX - threeHeroState.camera.position.x) * 0.05;
         threeHeroState.camera.position.y += (-threeHeroState.targetY - threeHeroState.camera.position.y) * 0.05;

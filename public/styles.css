@@ -3943,3 +3943,33 @@ body:not(.dark) .sidebar {
   font-size: 0.56rem;
   padding: 1px 5px;
 }
+
+/* Free-roaming & manually draggable 3D Three.js orb */
+#svFloatingThreeOrb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 96px;
+  height: 96px;
+  z-index: 45;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+  filter: drop-shadow(0 0 14px rgba(34, 211, 238, 0.35));
+  transition: filter 0.2s ease;
+}
+
+#svFloatingThreeOrb.is-dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 0 22px rgba(168, 85, 247, 0.65));
+}
+
+#svFloatingThreeOrbCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
