@@ -400,18 +400,19 @@ function getSmsGatewayStatus() {
   const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
-  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || (db.getSetting('sms_provider') === 'smsrelay' ? 'https://api.infinireach.io/api/v1/messages' : '');
-  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
+  const DEFAULT_SMS_RELAY_URL = 'https://api.infinireach.io/api/v1/messages';
+  const DEFAULT_SMS_RELAY_KEY = 'smsrelay_cec96ae37539af6c475138ddca6659c6761c02f799a6a9ed40fd0af6917aa3dd';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || DEFAULT_SMS_RELAY_URL;
+  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || DEFAULT_SMS_RELAY_KEY;
   let provider = db.getSetting('sms_provider') || '';
   if (!provider) {
     if (fastKey) provider = 'fast2sms';
     else if (twoFactorKey) provider = 'twofactor';
     else if (twilioKey) provider = 'twilio';
     else if (whatsappKey) provider = 'whatsapp_cloud';
-    else if (webhookUrl && relayKey) provider = 'smsrelay';
-    else if (webhookUrl) provider = 'webhook';
+    else if (relayKey && webhookUrl) provider = 'smsrelay';
     else if (telegramOtpKey) provider = 'telegram';
-    else provider = 'fast2sms';
+    else provider = 'smsrelay';
   }
   const configured = Boolean(
     (provider === 'fast2sms' && fastKey) ||
@@ -444,8 +445,8 @@ async function sendSmsOtp(mobile, otp) {
   const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
-  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || (status.provider === 'smsrelay' ? 'https://api.infinireach.io/api/v1/messages' : '');
-  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || 'https://api.infinireach.io/api/v1/messages';
+  const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || 'smsrelay_cec96ae37539af6c475138ddca6659c6761c02f799a6a9ed40fd0af6917aa3dd';
   const otpText = `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`;
 
   if (status.provider === 'whatsapp_cloud' && whatsappKey) {
