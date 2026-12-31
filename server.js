@@ -522,6 +522,7 @@ async function sendSmsOtp(mobile, otp) {
     } catch {}
   }
 
+  let lastError = '';
   if ((status.provider === 'smsrelay' || status.provider === 'webhook' || status.provider === 'messenger') && webhookUrl) {
     try {
       const finalUrl = webhookUrl
@@ -565,7 +566,11 @@ async function sendSmsOtp(mobile, otp) {
           channel: status.provider === 'messenger' ? 'Messenger' : 'SMS'
         };
       }
-    } catch {}
+      const errBody = await res.text().catch(() => '');
+      lastError = `SMS Relay (${res.status}): ${errBody.slice(0, 220) || res.statusText}`;
+    } catch (err) {
+      lastError = `SMS Relay error: ${err && err.message ? err.message : 'Request failed'}`;
+    }
   }
 
   if (fastKey) {
@@ -596,7 +601,7 @@ async function sendSmsOtp(mobile, otp) {
     } catch {}
   }
 
-  return { smsSent: false, provider: 'none', channel: '' };
+  return { smsSent: false, provider: status.provider || 'none', channel: '', error: lastError || 'SMS gateway failed to send OTP.' };
 }
 
 function isAdminRequest(req) {
@@ -3205,15 +3210,18 @@ async function handleApi(req, res, urlObj) {
         actorName: `Mobile ${mobile.slice(-4)}`,
         actorIdentifier: `${mobile.slice(0, 2)}******${mobile.slice(-2)} (${stream})`,
         targetType: 'auth',
-        details: smsResult.smsSent ? `SMS sent via ${smsResult.provider}` : 'Demo OTP fallback (no SMS key)'
+        details: smsResult.smsSent ? `SMS sent via ${smsResult.provider}` : `SMS failed: ${smsResult.error || smsResult.provider}`
       });
+      if (!smsResult.smsSent) {
+        sendError(res, 502, smsResult.error || 'OTP SMS bhejne mein error aaya.');
+        return true;
+      }
       sendJson(res, 200, {
         sent: true,
-        smsSent: smsResult.smsSent,
+        smsSent: true,
         provider: smsResult.provider,
-        channel: smsResult.channel || '',
-        expiresInSec,
-        demoOtp: smsResult.smsSent ? undefined : otp
+        channel: smsResult.channel || 'SMS',
+        expiresInSec
       });
     } catch (err) {
       recordFailedAuth(ip);

@@ -5032,14 +5032,12 @@
         }
       }
 
-      const res = await api('/api/student/send-otp', {
+      await api('/api/student/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mobile, stream })
       });
-      statusBox.textContent = res.smsSent
-        ? `📲 OTP aapke ${res.channel || 'mobile / messenger'} par bhej diya gaya hai (5 min valid).`
-        : `📲 Verification OTP: ${res.demoOtp} (5 min valid) — Neeche yahi OTP dalein.`;
+      statusBox.textContent = '📲 OTP SMS se bhej diya gaya hai (5 min valid).';
       statusBox.classList.remove('hidden');
       refreshOtpCaptcha(true);
       $('stuOtpCodeInput').focus();
