@@ -3949,8 +3949,8 @@ body:not(.dark) .sidebar {
   position: fixed;
   top: 0;
   left: 0;
-  width: 96px;
-  height: 96px;
+  width: 62px;
+  height: 62px;
   z-index: 45;
   border-radius: 50%;
   cursor: grab;

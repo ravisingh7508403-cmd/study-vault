@@ -7304,16 +7304,16 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       document.body.appendChild(orb);
 
       const canvas = orb.querySelector('#svFloatingThreeOrbCanvas');
-      const size = 96;
+      const size = 62;
       const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(size, size, false);
 
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
-      camera.position.z = 3.4;
+      camera.position.z = 3.6;
 
-      const geo = new THREE.IcosahedronGeometry(1.12, 1);
+      const geo = new THREE.IcosahedronGeometry(0.98, 1);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x22d3ee,
         wireframe: true,
@@ -7358,8 +7358,8 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
 
       orb.addEventListener('pointermove', (e) => {
         if (!floatingOrbState.dragging) return;
-        const maxX = Math.max(12, window.innerWidth - 104);
-        const maxY = Math.max(60, window.innerHeight - 104);
+        const maxX = Math.max(12, window.innerWidth - 70);
+        const maxY = Math.max(60, window.innerHeight - 70);
         const nextX = Math.min(maxX, Math.max(8, e.clientX - floatingOrbState.dragOffsetX));
         const nextY = Math.min(maxY, Math.max(52, e.clientY - floatingOrbState.dragOffsetY));
         const dx = e.clientX - floatingOrbState.lastMoveX;
@@ -7396,8 +7396,8 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         return;
       }
       if (!document.hidden && !floatingOrbState.dragging) {
-        const maxX = Math.max(12, window.innerWidth - 104);
-        const maxY = Math.max(60, window.innerHeight - 150);
+        const maxX = Math.max(12, window.innerWidth - 70);
+        const maxY = Math.max(60, window.innerHeight - 120);
         floatingOrbState.x += floatingOrbState.vx;
         floatingOrbState.y += floatingOrbState.vy;
 
