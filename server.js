@@ -528,23 +528,31 @@ async function sendSmsOtp(mobile, otp) {
         .replace(/\{mobile\}/g, encodeURIComponent(mobile))
         .replace(/\{otp\}/g, encodeURIComponent(otp));
       const toE164 = mobile.startsWith('+') ? mobile : `+91${mobile}`;
-      const [actualKey, fromNumber] = relayKey.includes('|')
+      const [actualKey, explicitFrom] = relayKey.includes('|')
         ? relayKey.split('|').map((s) => s.trim())
-        : [relayKey, process.env.SMS_RELAY_FROM || db.getSetting('sms_relay_from') || ''];
+        : [relayKey, process.env.SMS_RELAY_FROM || db.getSetting('sms_relay_from') || '+918858336040'];
+      let fromNumber = explicitFrom;
       const headers = { 'Content-Type': 'application/json' };
       if (actualKey) {
         headers['X-API-Key'] = actualKey;
         headers.Authorization = `Bearer ${actualKey}`;
       }
-      const payload = {
-        to: toE164,
-        channel: 'sms',
-        message: otpText,
-        mobile,
-        otp,
-        text: otpText
-      };
-      if (fromNumber) payload.from = fromNumber;
+      const isInfiniReach = finalUrl.includes('infinireach.io');
+      if (isInfiniReach && !fromNumber && actualKey) {
+        try {
+          const devRes = await fetch('https://api.infinireach.io/api/v1/devices', {
+            headers: { 'X-API-Key': actualKey }
+          });
+          if (devRes.ok) {
+            const devData = await devRes.json().catch(() => ({}));
+            const sim = (devData.devices || []).flatMap((d) => d.simSlots || []).find((s) => s.smsReady && s.phoneNumber);
+            if (sim && sim.phoneNumber) fromNumber = sim.phoneNumber;
+          }
+        } catch {}
+      }
+      const payload = isInfiniReach
+        ? { to: toE164, from: fromNumber, channel: 'sms', message: otpText }
+        : { to: toE164, ...(fromNumber ? { from: fromNumber } : {}), channel: 'sms', message: otpText, mobile, otp, text: otpText };
       const res = await fetch(finalUrl, {
         method: 'POST',
         headers,
