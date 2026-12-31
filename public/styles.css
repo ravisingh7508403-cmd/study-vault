@@ -3974,3 +3974,38 @@ body:not(.dark) .sidebar {
   display: block;
   pointer-events: none;
 }
+
+/* Hero & Home Image Integration */
+.sv-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sv-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.sv-hero-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.45);
+  flex-shrink: 0;
+}
+
+.sv-metric-pill .sv-thumb.sv-thumb-mini {
+  height: 48px;
+}
+
+.sv-batch-pill-card .sv-thumb.sv-thumb-mini {
+  height: 52px;
+}
+
+.sv-thumb-img + .sv-thumb-overlay {
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.02) 0%, rgba(2, 6, 23, 0.56) 100%);
+}
