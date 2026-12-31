@@ -7549,10 +7549,26 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
       </div>
 
       <div class="sv-hero-metrics">
-        <div class="sv-metric-pill"><strong>${goalVideos.length}</strong><span>Lectures</span></div>
-        <div class="sv-metric-pill"><strong>${state.materials.length}</strong><span>Notes &amp; PDFs</span></div>
-        <div class="sv-metric-pill"><strong>${goalTeachers.length}</strong><span>Mentors</span></div>
-        <div class="sv-metric-pill"><strong>${state.dppStats.avgAccuracy || 0}%</strong><span>DPP Accuracy</span></div>
+        <div class="sv-metric-pill" data-home-go="videos" role="button" tabindex="0">
+          ${buildCardThumbnail({ kind: 'video', icon: '🎬', badge: 'LECTURES', mini: true })}
+          <strong>${goalVideos.length}</strong>
+          <span>Lectures</span>
+        </div>
+        <div class="sv-metric-pill" data-home-go="all" role="button" tabindex="0">
+          ${buildCardThumbnail({ kind: 'pdf', icon: '📚', badge: 'PDF / NOTES', mini: true })}
+          <strong>${state.materials.length}</strong>
+          <span>Notes &amp; PDFs</span>
+        </div>
+        <div class="sv-metric-pill" data-home-go="teachers" role="button" tabindex="0">
+          ${buildCardThumbnail({ kind: 'teacher', icon: '👩‍🏫', badge: 'MENTORS', mini: true })}
+          <strong>${goalTeachers.length}</strong>
+          <span>Mentors</span>
+        </div>
+        <div class="sv-metric-pill" data-home-go="dpp" role="button" tabindex="0">
+          ${buildCardThumbnail({ kind: 'dpp', icon: '🎯', badge: 'ACCURACY', mini: true })}
+          <strong>${state.dppStats.avgAccuracy || 0}%</strong>
+          <span>DPP Accuracy</span>
+        </div>
       </div>
 
       <div class="sv-section-title"><span>🎓 My Batches</span><button type="button" class="text-btn" data-home-go="batches">See All →</button></div>

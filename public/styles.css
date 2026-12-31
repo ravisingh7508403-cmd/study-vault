@@ -3918,3 +3918,28 @@ body:not(.dark) .sidebar {
 .sv-thumb.theme-phys { background: linear-gradient(135deg, #1e40af 0%, #0284c7 55%, #22d3ee 100%); }
 .sv-thumb.theme-batch { background: linear-gradient(135deg, #1e3a8a 0%, #4338ca 55%, #06b6d4 100%); }
 .sv-thumb.theme-indigo { background: linear-gradient(135deg, #312e81 0%, #4f46e5 55%, #0ea5e9 100%); }
+
+.sv-metric-pill {
+  padding: 6px;
+  cursor: pointer;
+  gap: 2px;
+}
+
+.sv-metric-pill .sv-thumb.sv-thumb-mini {
+  height: 36px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+
+.sv-metric-pill .sv-thumb.sv-thumb-mini .sv-thumb-overlay {
+  padding: 4px 6px;
+}
+
+.sv-metric-pill .sv-thumb.sv-thumb-mini .sv-thumb-icon {
+  font-size: 1rem;
+}
+
+.sv-metric-pill .sv-thumb.sv-thumb-mini .sv-thumb-badge {
+  font-size: 0.56rem;
+  padding: 1px 5px;
+}
