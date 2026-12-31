@@ -400,7 +400,7 @@ function getSmsGatewayStatus() {
   const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
-  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || (db.getSetting('sms_provider') === 'smsrelay' ? 'https://api.infinireach.io/api/v1/messages' : '');
   const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
   let provider = db.getSetting('sms_provider') || '';
   if (!provider) {
@@ -444,7 +444,7 @@ async function sendSmsOtp(mobile, otp) {
   const whatsappKey = process.env.WHATSAPP_CLOUD_CREDENTIALS || db.getSetting('whatsapp_cloud_key') || '';
   const tgCfg = db.getBotSettings();
   const telegramOtpKey = db.getSetting('telegram_otp_key') || (tgCfg.telegram_bot_token && tgCfg.telegram_admin_chat_id ? `${tgCfg.telegram_bot_token}|${tgCfg.telegram_admin_chat_id}` : '');
-  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || '';
+  const webhookUrl = process.env.SMS_WEBHOOK_URL || db.getSetting('sms_webhook_url') || (status.provider === 'smsrelay' ? 'https://api.infinireach.io/api/v1/messages' : '');
   const relayKey = process.env.SMS_RELAY_API_KEY || db.getSetting('sms_relay_api_key') || '';
   const otpText = `Your StudyVolet login OTP is ${otp}. Valid for 5 minutes.`;
 
@@ -527,22 +527,27 @@ async function sendSmsOtp(mobile, otp) {
         .replace(/\{mobile\}/g, encodeURIComponent(mobile))
         .replace(/\{otp\}/g, encodeURIComponent(otp));
       const toE164 = mobile.startsWith('+') ? mobile : `+91${mobile}`;
+      const [actualKey, fromNumber] = relayKey.includes('|')
+        ? relayKey.split('|').map((s) => s.trim())
+        : [relayKey, process.env.SMS_RELAY_FROM || db.getSetting('sms_relay_from') || ''];
       const headers = { 'Content-Type': 'application/json' };
-      if (relayKey) {
-        headers.Authorization = `Bearer ${relayKey}`;
-        headers['x-api-key'] = relayKey;
+      if (actualKey) {
+        headers['X-API-Key'] = actualKey;
+        headers.Authorization = `Bearer ${actualKey}`;
       }
+      const payload = {
+        to: toE164,
+        channel: 'sms',
+        message: otpText,
+        mobile,
+        otp,
+        text: otpText
+      };
+      if (fromNumber) payload.from = fromNumber;
       const res = await fetch(finalUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          mobile,
-          to: toE164,
-          recipient: toE164,
-          otp,
-          message: otpText,
-          text: otpText
-        })
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         return {
