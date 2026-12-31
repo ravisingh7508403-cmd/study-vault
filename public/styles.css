@@ -85,10 +85,10 @@ body.dark {
 }
 
 body:not(.dark) {
-  --bg: #f4f6fa;
+  --bg: #f8fafc;
   --bg-2: #eef2f7;
-  --surface: rgba(255, 255, 255, 0.86);
-  --surface-2: rgba(241, 245, 249, 0.92);
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-2: rgba(241, 245, 249, 0.96);
   --surface-elevated: #ffffff;
   --border: rgba(14, 116, 144, 0.22);
   --border-subtle: rgba(15, 23, 42, 0.08);
@@ -97,12 +97,11 @@ body:not(.dark) {
   --primary: #0284c7;
   --primary-hover: #0369a1;
   --primary-accent: #0284c7;
-  --primary-soft: rgba(2, 132, 199, 0.12);
+  --primary-soft: rgba(2, 132, 199, 0.10);
   --danger: #dc2626;
   --success: #059669;
   --warning: #d97706;
   --shadow: var(--shadow-1);
-  background: linear-gradient(155deg, #f8fafc 0%, #f1f5f9 55%, #e2e8f0 100%);
   color: #0f172a;
 }
 
@@ -125,8 +124,19 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Light Mode 100-60-10 Background Ratio:
+   Base off-white (#f8fafc) + 60% soft slate (#eef2f7) + 10% subtle cyan/indigo ambient light */
 body:not(.dark) {
-  background: linear-gradient(155deg, var(--bg-2) 0%, var(--bg) 60%);
+  background:
+    radial-gradient(circle at 14% 12%, rgba(2, 132, 199, 0.10) 0%, transparent 44%),
+    radial-gradient(circle at 86% 84%, rgba(99, 102, 241, 0.09) 0%, transparent 44%),
+    linear-gradient(155deg, #f8fafc 0%, #eef2f7 60%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+body:not(.dark) #svThreeHeroCanvas {
+  opacity: 0.42;
+  filter: drop-shadow(0 0 4px rgba(2, 132, 199, 0.35));
 }
 
 /* Subtle fine brushed-slate grain texture */
