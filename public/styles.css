@@ -2183,6 +2183,27 @@ input[type="range"]::-webkit-slider-thumb {
   font-size: 1.35rem;
 }
 
+.sv-three-hero-stage {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+#svThreeHeroCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.78;
+}
+
+.sv-three-hero-stage .sv-home-top-row {
+  position: relative;
+  z-index: 1;
+}
+
 .sv-home-top-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

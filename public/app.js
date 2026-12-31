@@ -7074,6 +7074,107 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     };
   }
 
+  let threeHeroState = {
+    rafId: null,
+    renderer: null,
+    scene: null,
+    camera: null,
+    mesh: null,
+    particles: null,
+    targetX: 0,
+    targetY: 0,
+    pointerBound: false
+  };
+
+  function mountThreeHero() {
+    const canvas = $('svThreeHeroCanvas');
+    if (!canvas || typeof window.THREE === 'undefined') return;
+    const THREE = window.THREE;
+
+    const w = Math.max(240, canvas.clientWidth || 360);
+    const h = Math.max(90, canvas.clientHeight || 120);
+
+    try {
+      if (!threeHeroState.renderer || threeHeroState.renderer.domElement !== canvas) {
+        if (threeHeroState.renderer) {
+          try { threeHeroState.renderer.dispose(); } catch {}
+        }
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h, false);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 100);
+        camera.position.z = 4.2;
+
+        const geo = new THREE.IcosahedronGeometry(1.15, 1);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.34
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(1.1, 0, 0);
+        scene.add(mesh);
+
+        const count = 90;
+        const pos = new Float32Array(count * 3);
+        for (let i = 0; i < count; i += 1) {
+          pos[i * 3] = (Math.random() - 0.5) * 9;
+          pos[i * 3 + 1] = (Math.random() - 0.5) * 4;
+          pos[i * 3 + 2] = (Math.random() - 0.5) * 3;
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const pMat = new THREE.PointsMaterial({
+          color: 0xa855f7,
+          size: 0.06,
+          transparent: true,
+          opacity: 0.7
+        });
+        const particles = new THREE.Points(pGeo, pMat);
+        scene.add(particles);
+
+        threeHeroState.renderer = renderer;
+        threeHeroState.scene = scene;
+        threeHeroState.camera = camera;
+        threeHeroState.mesh = mesh;
+        threeHeroState.particles = particles;
+      } else {
+        threeHeroState.renderer.setSize(w, h, false);
+        threeHeroState.camera.aspect = w / h;
+        threeHeroState.camera.updateProjectionMatrix();
+      }
+
+      if (!threeHeroState.pointerBound) {
+        threeHeroState.pointerBound = true;
+        window.addEventListener('pointermove', (ev) => {
+          threeHeroState.targetX = ((ev.clientX / Math.max(1, window.innerWidth)) - 0.5) * 0.5;
+          threeHeroState.targetY = ((ev.clientY / Math.max(1, window.innerHeight)) - 0.5) * 0.4;
+        }, { passive: true });
+      }
+
+      if (threeHeroState.rafId) cancelAnimationFrame(threeHeroState.rafId);
+      const animate = () => {
+        if (state.view !== 'home' || document.hidden || !threeHeroState.renderer) {
+          threeHeroState.rafId = null;
+          return;
+        }
+        threeHeroState.mesh.rotation.x += 0.006;
+        threeHeroState.mesh.rotation.y += 0.01;
+        threeHeroState.particles.rotation.y -= 0.0025;
+        threeHeroState.camera.position.x += (threeHeroState.targetX - threeHeroState.camera.position.x) * 0.05;
+        threeHeroState.camera.position.y += (-threeHeroState.targetY - threeHeroState.camera.position.y) * 0.05;
+        threeHeroState.renderer.render(threeHeroState.scene, threeHeroState.camera);
+        threeHeroState.rafId = requestAnimationFrame(animate);
+      };
+      threeHeroState.rafId = requestAnimationFrame(animate);
+    } catch {
+      // WebGL unavailable — fail silently
+    }
+  }
+
   function renderProfileView() {
     const container = $('profileContainer');
     if (!container) return;
@@ -7196,20 +7297,23 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
     const dailyHrs = (Number(gMe.dailyMinutes || 0) / 60).toFixed(1);
 
     container.innerHTML = `
-      <div class="sv-home-top-row">
-        <div class="sv-hero">
-          <div>
-            <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
-            <p>${subStatusLine}</p>
+      <div class="sv-three-hero-stage">
+        <canvas id="svThreeHeroCanvas" aria-hidden="true"></canvas>
+        <div class="sv-home-top-row">
+          <div class="sv-hero">
+            <div>
+              <span class="sv-hero-badge">${meta.icon} ${escapeHtml(meta.name)}</span>
+              <p>${subStatusLine}</p>
+            </div>
           </div>
-        </div>
-        <div class="sv-growth-card">
-          <div class="sv-growth-head">
-            <span>${escapeHtml(gMe.tierIcon || '🌱')} ${escapeHtml(gMe.tierName || 'Beginner')} ${escapeHtml(gMe.starsDisplay || '★☆☆☆☆')}</span>
-            <span style="color:var(--primary-accent)">${dailyHrs}h • ${gMe.xp} XP</span>
+          <div class="sv-growth-card">
+            <div class="sv-growth-head">
+              <span>${escapeHtml(gMe.tierIcon || '🌱')} ${escapeHtml(gMe.tierName || 'Beginner')} ${escapeHtml(gMe.starsDisplay || '★☆☆☆☆')}</span>
+              <span style="color:var(--primary-accent)">${dailyHrs}h • ${gMe.xp} XP</span>
+            </div>
+            ${buildGrowthCurveSvg(gMe.curve)}
+            <div class="sv-xp-bar"><div class="sv-xp-fill" style="width:${gMe.progressPct}%"></div></div>
           </div>
-          ${buildGrowthCurveSvg(gMe.curve)}
-          <div class="sv-xp-bar"><div class="sv-xp-fill" style="width:${gMe.progressPct}%"></div></div>
         </div>
       </div>
 
@@ -7256,6 +7360,8 @@ Aap mujhse study-related **kuchh bhi** poochh sakte hain:
         <div class="sv-quick-grid">${continueReadingHtml}${topVideos}</div>
       ` : ''}
     `;
+
+    mountThreeHero();
 
     container.querySelectorAll('[data-home-batch]').forEach((el) => {
       el.addEventListener('click', () => {
